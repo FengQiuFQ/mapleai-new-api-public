@@ -1,0 +1,92 @@
+name: Subsite application database regression
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'model/subsite*.go'
+      - 'model/option.go'
+      - 'controller/subsite*.go'
+      - 'service/subsite_context.go'
+      - '.github/workflows/subsite-application-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: subsite-application-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  databases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOWORK: 'off'
+      TEST_MYSQL_DSN: 'root:subsite_fixture@tcp(127.0.0.1:3306)/subsite_test?charset=utf8mb4&parseTime=True&loc=Local'
+      TEST_POSTGRES_DSN: 'postgres://postgres:subsite_fixture@127.0.0.1:5432/subsite_test?sslmode=disable'
+    services:
+      mysql:
+        image: mysql:8.0.46
+        env:
+          MYSQL_ROOT_PASSWORD: subsite_fixture
+          MYSQL_DATABASE: subsite_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -psubsite_fixture"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+      postgres:
+        image: postgres:16.15
+        env:
+          POSTGRES_PASSWORD: subsite_fixture
+          POSTGRES_DB: subsite_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d subsite_test"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            relaykit/go.sum
+            tokenkit/go.sum
+            pluginkit/go.sum
+      - name: Prepare frontend embed
+        run: mkdir -p web/dist && touch web/dist/index.html
+      - name: Exercise fee, approval, refund and migration invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! go test -json -count=2 -timeout=8m -run '^TestSubsiteApplicationOpening' ./model > subsite-model.jsonl; then
+            cat subsite-model.jsonl
+            exit 1
+          fi
+          for dialect in sqlite mysql postgres; do
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^TestSubsiteApplicationOpening' ./controller > "subsite-http-${dialect}.jsonl"; then
+              cat "subsite-http-${dialect}.jsonl"
+              exit 1
+            fi
+          done
+      - name: Require actual passing tests on every database
+        if: always()
+        shell: python
+        run: |
+          import collections, glob, json, pathlib
+          files = glob.glob('subsite-*.jsonl')
+          assert len(files) == 4, 'Model and all three HTTP runs must finish'
+          for name in sorted(files):
+              events = [json.loads(line) for line in pathlib.Path(name).read_text().splitlines()]
+              assert not any(event.get('Action') in ('fail', 'skip') for event in events), name
+              counts = collections.Counter(event['Test'] for event in events if event.get('Action') == 'pass' and event.get('Test'))
+              required = ['TestSubsiteApplicationOpeningHTTPConsentAndTenantIsolation', 'TestSubsiteApplicationOpeningPolicyRequiresBoundSingleUseProof']
+              if name == 'subsite-model.jsonl':
+                  required = [f'{test}/{dialect}' for test in ['TestSubsiteApplicationOpeningDatabaseMatrix', 'TestSubsiteApplicationOpeningMigrationDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']]
+              assert all(counts[test] == 2 for test in required), (name, counts)
+              print(f'{name}: {sum(counts.values())} passing test events, repeat=2, no failures or skips')

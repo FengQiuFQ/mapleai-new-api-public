@@ -1,0 +1,256 @@
+{
+  "repository": "https://github.com/kiss-kedaya/sub2api",
+  "reference_commit": "77003c18e57a67d0236a7d418f176df52feb1c98",
+  "license": "LGPL-3.0-or-later",
+  "files": [
+    {
+      "source": "backend/internal/requestcapture/capture_test.go",
+      "target": "pkg/requestcapture/capture_test.go",
+      "source_sha256": "25ca1abad74c4206fe43c9685f1b7756d9fef1f2f976b298653f62d056f7f4e2",
+      "derived_sha256": "5af8dc76d3b2dec461aa4be6de1cc1caf6fdc3657da9514bbe63b85aff076afc"
+    },
+    {
+      "source": "backend/internal/requestcapture/edge_test.go",
+      "target": "pkg/requestcapture/edge_test.go",
+      "source_sha256": "d08abaa2ec65a9c4ddfc5121307914419e9d4146df5eada158674fb16634638b",
+      "derived_sha256": "d08abaa2ec65a9c4ddfc5121307914419e9d4146df5eada158674fb16634638b"
+    },
+    {
+      "source": "backend/internal/requestcapture/export.go",
+      "target": "pkg/requestcapture/export.go",
+      "source_sha256": "ab6b27dd7c2765c3056a6d714c4ed9d822cacd2b10a0af2ea2ff3586d3ea0dd8",
+      "derived_sha256": "ab6b27dd7c2765c3056a6d714c4ed9d822cacd2b10a0af2ea2ff3586d3ea0dd8"
+    },
+    {
+      "source": "backend/internal/requestcapture/filter.go",
+      "target": "pkg/requestcapture/filter.go",
+      "source_sha256": "bc3a41277fb030ec1ebc04dec4477c5b9eac186d6b2c14db9d30aab0f20a92ff",
+      "derived_sha256": "bc3a41277fb030ec1ebc04dec4477c5b9eac186d6b2c14db9d30aab0f20a92ff"
+    },
+    {
+      "source": "backend/internal/requestcapture/http_diagnostics.go",
+      "target": "pkg/requestcapture/http_diagnostics.go",
+      "source_sha256": "d4efda3a3bce39d11bed7356182690aba9cec1c7c30f64e9f059080853714a58",
+      "derived_sha256": "d4efda3a3bce39d11bed7356182690aba9cec1c7c30f64e9f059080853714a58"
+    },
+    {
+      "source": "backend/internal/requestcapture/http_diagnostics_test.go",
+      "target": "pkg/requestcapture/http_diagnostics_test.go",
+      "source_sha256": "72c421379f1496bb5779d415423a98820c546b84fda18cfa735b4aad1a4699c6",
+      "derived_sha256": "72c421379f1496bb5779d415423a98820c546b84fda18cfa735b4aad1a4699c6"
+    },
+    {
+      "source": "backend/internal/requestcapture/id1_diagnostic.go",
+      "target": "pkg/requestcapture/id1_diagnostic.go",
+      "source_sha256": "9f58328ef7780d5d18c6b9ccbc76d5ef8277c871cc9652e7a655327f79a00087",
+      "derived_sha256": "d4035d19299306634f19329cae6d49296547e81295fd78b7e520df045eb3c524"
+    },
+    {
+      "source": "backend/internal/requestcapture/id1_diagnostic_test.go",
+      "target": "pkg/requestcapture/id1_diagnostic_test.go",
+      "source_sha256": "426983ac8506e3a13925edb6e693b53f4a4c3f5aa4a2cb15a21baee35e34ea79",
+      "derived_sha256": "426983ac8506e3a13925edb6e693b53f4a4c3f5aa4a2cb15a21baee35e34ea79"
+    },
+    {
+      "source": "backend/internal/requestcapture/json_validator.go",
+      "target": "pkg/requestcapture/json_validator.go",
+      "source_sha256": "9bebd7eb5671cf50f38953243799e7af830df9fbdd86bc14c872c753215aadfc",
+      "derived_sha256": "9bebd7eb5671cf50f38953243799e7af830df9fbdd86bc14c872c753215aadfc"
+    },
+    {
+      "source": "backend/internal/requestcapture/load_test.go",
+      "target": "pkg/requestcapture/load_test.go",
+      "source_sha256": "a52b6b1d8fbc3c989e7cd32718149ee698ad9b06eee430ba38e72a3925c05dc4",
+      "derived_sha256": "f629f79c3569b49a7b02c96fdc83050f72ca49170065faf44e69e13dffd2d454"
+    },
+    {
+      "source": "backend/internal/requestcapture/manager.go",
+      "target": "pkg/requestcapture/manager.go",
+      "source_sha256": "06396404edc9003de55573b03590f6a99a2b6b969921e9714fa458178d1c56f8",
+      "derived_sha256": "dbbda7af7f4f4c109fa9ec75ae36d63d478f1e3eb7c4c1275fa49d317f2c7049"
+    },
+    {
+      "source": "backend/internal/requestcapture/NOTICE.md",
+      "target": "pkg/requestcapture/NOTICE.md",
+      "source_sha256": "bd63616875aff12418b17728a9e25e83c5fda7116bb5e653308f33ccc11c7082",
+      "derived_sha256": "708bb7951cc1880265381722a7db14106fe60aa420d64d99fe8971d135750f51"
+    },
+    {
+      "source": "backend/internal/requestcapture/outcome.go",
+      "target": "pkg/requestcapture/outcome.go",
+      "source_sha256": "7270b0f7239a987f6c2a741e780de97ac05c6ff6b9b8bd21025ac685605d8b37",
+      "derived_sha256": "7270b0f7239a987f6c2a741e780de97ac05c6ff6b9b8bd21025ac685605d8b37"
+    },
+    {
+      "source": "backend/internal/requestcapture/owner_other.go",
+      "target": "pkg/requestcapture/owner_other.go",
+      "source_sha256": "fe7cd413550311e4acf8c716b964d1be84d36c6ba0df2e1c00b32ccb98bfd8fc",
+      "derived_sha256": "fe7cd413550311e4acf8c716b964d1be84d36c6ba0df2e1c00b32ccb98bfd8fc"
+    },
+    {
+      "source": "backend/internal/requestcapture/owner_test.go",
+      "target": "pkg/requestcapture/owner_test.go",
+      "source_sha256": "d2c11f60871d526077d5bea793078dc2206b136afcc9b57a17e93e3b2faf92f4",
+      "derived_sha256": "d2c11f60871d526077d5bea793078dc2206b136afcc9b57a17e93e3b2faf92f4"
+    },
+    {
+      "source": "backend/internal/requestcapture/owner_unix.go",
+      "target": "pkg/requestcapture/owner_unix.go",
+      "source_sha256": "5819993b52379ef2751d3d8a64600d731f7664f484cc2677404b58aad7f4a94f",
+      "derived_sha256": "5819993b52379ef2751d3d8a64600d731f7664f484cc2677404b58aad7f4a94f"
+    },
+    {
+      "source": "backend/internal/requestcapture/owner_windows.go",
+      "target": "pkg/requestcapture/owner_windows.go",
+      "source_sha256": "77e8fd0418aba745f3d15669896969e476213b17cf2ae5743c997147091114e8",
+      "derived_sha256": "77e8fd0418aba745f3d15669896969e476213b17cf2ae5743c997147091114e8"
+    },
+    {
+      "source": "backend/internal/requestcapture/privacy_test.go",
+      "target": "pkg/requestcapture/privacy_test.go",
+      "source_sha256": "27c84046b4e17d02f50325f8f2e73f6cbd96aa2118f3db632d26911b3e0e062b",
+      "derived_sha256": "27c84046b4e17d02f50325f8f2e73f6cbd96aa2118f3db632d26911b3e0e062b"
+    },
+    {
+      "source": "backend/internal/requestcapture/response_observer.go",
+      "target": "pkg/requestcapture/response_observer.go",
+      "source_sha256": "66621fddad09551b9fefd143b55cf0ebfb0677b0b5a2da70486442a12b20733b",
+      "derived_sha256": "66621fddad09551b9fefd143b55cf0ebfb0677b0b5a2da70486442a12b20733b"
+    },
+    {
+      "source": "backend/internal/requestcapture/response_observer_ref_test.go",
+      "target": "pkg/requestcapture/response_observer_ref_test.go",
+      "source_sha256": "bf6997a54d7772f2a913b58e95e51ec8f5f9e790d103749b6360ee51e39ecf7e",
+      "derived_sha256": "bf6997a54d7772f2a913b58e95e51ec8f5f9e790d103749b6360ee51e39ecf7e"
+    },
+    {
+      "source": "backend/internal/requestcapture/response_observer_test.go",
+      "target": "pkg/requestcapture/response_observer_test.go",
+      "source_sha256": "5bedbe040acfd9cbfba88042c59b40baa1198cd7491f05c8dc1bc8cac75d34df",
+      "derived_sha256": "5bedbe040acfd9cbfba88042c59b40baa1198cd7491f05c8dc1bc8cac75d34df"
+    },
+    {
+      "source": "backend/internal/requestcapture/route_test.go",
+      "target": "pkg/requestcapture/route_test.go",
+      "source_sha256": "c98fb36cd0aa9817bf84504fe1421bab0fdd71372f4b9d0c9c20c6730987dae4",
+      "derived_sha256": "7976bc734eecf275444d9d8170cfbfac76f48bc53009b03df5045d0e3261087f"
+    },
+    {
+      "source": "backend/internal/requestcapture/session.go",
+      "target": "pkg/requestcapture/session.go",
+      "source_sha256": "fd0ae07bd4913f50aff97771a0af61ac186f6212c004536ab5be1437e87b51ca",
+      "derived_sha256": "9d807b6e2a78d9ff34b54ff8f9adcd80f80e7f6401eeac98e91075b4f09018d0"
+    },
+    {
+      "source": "backend/internal/requestcapture/types.go",
+      "target": "pkg/requestcapture/types.go",
+      "source_sha256": "b300e526d37db3335513272b6422c6f65c7d6c220502582f02282201898b93c0",
+      "derived_sha256": "46066bb9210296a79a75e1fb1c0ae328325bee219fc4db10619f63943dc38d83"
+    },
+    {
+      "source": "backend/internal/requestcapture/websocket.go",
+      "target": "pkg/requestcapture/websocket.go",
+      "source_sha256": "a00b1b9f80e8176d63fa373eff63b2fe076e1da779aed4da629e8739baa2c841",
+      "derived_sha256": "d441e7896f1b68443048fe1fadce149fc1e69d5fdd96ae7ca7be17bc80f2315d"
+    },
+    {
+      "source": "backend/internal/util/transportdiag/error.go",
+      "target": "pkg/transportdiag/error.go",
+      "source_sha256": "41f0d2ed11b6fbc5277932917cce98f5e7fa44f77dd0e34f2d7ce629ac89d73d",
+      "derived_sha256": "41f0d2ed11b6fbc5277932917cce98f5e7fa44f77dd0e34f2d7ce629ac89d73d"
+    },
+    {
+      "source": "backend/internal/util/transportdiag/NOTICE.md",
+      "target": "pkg/transportdiag/NOTICE.md",
+      "source_sha256": "bd63616875aff12418b17728a9e25e83c5fda7116bb5e653308f33ccc11c7082",
+      "derived_sha256": "4a982c22c0ef887e39bba4c216097d961344a0fc35362377bf14f78d684b0c01"
+    },
+    {
+      "source": "backend/internal/util/transportdiag/route.go",
+      "target": "pkg/transportdiag/route.go",
+      "source_sha256": "e6685afd5f1aa6136c4487dc69e1b7640830e80ac5d06f5a681373ff788c406b",
+      "derived_sha256": "e6685afd5f1aa6136c4487dc69e1b7640830e80ac5d06f5a681373ff788c406b"
+    },
+    {
+      "source": "backend/internal/util/transportdiag/route_test.go",
+      "target": "pkg/transportdiag/route_test.go",
+      "source_sha256": "7409ed75f1a5ea76673371666074c0ee1b7073c08e90741b4d481721f06301ee",
+      "derived_sha256": "7409ed75f1a5ea76673371666074c0ee1b7073c08e90741b4d481721f06301ee"
+    },
+    {
+      "source": "backend/internal/util/transportdiag/trace.go",
+      "target": "pkg/transportdiag/trace.go",
+      "source_sha256": "bb988fd35fae2fab33de737b9f566c73b5fe29d47a76782a52a6fc50023cf041",
+      "derived_sha256": "bb988fd35fae2fab33de737b9f566c73b5fe29d47a76782a52a6fc50023cf041"
+    },
+    {
+      "source": "backend/internal/util/transportdiag/trace_test.go",
+      "target": "pkg/transportdiag/trace_test.go",
+      "source_sha256": "82a56a2b3c966140dbe9a8945f08c2ee11ec1cd6da34b24cec98f654f56960f9",
+      "derived_sha256": "82a56a2b3c966140dbe9a8945f08c2ee11ec1cd6da34b24cec98f654f56960f9"
+    },
+    {
+      "source": "backend/internal/pkg/ssefixture/ssefixture.go",
+      "target": "pkg/ssefixture/ssefixture.go",
+      "source_sha256": "4ece2286075b6cbfde2b24be58319745de902b9b3b499ebd42872d3249785b0a",
+      "derived_sha256": "4ece2286075b6cbfde2b24be58319745de902b9b3b499ebd42872d3249785b0a"
+    },
+    {
+      "source": "backend/internal/requestcapture/outcome_test.go",
+      "target": "pkg/requestcapture/outcome_test.go",
+      "source_sha256": "f2870fa1f7767b1ab7c4c0020d93d7e6c679d1b4ce2849086049ff0b2ff7a453",
+      "derived_sha256": "436da5ae84b70b854fa0e89eb20750841196b2204a393a21b9cd43bb831c752e"
+    },
+    {
+      "source": "backend/internal/requestcapture/response_observer_diff_test.go",
+      "target": "pkg/requestcapture/response_observer_diff_test.go",
+      "source_sha256": "8adc9fa3848214e35d0f5b746f7f93f1fcfb1a07c63ee70e3ab9bfd05b15fc3e",
+      "derived_sha256": "7042fbbe497c56c596a97807928574f4daba8b340098bbb634b857922c59eb1b"
+    },
+    {
+      "source": "LICENSE",
+      "target": "pkg/requestcapture/LICENSE.reference",
+      "source_sha256": "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b",
+      "derived_sha256": "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b"
+    },
+    {
+      "source": "backend/internal/requestcapture/small.go",
+      "target": "pkg/requestcapture/small.go",
+      "source_sha256": "5a8cd564152e622c147de96f303415bbb155a91a0a0686c822455b8abab9626c",
+      "derived_sha256": "464a7595ecf8a75a9f4574ac5b4f2d057c0aa0e44912204f6da3e50475d854b4"
+    },
+    {
+      "source": "backend/internal/requestcapture/small_content.go",
+      "target": "pkg/requestcapture/small_content.go",
+      "source_sha256": "c501fcfe658f266e823df5ec6793a4ecdeb025425b2360d0a3a96dd1a3849310",
+      "derived_sha256": "c501fcfe658f266e823df5ec6793a4ecdeb025425b2360d0a3a96dd1a3849310"
+    },
+    {
+      "source": "backend/internal/requestcapture/small_test.go",
+      "target": "pkg/requestcapture/small_test.go",
+      "source_sha256": "53d4b277161ecc54990029ba50602d5b0fbd4bdb81a81718c4b8aa160486ccbd",
+      "derived_sha256": "705a467eb016848a0632e0130eae0f3f4c64fb870f13271039572839f4130211"
+    }
+  ],
+  "adaptations": [
+    "Transport import paths",
+    "GORM metadata store is implemented separately for SQLite, MySQL and PostgreSQL",
+    "Named routing groups are supported without hashing group identities",
+    "The event queue admits the initial burst of every bounded active stream while retaining the shared 64 MiB byte budget",
+    "FrameNonTerminal preserves real relay ownership of control errors and terminal WebSocket turn boundaries",
+    "Live nested maintenance leases cover admitted sessions until queued payload and metadata writes complete",
+    "Retention, expiration and cleanup passes acquire complete worker operation leases",
+    "Shutdown cancels and waits for the settings loop, storage queue and owner lock before clearing the runtime pointer",
+    "Load fixtures retry setup admission without changing the nonblocking forwarding contract",
+    "Continuous small-request retention uses native SQLite/MySQL/PostgreSQL blob references, per-occurrence exact rolling-window timestamps and a durable storage/clear gate instead of the reference PostgreSQL SQL store.",
+    "Small queued writers and cleanup passes hold nested maintenance leases; context-aware Stop waits actual completion before clearing runtime identity.",
+    "Reference small recorder and content tests retain the database-independent cases; PostgreSQL SQL-mock fixtures are replaced by real native database matrices and expiration/reference-count regressions.",
+    "Small body views and exports bind exact operation identity to one-use proof, remain outside persistent browser caches and retire when browser session or visibility changes."
+  ],
+  "generated_files": [
+    "pkg/requestcapture/maintenance_test.go",
+    "pkg/requestcapture/websocket_boundary_test.go",
+    "pkg/requestcapture/small_store.go",
+    "pkg/requestcapture/small_maintenance_test.go"
+  ]
+}

@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Restore one explicit SQLite release point; also sourced by mapleai-release.sh.
+set +x
+set -euo pipefail
+umask 077
+
+release_error() { printf '%s\n' "$1" >&2; return 1; }
+
+release_init() {
+  APP=$(realpath -e "${MAPLEAI_APP:-/opt/new-api}" 2>/dev/null) || { release_error 'Deployment directory is unavailable.'; return 1; }
+  STATE=${MAPLEAI_STATE:-/opt/new-api-deploy/releases}
+  [[ ! -L "$STATE" ]] || release_error 'Release state must be a real directory.'
+  mkdir -p "$STATE" 2>/dev/null || { release_error 'Release state is unavailable.'; return 1; }
+  STATE=$(realpath -e "$STATE")
+  chmod 700 "$STATE"
+  DB="$APP/data/one-api.db"
+  [[ $APP != *"'"* && $STATE != *"'"* && $APP != *$'\n'* && $STATE != *$'\n'* ]] || { release_error 'Deployment paths require a plain absolute directory.'; return 1; }
+  [[ -f "$DB" && ! -L "$DB" && -f "$APP/compose.yml" && ! -L "$APP/compose.yml" ]] || release_error 'Existing SQLite deployment is required.'
+  mkdir "$STATE/.lock" 2>/dev/null || release_error 'Another release or rollback holds the lock.'
+  LOCKED=1
+}
+
+release_unlock() { if [[ ${LOCKED:-0} == 1 ]]; then rmdir "$STATE/.lock"; fi; }
+release_compose() { docker compose --project-directory "$APP" -f "$APP/compose.yml" "$@"; }
+release_health() {
+  local attempt
+  for ((attempt=0; attempt<${MAPLEAI_HEALTH_ATTEMPTS:-40}; attempt++)); do
+    if docker exec new-api wget -q -T 5 -O - http://127.0.0.1:3000/api/status 2>/dev/null | grep -Eq '"success"[[:space:]]*:[[:space:]]*true'; then return 0; fi
+    sleep "${MAPLEAI_HEALTH_INTERVAL:-2}"
+  done
+  return 1
+}
+
+release_is_stopped() {
+  local status present
+  if status=$(docker inspect new-api --format '{{.State.Running}}' 2>/dev/null); then
+    [[ $status == false ]]
+  else
+    present=$(docker ps -aq --filter 'name=^/new-api$') || return 1
+    [[ -z $present ]]
+  fi
+}
+
+release_restore() {
+  local id=$1 record staging current
+  [[ $id =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$ ]] || { release_error 'Invalid rollback release identifier.'; return 1; }
+  record="$STATE/$id"
+  [[ -d "$record" && ! -L "$record" && -f "$record/ready" ]] || { release_error 'Rollback point is incomplete.'; return 1; }
+  [[ -f "$STATE/current" && ! -L "$STATE/current" && $(cat "$STATE/current") == "$id" ]] || { release_error 'Rollback target is not the current release.'; return 1; }
+  [[ $(cat "$record/app.path") == "$APP" && $(cat "$record/db.path") == "$DB" ]] || { release_error 'Rollback target does not match this deployment.'; return 1; }
+  (cd "$record" && sha256sum --check --status checksums) || { release_error 'Rollback evidence failed integrity validation.'; return 1; }
+  [[ $(cat "$record/previous.image") =~ ^sha256:[0-9a-f]{64}$ ]] || { release_error 'Invalid rollback image identity.'; return 1; }
+  current=$(docker inspect new-api --format '{{.Image}}' 2>/dev/null) || { release_is_stopped || return 1; current=; }
+  [[ -z $current || $current == "$(cat "$record/target.image")" || $current == "$(cat "$record/previous.image")" ]] || { release_error 'Running image does not match the rollback target.'; return 1; }
+  [[ $(sqlite3 "$record/before.sqlite" 'PRAGMA quick_check;') == ok ]] || { release_error 'Rollback database integrity check failed.'; return 1; }
+  [[ ! -L "$APP/.env" ]] || { release_error 'Deployment environment path changed.'; return 1; }
+  staging="$APP/data/.restore-$id.sqlite"
+  [[ ! -L "$staging" && ( ! -e "$staging" || -f "$staging" ) ]] || { release_error 'Database restoration path changed.'; return 1; }
+  # .backup includes committed WAL content; never copy an active SQLite file.
+  sqlite3 "$record/before.sqlite" ".backup '$staging'" || return 1
+  chmod --reference="$DB" "$staging" || return 1
+  chown --reference="$DB" "$staging" || return 1
+  release_compose stop --timeout 30 new-api || return 1
+  release_is_stopped || { release_error 'Application stop is unconfirmed; database was not replaced.'; return 1; }
+  # Sidecars belong to the stopped newer database, never to the restored file.
+  rm -f -- "$DB-wal" "$DB-shm" || return 1
+  mv -f -- "$staging" "$DB" || return 1
+  install -m 600 "$record/rollback.compose.json" "$APP/compose.yml" || return 1
+  if [[ -f "$record/dotenv.present" ]]; then
+    install -m 600 "$record/previous.dotenv" "$APP/.env" || return 1
+  else
+    rm -f -- "$APP/.env" || return 1
+  fi
+  release_compose up -d --no-deps --no-build --force-recreate new-api || return 1
+  [[ $(docker inspect new-api --format '{{.Image}}') == "$(cat "$record/previous.image")" ]] || { release_error 'Rollback image activation is unconfirmed.'; return 1; }
+  release_health || { release_error 'Rollback started but its health check failed.'; return 1; }
+  if [[ -s "$record/previous.current" ]]; then
+    install -m 600 "$record/previous.current" "$STATE/current" || return 1
+  else
+    rm -f -- "$STATE/current" || return 1
+  fi
+  date -u +%FT%TZ > "$record/rolled-back"
+  printf 'Rollback completed.\n'
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  [[ $# == 1 ]] || { release_error 'Usage: mapleai-rollback.sh RELEASE_ID'; exit 1; }
+  release_init
+  trap release_unlock EXIT
+  # Docker/SQLite output may contain configuration; keep it private.
+  if ! release_restore "$1" > "$STATE/rollback.log" 2>&1; then
+    release_error 'Rollback did not complete; inspect the private rollback log.'
+    exit 1
+  fi
+  printf 'Rollback completed.\n'
+fi

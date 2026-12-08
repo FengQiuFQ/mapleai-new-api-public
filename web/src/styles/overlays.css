@@ -1,0 +1,108 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+@keyframes maple-dialog-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes maple-dialog-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes maple-dialog-scale-in {
+  from {
+    scale: 0.97;
+  }
+}
+@keyframes maple-dialog-scale-out {
+  to {
+    scale: 0.97;
+  }
+}
+
+/* Base UI still owns presence, focus, portals, and dismissal. */
+:is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content']
+)[data-open] {
+  animation:
+    maple-dialog-scale-in var(--maple-motion-dialog-enter-transform, 240ms)
+      var(--maple-ease-out, ease-out),
+    maple-dialog-fade-in var(--maple-motion-dialog-enter-opacity, 220ms)
+      var(--maple-ease-out, ease-out);
+}
+:is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content']
+)[data-closed] {
+  animation:
+    maple-dialog-scale-out var(--maple-motion-dialog-leave-transform, 160ms)
+      var(--maple-ease-out, ease-out) forwards,
+    maple-dialog-fade-out var(--maple-motion-dialog-leave-opacity, 150ms)
+      var(--maple-ease-out, ease-out) forwards;
+}
+:is(
+  [data-slot='dialog-overlay'],
+  [data-slot='alert-dialog-overlay']
+)[data-open] {
+  animation: maple-dialog-fade-in
+    var(--maple-motion-dialog-enter-opacity, 220ms)
+    var(--maple-ease-out, ease-out);
+}
+:is(
+  [data-slot='dialog-overlay'],
+  [data-slot='alert-dialog-overlay']
+)[data-closed] {
+  animation: maple-dialog-fade-out
+    var(--maple-motion-dialog-leave-opacity, 150ms)
+    var(--maple-ease-out, ease-out) forwards;
+}
+[data-slot='dialog-content']:has(> [data-slot='dialog-close'])
+  > [data-slot='dialog-header'] {
+  padding-inline-end: 2rem;
+}
+
+@media (pointer: coarse) {
+  [data-slot='dialog-content']:has(> [data-slot='dialog-close'])
+    > [data-slot='dialog-header'] {
+    padding-inline-end: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    [data-slot='dialog-content'],
+    [data-slot='alert-dialog-content'],
+    [data-slot='dialog-overlay'],
+    [data-slot='alert-dialog-overlay']
+  )[data-open] {
+    animation: none;
+    transition: none;
+  }
+  :is(
+    [data-slot='dialog-content'],
+    [data-slot='alert-dialog-content'],
+    [data-slot='dialog-overlay'],
+    [data-slot='alert-dialog-overlay']
+  )[data-closed] {
+    animation: none;
+    transition: none;
+  }
+}

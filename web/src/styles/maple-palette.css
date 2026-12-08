@@ -1,0 +1,300 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+/*
+ * MapleAI two-colour palette.
+ *
+ * The interface uses exactly two colours: the maple accent and a warm neutral
+ * scale. Components across the code base still name Tailwind's chromatic
+ * palette (`text-emerald-600`, `bg-amber-50`, …), so instead of editing every
+ * call site this file remaps that palette at the theme level:
+ *
+ *   - red, rose, orange, amber, yellow  → the accent ramp
+ *     ("needs attention": errors, warnings, destructive actions)
+ *   - every other hue                   → the neutral ramp
+ *     (success, information, decoration)
+ *
+ * Shade numbers keep their meaning (50 is the lightest, 950 the darkest) in
+ * both themes, so `dark:` pairs written against the original palette still
+ * resolve to a readable contrast. Meaning must never rest on hue alone: pair a
+ * state with an icon or a label.
+ *
+ * Imported after maple.css. See MAPLE-UI.md for the design rules.
+ */
+
+:root {
+  --maple-neutral-50: oklch(0.985 0.002 60);
+  --maple-neutral-100: oklch(0.968 0.003 60);
+  --maple-neutral-200: oklch(0.925 0.004 60);
+  --maple-neutral-300: oklch(0.87 0.004 60);
+  --maple-neutral-400: oklch(0.708 0.006 55);
+  --maple-neutral-500: oklch(0.556 0.008 55);
+  --maple-neutral-600: oklch(0.44 0.01 55);
+  --maple-neutral-700: oklch(0.371 0.01 50);
+  --maple-neutral-800: oklch(0.269 0.008 50);
+  --maple-neutral-900: oklch(0.205 0.008 50);
+  --maple-neutral-950: oklch(0.145 0.006 50);
+  --maple-accent-50: oklch(0.975 0.014 42);
+  --maple-accent-100: oklch(0.95 0.03 42);
+  --maple-accent-200: oklch(0.9 0.06 42);
+  --maple-accent-300: oklch(0.83 0.1 41);
+  --maple-accent-400: oklch(0.74 0.15 40);
+  --maple-accent-500: oklch(0.65 0.18 38);
+  --maple-accent-600: oklch(0.565 0.185 37);
+  --maple-accent-700: oklch(0.48 0.16 36);
+  --maple-accent-800: oklch(0.4 0.13 35);
+  --maple-accent-900: oklch(0.33 0.1 35);
+  --maple-accent-950: oklch(0.24 0.07 35);
+
+  /* Attention hues → accent. */
+  --color-red-50: var(--maple-accent-50);
+  --color-red-100: var(--maple-accent-100);
+  --color-red-200: var(--maple-accent-200);
+  --color-red-300: var(--maple-accent-300);
+  --color-red-400: var(--maple-accent-400);
+  --color-red-500: var(--maple-accent-500);
+  --color-red-600: var(--maple-accent-600);
+  --color-red-700: var(--maple-accent-700);
+  --color-red-800: var(--maple-accent-800);
+  --color-red-900: var(--maple-accent-900);
+  --color-red-950: var(--maple-accent-950);
+  --color-rose-50: var(--maple-accent-50);
+  --color-rose-100: var(--maple-accent-100);
+  --color-rose-200: var(--maple-accent-200);
+  --color-rose-300: var(--maple-accent-300);
+  --color-rose-400: var(--maple-accent-400);
+  --color-rose-500: var(--maple-accent-500);
+  --color-rose-600: var(--maple-accent-600);
+  --color-rose-700: var(--maple-accent-700);
+  --color-rose-800: var(--maple-accent-800);
+  --color-rose-900: var(--maple-accent-900);
+  --color-rose-950: var(--maple-accent-950);
+  --color-orange-50: var(--maple-accent-50);
+  --color-orange-100: var(--maple-accent-100);
+  --color-orange-200: var(--maple-accent-200);
+  --color-orange-300: var(--maple-accent-300);
+  --color-orange-400: var(--maple-accent-400);
+  --color-orange-500: var(--maple-accent-500);
+  --color-orange-600: var(--maple-accent-600);
+  --color-orange-700: var(--maple-accent-700);
+  --color-orange-800: var(--maple-accent-800);
+  --color-orange-900: var(--maple-accent-900);
+  --color-orange-950: var(--maple-accent-950);
+  --color-amber-50: var(--maple-accent-50);
+  --color-amber-100: var(--maple-accent-100);
+  --color-amber-200: var(--maple-accent-200);
+  --color-amber-300: var(--maple-accent-300);
+  --color-amber-400: var(--maple-accent-400);
+  --color-amber-500: var(--maple-accent-500);
+  --color-amber-600: var(--maple-accent-600);
+  --color-amber-700: var(--maple-accent-700);
+  --color-amber-800: var(--maple-accent-800);
+  --color-amber-900: var(--maple-accent-900);
+  --color-amber-950: var(--maple-accent-950);
+  --color-yellow-50: var(--maple-accent-50);
+  --color-yellow-100: var(--maple-accent-100);
+  --color-yellow-200: var(--maple-accent-200);
+  --color-yellow-300: var(--maple-accent-300);
+  --color-yellow-400: var(--maple-accent-400);
+  --color-yellow-500: var(--maple-accent-500);
+  --color-yellow-600: var(--maple-accent-600);
+  --color-yellow-700: var(--maple-accent-700);
+  --color-yellow-800: var(--maple-accent-800);
+  --color-yellow-900: var(--maple-accent-900);
+  --color-yellow-950: var(--maple-accent-950);
+
+  /* Every other hue → neutral. */
+  --color-lime-50: var(--maple-neutral-50);
+  --color-lime-100: var(--maple-neutral-100);
+  --color-lime-200: var(--maple-neutral-200);
+  --color-lime-300: var(--maple-neutral-300);
+  --color-lime-400: var(--maple-neutral-400);
+  --color-lime-500: var(--maple-neutral-500);
+  --color-lime-600: var(--maple-neutral-600);
+  --color-lime-700: var(--maple-neutral-700);
+  --color-lime-800: var(--maple-neutral-800);
+  --color-lime-900: var(--maple-neutral-900);
+  --color-lime-950: var(--maple-neutral-950);
+  --color-green-50: var(--maple-neutral-50);
+  --color-green-100: var(--maple-neutral-100);
+  --color-green-200: var(--maple-neutral-200);
+  --color-green-300: var(--maple-neutral-300);
+  --color-green-400: var(--maple-neutral-400);
+  --color-green-500: var(--maple-neutral-500);
+  --color-green-600: var(--maple-neutral-600);
+  --color-green-700: var(--maple-neutral-700);
+  --color-green-800: var(--maple-neutral-800);
+  --color-green-900: var(--maple-neutral-900);
+  --color-green-950: var(--maple-neutral-950);
+  --color-emerald-50: var(--maple-neutral-50);
+  --color-emerald-100: var(--maple-neutral-100);
+  --color-emerald-200: var(--maple-neutral-200);
+  --color-emerald-300: var(--maple-neutral-300);
+  --color-emerald-400: var(--maple-neutral-400);
+  --color-emerald-500: var(--maple-neutral-500);
+  --color-emerald-600: var(--maple-neutral-600);
+  --color-emerald-700: var(--maple-neutral-700);
+  --color-emerald-800: var(--maple-neutral-800);
+  --color-emerald-900: var(--maple-neutral-900);
+  --color-emerald-950: var(--maple-neutral-950);
+  --color-teal-50: var(--maple-neutral-50);
+  --color-teal-100: var(--maple-neutral-100);
+  --color-teal-200: var(--maple-neutral-200);
+  --color-teal-300: var(--maple-neutral-300);
+  --color-teal-400: var(--maple-neutral-400);
+  --color-teal-500: var(--maple-neutral-500);
+  --color-teal-600: var(--maple-neutral-600);
+  --color-teal-700: var(--maple-neutral-700);
+  --color-teal-800: var(--maple-neutral-800);
+  --color-teal-900: var(--maple-neutral-900);
+  --color-teal-950: var(--maple-neutral-950);
+  --color-cyan-50: var(--maple-neutral-50);
+  --color-cyan-100: var(--maple-neutral-100);
+  --color-cyan-200: var(--maple-neutral-200);
+  --color-cyan-300: var(--maple-neutral-300);
+  --color-cyan-400: var(--maple-neutral-400);
+  --color-cyan-500: var(--maple-neutral-500);
+  --color-cyan-600: var(--maple-neutral-600);
+  --color-cyan-700: var(--maple-neutral-700);
+  --color-cyan-800: var(--maple-neutral-800);
+  --color-cyan-900: var(--maple-neutral-900);
+  --color-cyan-950: var(--maple-neutral-950);
+  --color-sky-50: var(--maple-neutral-50);
+  --color-sky-100: var(--maple-neutral-100);
+  --color-sky-200: var(--maple-neutral-200);
+  --color-sky-300: var(--maple-neutral-300);
+  --color-sky-400: var(--maple-neutral-400);
+  --color-sky-500: var(--maple-neutral-500);
+  --color-sky-600: var(--maple-neutral-600);
+  --color-sky-700: var(--maple-neutral-700);
+  --color-sky-800: var(--maple-neutral-800);
+  --color-sky-900: var(--maple-neutral-900);
+  --color-sky-950: var(--maple-neutral-950);
+  --color-blue-50: var(--maple-neutral-50);
+  --color-blue-100: var(--maple-neutral-100);
+  --color-blue-200: var(--maple-neutral-200);
+  --color-blue-300: var(--maple-neutral-300);
+  --color-blue-400: var(--maple-neutral-400);
+  --color-blue-500: var(--maple-neutral-500);
+  --color-blue-600: var(--maple-neutral-600);
+  --color-blue-700: var(--maple-neutral-700);
+  --color-blue-800: var(--maple-neutral-800);
+  --color-blue-900: var(--maple-neutral-900);
+  --color-blue-950: var(--maple-neutral-950);
+  --color-indigo-50: var(--maple-neutral-50);
+  --color-indigo-100: var(--maple-neutral-100);
+  --color-indigo-200: var(--maple-neutral-200);
+  --color-indigo-300: var(--maple-neutral-300);
+  --color-indigo-400: var(--maple-neutral-400);
+  --color-indigo-500: var(--maple-neutral-500);
+  --color-indigo-600: var(--maple-neutral-600);
+  --color-indigo-700: var(--maple-neutral-700);
+  --color-indigo-800: var(--maple-neutral-800);
+  --color-indigo-900: var(--maple-neutral-900);
+  --color-indigo-950: var(--maple-neutral-950);
+  --color-violet-50: var(--maple-neutral-50);
+  --color-violet-100: var(--maple-neutral-100);
+  --color-violet-200: var(--maple-neutral-200);
+  --color-violet-300: var(--maple-neutral-300);
+  --color-violet-400: var(--maple-neutral-400);
+  --color-violet-500: var(--maple-neutral-500);
+  --color-violet-600: var(--maple-neutral-600);
+  --color-violet-700: var(--maple-neutral-700);
+  --color-violet-800: var(--maple-neutral-800);
+  --color-violet-900: var(--maple-neutral-900);
+  --color-violet-950: var(--maple-neutral-950);
+  --color-purple-50: var(--maple-neutral-50);
+  --color-purple-100: var(--maple-neutral-100);
+  --color-purple-200: var(--maple-neutral-200);
+  --color-purple-300: var(--maple-neutral-300);
+  --color-purple-400: var(--maple-neutral-400);
+  --color-purple-500: var(--maple-neutral-500);
+  --color-purple-600: var(--maple-neutral-600);
+  --color-purple-700: var(--maple-neutral-700);
+  --color-purple-800: var(--maple-neutral-800);
+  --color-purple-900: var(--maple-neutral-900);
+  --color-purple-950: var(--maple-neutral-950);
+  --color-fuchsia-50: var(--maple-neutral-50);
+  --color-fuchsia-100: var(--maple-neutral-100);
+  --color-fuchsia-200: var(--maple-neutral-200);
+  --color-fuchsia-300: var(--maple-neutral-300);
+  --color-fuchsia-400: var(--maple-neutral-400);
+  --color-fuchsia-500: var(--maple-neutral-500);
+  --color-fuchsia-600: var(--maple-neutral-600);
+  --color-fuchsia-700: var(--maple-neutral-700);
+  --color-fuchsia-800: var(--maple-neutral-800);
+  --color-fuchsia-900: var(--maple-neutral-900);
+  --color-fuchsia-950: var(--maple-neutral-950);
+  --color-pink-50: var(--maple-neutral-50);
+  --color-pink-100: var(--maple-neutral-100);
+  --color-pink-200: var(--maple-neutral-200);
+  --color-pink-300: var(--maple-neutral-300);
+  --color-pink-400: var(--maple-neutral-400);
+  --color-pink-500: var(--maple-neutral-500);
+  --color-pink-600: var(--maple-neutral-600);
+  --color-pink-700: var(--maple-neutral-700);
+  --color-pink-800: var(--maple-neutral-800);
+  --color-pink-900: var(--maple-neutral-900);
+  --color-pink-950: var(--maple-neutral-950);
+
+  /* Tinted greys → the same neutral ramp. */
+  --color-slate-50: var(--maple-neutral-50);
+  --color-slate-100: var(--maple-neutral-100);
+  --color-slate-200: var(--maple-neutral-200);
+  --color-slate-300: var(--maple-neutral-300);
+  --color-slate-400: var(--maple-neutral-400);
+  --color-slate-500: var(--maple-neutral-500);
+  --color-slate-600: var(--maple-neutral-600);
+  --color-slate-700: var(--maple-neutral-700);
+  --color-slate-800: var(--maple-neutral-800);
+  --color-slate-900: var(--maple-neutral-900);
+  --color-slate-950: var(--maple-neutral-950);
+  --color-gray-50: var(--maple-neutral-50);
+  --color-gray-100: var(--maple-neutral-100);
+  --color-gray-200: var(--maple-neutral-200);
+  --color-gray-300: var(--maple-neutral-300);
+  --color-gray-400: var(--maple-neutral-400);
+  --color-gray-500: var(--maple-neutral-500);
+  --color-gray-600: var(--maple-neutral-600);
+  --color-gray-700: var(--maple-neutral-700);
+  --color-gray-800: var(--maple-neutral-800);
+  --color-gray-900: var(--maple-neutral-900);
+  --color-gray-950: var(--maple-neutral-950);
+  --color-zinc-50: var(--maple-neutral-50);
+  --color-zinc-100: var(--maple-neutral-100);
+  --color-zinc-200: var(--maple-neutral-200);
+  --color-zinc-300: var(--maple-neutral-300);
+  --color-zinc-400: var(--maple-neutral-400);
+  --color-zinc-500: var(--maple-neutral-500);
+  --color-zinc-600: var(--maple-neutral-600);
+  --color-zinc-700: var(--maple-neutral-700);
+  --color-zinc-800: var(--maple-neutral-800);
+  --color-zinc-900: var(--maple-neutral-900);
+  --color-zinc-950: var(--maple-neutral-950);
+  --color-stone-50: var(--maple-neutral-50);
+  --color-stone-100: var(--maple-neutral-100);
+  --color-stone-200: var(--maple-neutral-200);
+  --color-stone-300: var(--maple-neutral-300);
+  --color-stone-400: var(--maple-neutral-400);
+  --color-stone-500: var(--maple-neutral-500);
+  --color-stone-600: var(--maple-neutral-600);
+  --color-stone-700: var(--maple-neutral-700);
+  --color-stone-800: var(--maple-neutral-800);
+  --color-stone-900: var(--maple-neutral-900);
+  --color-stone-950: var(--maple-neutral-950);
+}

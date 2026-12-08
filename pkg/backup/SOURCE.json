@@ -1,0 +1,307 @@
+{
+  "repository": "https://github.com/kiss-kedaya/sub2api",
+  "commit": "77003c18e57a67d0236a7d418f176df52feb1c98",
+  "license": "Original reference LICENSE is preserved in pkg/backup/LICENSE.reference; adaptations are documented in docs/admin-backups.md.",
+  "files": [
+    {
+      "path": "LICENSE",
+      "target": "pkg/backup/LICENSE.reference",
+      "sha256": "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b",
+      "derived_sha256": "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b"
+    },
+    {
+      "path": "backend/internal/service/backup_archive.go",
+      "target": "pkg/backup/archive.go",
+      "sha256": "7939ff21bbdb7d9d010ad4ed82f27b8f60341d0c25cd816ed5f538109262acd1",
+      "derived_sha256": "b057a5be3ecd3f55287e5ceef9cf928c982bee0d25dddcba575fdc9df0dccffd"
+    },
+    {
+      "path": "backend/internal/service/backup_github_store.go",
+      "target": "pkg/backup/github_store.go",
+      "sha256": "845fbf56930cc9b9fa6da945a306d3473b0ae454ae365719f50dcc6e9487cbea",
+      "derived_sha256": "787480920c50dcd0b08f993bad43e28d9788c7a6b004c1239b7b7a1d1e310fe9"
+    },
+    {
+      "path": "backend/internal/service/object_store_http.go",
+      "target": "pkg/backup/object_store_http.go",
+      "sha256": "a537c75453587f2ed75b1436773b7a0c1445a28b1f8a19a3c254e713d15149b5",
+      "derived_sha256": "4fc341962fac89fbf0ea967de5f7eabefcb1f1d744a85394328c9ef7bebb2d0c"
+    },
+    {
+      "path": "backend/internal/service/admin_outbound.go",
+      "target": "pkg/backup/outbound.go",
+      "sha256": "bbe3c23fb5243f95c6c8073cb1f7e5bb3396b0795de5847fa0f77e64e753cfb1",
+      "derived_sha256": "c8c85baccf625d9a32429f61a83da16178c3253c31e885b613bf711f0cea988f"
+    },
+    {
+      "path": "backend/internal/repository/backup_pg_dumper.go",
+      "target": "pkg/backup/pg_dumper.go",
+      "sha256": "d03c01ac382318e469cd677de13a49d714bf6b5316f7023ab9c04a49d01855a6",
+      "derived_sha256": "3a27f05275d12732e675b0db9dfd6d3c42dd585f8338079573d1c5982a9918af"
+    },
+    {
+      "path": "backend/internal/service/backup_archive_test.go",
+      "target": "pkg/backup/reference_archive_test.go",
+      "sha256": "1b3155022e790ed9a4d56f5b71b9f5411ebb07a5301b7d530942db6107b17f05",
+      "derived_sha256": "9391a756502d673aaff7b26dcec377176582ac8ee480ab542286a4acfb1913bd"
+    },
+    {
+      "path": "backend/internal/service/backup_github_store_test.go",
+      "target": "pkg/backup/reference_github_store_test.go",
+      "sha256": "a8249e1ae25f7bc7b802356d0f3d6628fdbacb9c31e38b12bf9ff290d9eb7c82",
+      "derived_sha256": "5102384729525ece6243f8882137dd57bd0e4499c161d7a6b7df6fad7e98fcbc"
+    },
+    {
+      "path": "backend/internal/repository/backup_pg_dumper_critical_test.go",
+      "target": "pkg/backup/reference_pg_dumper_critical_test.go",
+      "sha256": "7a408612802d83c499e138624cfe5f0e9823eed230f98d1ab2fdb16a38c2de79",
+      "derived_sha256": "75f1386d8fa8acb1c391e9827ce809bea7e7db7be07ab9791cae829709e10279"
+    },
+    {
+      "path": "backend/internal/repository/backup_pg_dumper_failure_test.go",
+      "target": "pkg/backup/reference_pg_dumper_failure_test.go",
+      "sha256": "74f599a303eeebf5c058cdfb025817b17cfaea2b46b98ad82049b088bfc63e08",
+      "derived_sha256": "c6cbce66f11ede91645607188432f180492106a03207b00ab4d1138344c4ae6c"
+    },
+    {
+      "path": "backend/internal/repository/backup_pg_dumper_options_test.go",
+      "target": "pkg/backup/reference_pg_dumper_options_test.go",
+      "sha256": "c5cc24d02775e2078dd08e3cf7671bb7e3e915db21fce40707ac302efb0d24f2",
+      "derived_sha256": "4f5df2c0aa980ffa6e74529afe4c8c516e1c1632caed0e3e1f9b69fe5c480635"
+    },
+    {
+      "path": "backend/internal/repository/backup_pg_dumper_test.go",
+      "target": "pkg/backup/reference_pg_dumper_test.go",
+      "sha256": "20f9f6bb31d03328035423f7e1e1c034c4393bfcc42c9a2bb370a41e5e893657",
+      "derived_sha256": "db1178293352935971aa5294a9f522c092e9487f31500677968865803652035b"
+    },
+    {
+      "path": "backend/internal/repository/backup_s3_store_test.go",
+      "target": "pkg/backup/reference_s3_store_test.go",
+      "sha256": "20607533b3460b9926c9152a9ec18a3424a8fba21e7b373c189ab1c912e123fb",
+      "derived_sha256": "c9297d6334e08031a28750d016a57e80c588e38f7c932f24e000b796a1d6e17b"
+    },
+    {
+      "path": "backend/internal/service/backup_service_closing_test.go",
+      "target": "pkg/backup/reference_service_closing_test.go",
+      "sha256": "bc4db0c280a600baa6c4bf01a85a27215756d63fe40d569baf8609c2680417dc",
+      "derived_sha256": "33f1795d90a95bf682eaa7225fd7e439b9ebf107604fde91051f88b6c697a76b"
+    },
+    {
+      "path": "backend/internal/service/backup_service_critical_test.go",
+      "target": "pkg/backup/reference_service_critical_test.go",
+      "sha256": "6101940eb7cafacbbc3056c69473c5ae2f19594b277c7e5b6a635bc806cfae3e",
+      "derived_sha256": "a37593b4f8cef44c2b0654a30cc06ab6cdf4e642c295e0867609ee085c5c05c4"
+    },
+    {
+      "path": "backend/internal/service/backup_service_critical_toggle_test.go",
+      "target": "pkg/backup/reference_service_critical_toggle_test.go",
+      "sha256": "09ae8a3152c9486ff2f93bd76dea1f28cc80eafb4d1c8478741fc62dee1232a9",
+      "derived_sha256": "d12d2703410a6cd79e43346787e29993b4e3da032cb4ac74ad5d5932d7c10f53"
+    },
+    {
+      "path": "backend/internal/service/backup_service_integrity_test.go",
+      "target": "pkg/backup/reference_service_integrity_test.go",
+      "sha256": "00cf20802dfdcda88d2cd8028ec5aff5e2ae85f6788341e3a50b5ce43ca50a4b",
+      "derived_sha256": "288e5a74aa50bb52a74dfc4d128cb0f58402748b28e1232e67c9feb6129b0376"
+    },
+    {
+      "path": "backend/internal/service/backup_service_retention_test.go",
+      "target": "pkg/backup/reference_service_retention_test.go",
+      "sha256": "bf9ad391557c9206141b9590fd688b37d0da1c367ddfeb257b3d84327514997c",
+      "derived_sha256": "a7f0f44edf29973a10cacdf8b53a229cf7c0297bf3333deeba44d2433c89b204"
+    },
+    {
+      "path": "backend/internal/service/backup_service_schedule_sync_test.go",
+      "target": "pkg/backup/reference_service_schedule_sync_test.go",
+      "sha256": "71bada49bb7b6dce276408536e1e366f6a482f135323f40b8d99804349d8903e",
+      "derived_sha256": "e3a7b1615e3d6b528c02783fbc812d645787768d6dde14fc26add3093bf0f94c"
+    },
+    {
+      "path": "backend/internal/service/backup_service_stale_test.go",
+      "target": "pkg/backup/reference_service_stale_test.go",
+      "sha256": "9d274fc10f982d5014bf6170707d8f10d9b0d9439dea6059f1d061102ca1dddb",
+      "derived_sha256": "7b6178594bd698391b7569f88a633ef0da484d468c8918a69466964ab79adc5a"
+    },
+    {
+      "path": "backend/internal/service/backup_service_test.go",
+      "target": "pkg/backup/reference_service_test.go",
+      "sha256": "96a7d5c613a7c5fee4b47624b149df2efca6f1e50bc247295396a4078062715d",
+      "derived_sha256": "a35e95ee41bb6ab62d70ccf09fedd590935104137f71992a661ae74bb94523d6"
+    },
+    {
+      "path": "backend/internal/repository/s3_client.go",
+      "target": "pkg/backup/s3_client.go",
+      "sha256": "b70c9040a4a9aba8e8fa06f452b2367b196bfeb3525a979badb65e2a6a75750e",
+      "derived_sha256": "b02105431c06e28dcab0332faa8dc8e3a2e69570d23858172b03c7f4d686f8db"
+    },
+    {
+      "path": "backend/internal/repository/backup_s3_store.go",
+      "target": "pkg/backup/s3_store.go",
+      "sha256": "702a25e30c7417fc151e435678c6c81151a408ba7978457af3974b649626d67e",
+      "derived_sha256": "6ad5b20041501965d07c9ec47bb9afcae68ab9177adf2c4802d3e13bae7f7875"
+    },
+    {
+      "path": "backend/internal/service/backup_service.go",
+      "target": "pkg/backup/service.go",
+      "sha256": "3e15696812ba07215b8fdbdb7e2a5e4b83a601e1b9ce6f9e4584367ac1de5c7c",
+      "derived_sha256": "9f617f8f4da279b164bbc34d70c668abb9d29cff73247dc1513eae47c654b2f2"
+    },
+    {
+      "path": "backend/internal/util/urlvalidator/origin.go",
+      "target": "pkg/backup/urlvalidator/origin.go",
+      "sha256": "eee63928391f2c04f30ce26bf8a565391e872a0e9fa84661b7de5aa115401744",
+      "derived_sha256": "eee63928391f2c04f30ce26bf8a565391e872a0e9fa84661b7de5aa115401744"
+    },
+    {
+      "path": "backend/internal/util/urlvalidator/origin_test.go",
+      "target": "pkg/backup/urlvalidator/origin_test.go",
+      "sha256": "82bf4e34be4368933e3cddb578850dad756fc1d131dd544ca4c45859dfbad600",
+      "derived_sha256": "82bf4e34be4368933e3cddb578850dad756fc1d131dd544ca4c45859dfbad600"
+    },
+    {
+      "path": "backend/internal/util/urlvalidator/outbound.go",
+      "target": "pkg/backup/urlvalidator/outbound.go",
+      "sha256": "8562204708a54f2ac0854350308b3896487b2d0ddbc2a4a2b939912c1f5b1a1e",
+      "derived_sha256": "8562204708a54f2ac0854350308b3896487b2d0ddbc2a4a2b939912c1f5b1a1e"
+    },
+    {
+      "path": "backend/internal/util/urlvalidator/outbound_test.go",
+      "target": "pkg/backup/urlvalidator/outbound_test.go",
+      "sha256": "b14a993c85e01d2e1457d1f0e51a4e4365b4c366bd2681385fa5d99e284e845b",
+      "derived_sha256": "b14a993c85e01d2e1457d1f0e51a4e4365b4c366bd2681385fa5d99e284e845b"
+    },
+    {
+      "path": "backend/internal/util/urlvalidator/resolved_ip_test.go",
+      "target": "pkg/backup/urlvalidator/resolved_ip_test.go",
+      "sha256": "7e00475a750dd3a71fef41681ca6c4b275c6436e59e93e9cec82f01bd95f0d37",
+      "derived_sha256": "7e00475a750dd3a71fef41681ca6c4b275c6436e59e93e9cec82f01bd95f0d37"
+    },
+    {
+      "path": "backend/internal/util/urlvalidator/validator.go",
+      "target": "pkg/backup/urlvalidator/validator.go",
+      "sha256": "a183f09e4942b39e259aa5eecdf2fa228b4b2caf65ccc3dbf19a6a93a7d0c09d",
+      "derived_sha256": "a183f09e4942b39e259aa5eecdf2fa228b4b2caf65ccc3dbf19a6a93a7d0c09d"
+    },
+    {
+      "path": "backend/internal/util/urlvalidator/validator_test.go",
+      "target": "pkg/backup/urlvalidator/validator_test.go",
+      "sha256": "d9e67cc041844e0f63d91f6eae387c67c9802d8952269b01b4648c2ee5a57fdb",
+      "derived_sha256": "d9e67cc041844e0f63d91f6eae387c67c9802d8952269b01b4648c2ee5a57fdb"
+    }
+  ],
+  "local_adaptations": [
+    {
+      "path": "controller/backup.go",
+      "sha256": "3dc4e84b05f3d29c3fd142799206bf5c2ebce035f7d5d8686a2ba1aa9487452d"
+    },
+    {
+      "path": "controller/backup_test.go",
+      "sha256": "0ce6f4086743df02463e1ab9f12d66f61c32cba55305c953c674dbe199383728"
+    },
+    {
+      "path": "docs/admin-backups.md",
+      "sha256": "f54c8ba3eccc2fc6a3d790d98c227d64085acdb9fb0a1bccb97f424da1fd1674"
+    },
+    {
+      "path": "model/backup.go",
+      "sha256": "c585652afc3a26214eab8d1c9fdbf053751a8ee8404349ddb8491ef8129f3be7"
+    },
+    {
+      "path": "model/backup_test.go",
+      "sha256": "6299cc446025fae97606af1a9a41220568d7df2503e2b7b5e8f2af4b38f44b1e"
+    },
+    {
+      "path": "pkg/backup/adapter_regression_test.go",
+      "sha256": "7f4b005f9c3e26489338be85ed2accfded90bccb4bb7b50f780d6c1cc7081362"
+    },
+    {
+      "path": "pkg/backup/integration.go",
+      "sha256": "6fda5b71776f6c738d1693faf49476e129ac69b20ce3243550655d8796f5779d"
+    },
+    {
+      "path": "pkg/backup/mysql_dumper.go",
+      "sha256": "3e64d540464b8eb70e931f6fd194822196a5869dbba8e0569404ab206aa0d03c"
+    },
+    {
+      "path": "pkg/backup/pg_connection.go",
+      "sha256": "d168c7dc3acebcadced3ee820dbe2578838f3f07d1679ec74e43a23c6caeea6b"
+    },
+    {
+      "path": "pkg/backup/pg_lock.go",
+      "sha256": "fcf8c8bfbd73ac22fe26b5ddbfc74ecac7a48879cbfd72c38de68c26f5fa5c02"
+    },
+    {
+      "path": "pkg/backup/reference_support_test.go",
+      "sha256": "c44d41904052f9eb7d4d88ab0b7e9d74a0590067aaf57be70554b77b0bc49b33"
+    },
+    {
+      "path": "pkg/backup/sqlite_dumper.go",
+      "sha256": "5055e6f8603eb505590b3d4e1af7a6c9456246eb5beca9db75aa16b5ab0da336"
+    },
+    {
+      "path": "pkg/backup/support.go",
+      "sha256": "04273ceffb40066501e8d2f6068382033bce67474c98b0b1fde288ccfb8aabdc"
+    },
+    {
+      "path": "service/backup.go",
+      "sha256": "6f63212ca881ba4664701bef0556f60eb39e3219f4eb4dbc76153470ef772bfd"
+    },
+    {
+      "path": "service/backup_maintenance.go",
+      "sha256": "78f6c9b20d9d35af893f18c89f65db97f1579b7d3564448c3b983686b3390412"
+    },
+    {
+      "path": "service/backup_revision.go",
+      "sha256": "69a903533c651cb2f11f5f6f1a6725db2f6fa5fcca7f6b97cef09ebcb21f73f5"
+    },
+    {
+      "path": "service/backup_test.go",
+      "sha256": "1eab757b2d44516d2dfd70bfd6eeb1c13da2eaa47eb2a3554ac63e09c1398ad6"
+    },
+    {
+      "path": "web/src/features/backups/__tests__/backup-flow.test.tsx",
+      "sha256": "5b579dd1d45baf51ae94fbc564cccff3dcc27bbe028c917ca320b1af9eb0385c"
+    },
+    {
+      "path": "web/src/features/backups/api.ts",
+      "sha256": "d7633d3706a09f80f5881aa37f44252b411df9952c3a13b645226e6dd00f09ba"
+    },
+    {
+      "path": "web/src/features/backups/i18n-keys.json",
+      "sha256": "24c843a9e085f973f3cb55557388d3a7d8941dfd7d0c8656b6ca0b95efb7e498"
+    },
+    {
+      "path": "web/src/features/backups/index.tsx",
+      "sha256": "c794a5f6c29d65705e20b3cfded7b3ede68bc9edaf5fcc8f575e821eed563cfc"
+    },
+    {
+      "path": "pkg/backup/processlock/lock.go",
+      "sha256": "3f506f28a9965d91f4df986a8c1fa6e63c929270887a0d75ac432ac560cfd1a3"
+    },
+    {
+      "path": "pkg/backup/processlock/lock_unix.go",
+      "sha256": "d1c94a4d63b8887836e6e06bd00a418fd0913004222724d24a3137be9d896fdc"
+    },
+    {
+      "path": "pkg/backup/processlock/lock_windows.go",
+      "sha256": "3f46cff23174abf2570eb2d8a48dabffe62cddd0b4cafde813e5b854463670d9"
+    },
+    {
+      "path": "pkg/backup/processlock/lock_test.go",
+      "sha256": "7d3025e8ec63f6f1901c57fd987d10425b44ce5895040223d138fb4b33ff3c9c"
+    },
+    {
+      "path": "service/backup_maintenance_test.go",
+      "sha256": "857fa531608eb6c0623b5321ce89552f024a5a980f19936c090a1ace329a5a4c"
+    },
+    {
+      "path": "middleware/backup_maintenance.go",
+      "sha256": "5890ba307f6d80c3689024aed16d17a4685eb43defe75c1c24517a603b77fd3f"
+    },
+    {
+      "path": "pkg/backup/integration_test.go",
+      "sha256": "9c0823f4b14d02ffd6604e3130aa5a7b3397642e066d7d1a9d5224eb0ea694cd"
+    }
+  ]
+}

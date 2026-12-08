@@ -1,0 +1,84 @@
+{
+  "repository": "https://github.com/kiss-kedaya/sub2api",
+  "reference_commit": "77003c18e57a67d0236a7d418f176df52feb1c98",
+  "license": "LGPL-3.0-or-later",
+  "files": [
+    {
+      "source": "backend/internal/chanshui/chanshui_test.go",
+      "target": "pkg/chanshui/chanshui_test.go",
+      "source_sha256": "1ba99f868cfb5907e86cbbb00b8b19fa39bfc57cc5b05c633a6cabbecbc06368",
+      "derived_sha256": "1ba99f868cfb5907e86cbbb00b8b19fa39bfc57cc5b05c633a6cabbecbc06368"
+    },
+    {
+      "source": "backend/internal/chanshui/config.go",
+      "target": "pkg/chanshui/config.go",
+      "source_sha256": "a8344e5441cb66b0deefcd23d7f3722d6a7538863dfdc3c5b10746994c2d9f39",
+      "derived_sha256": "2b8f25425c9d350c3651467700a65c3c092598ffefe6fdf68622d705d9941e53"
+    },
+    {
+      "source": "backend/internal/chanshui/http.go",
+      "target": "pkg/chanshui/http.go",
+      "source_sha256": "f380cd353edf1c2fc1890e62393697b14d5435a6051689b05873d0c1eca60ad6",
+      "derived_sha256": "2336d6f6ed62fbfa7370e44c192b1fe91dd687abfaa0264f830c31c8e8a1e0bc"
+    },
+    {
+      "source": "backend/internal/chanshui/json.go",
+      "target": "pkg/chanshui/json.go",
+      "source_sha256": "e14cff245e3ad4957e30bae61a37e61a832cc867cbbbcf895a0f90364d70d6bf",
+      "derived_sha256": "e14cff245e3ad4957e30bae61a37e61a832cc867cbbbcf895a0f90364d70d6bf"
+    },
+    {
+      "source": "backend/internal/chanshui/policy.go",
+      "target": "pkg/chanshui/policy.go",
+      "source_sha256": "a1067344b0d6e4fdacf89bd3ec8b9d682f02c5903363fb76074e3227d51bcd55",
+      "derived_sha256": "a1067344b0d6e4fdacf89bd3ec8b9d682f02c5903363fb76074e3227d51bcd55"
+    }
+  ],
+  "adaptations": [
+    "Existing same-origin HTTPS and dial-time public-address validators are reused from the separately attributed backup port.",
+    "Native channel plan/result/gate repositories use SQLite/MySQL/PostgreSQL and durable create intent; the reference scheduled-test service is adapted to the target SystemTask runner.",
+    "Per-plan pause ownership is committed with channel status and ability changes; stale channel identity or plan revision yields unknown.",
+    "The existing React dialog and operations layout replace the Vue management interface; the administrator explicitly confirms the credential-sharing contract."
+  ],
+  "reference_flow_sources": [
+    "backend/internal/service/scheduled_test_chanshui_runner.go",
+    "backend/internal/service/scheduled_test_chanshui_port.go",
+    "backend/internal/service/scheduled_test_chanshui_bridge.go",
+    "backend/internal/repository/scheduled_test_chanshui_repo.go",
+    "backend/internal/repository/account_chanshui_quality.go"
+  ],
+  "generated_files": [
+    {
+      "target": "model/channel_quality.go",
+      "derived_sha256": "f3c0d1bf606594e39767a84c81b9883a89a2a91b3f7ad2105f69385b071b7bce"
+    },
+    {
+      "target": "service/channel_quality.go",
+      "derived_sha256": "7af0a8857a821537c6a5911780aefcb12a93f9d82ae09f02d0c2ccc31257dea7"
+    },
+    {
+      "target": "service/channel_quality_test.go",
+      "derived_sha256": "933fdebc3193e36a4985e326f7e2f61ee6a264498bcfe7d679ff7c44a01da59e"
+    },
+    {
+      "target": "controller/channel_quality.go",
+      "derived_sha256": "cbee8d27d86cb24633a5a7fc07102c9ac24d8258c7d8de0bcd99229a4eba1a59"
+    },
+    {
+      "target": "controller/channel_quality_test.go",
+      "derived_sha256": "e72fa77a3a352f82fecd4a2c65413bad70ff4d92967433742897fb19d8b4b5f9"
+    },
+    {
+      "target": "web/src/features/ops-center/quality-api.ts",
+      "derived_sha256": "3a7aa06174d5be7af3dc6f7e760e18fb1a00f2fc29a29fbe51fb268862584029"
+    },
+    {
+      "target": "web/src/features/ops-center/components/quality-audit-panel.tsx",
+      "derived_sha256": "48f071eb2139c16b1776cbecaf459a4625d08bb2a19dfc1d3527bb8ce7ef1a49"
+    },
+    {
+      "target": "web/src/features/ops-center/__tests__/quality.test.tsx",
+      "derived_sha256": "f2e55b843ccb7493286d83f97ed0b5897f5cfe87ef7d8bdadd851aae2e66bb3a"
+    }
+  ]
+}

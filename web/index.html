@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="google" content="notranslate" />
+
+    <!-- Primary Meta Tags -->
+    <title>New API</title>
+    <meta name="title" content="New API" />
+    <meta
+      name="description"
+      content="Unified AI API gateway and admin dashboard."
+    />
+
+    <meta name="theme-color" content="#fff" />
+    <!-- The empty root exists only before React mounts. Delay the neutral
+         hairline so fast loads stay quiet; mounting removes it automatically. -->
+    <style>
+      #root:empty::before,
+      #root:empty::after {
+        content: '';
+        position: fixed;
+        top: 0;
+        left: 0;
+        height: 2px;
+        z-index: 9999;
+        pointer-events: none;
+        background: #8a8a8a;
+        opacity: 0;
+        animation: maple-boot-in 0.2s ease-out 0.4s forwards;
+      }
+      #root:empty::before {
+        width: 100%;
+        --maple-boot-opacity: 0.16;
+      }
+      #root:empty::after {
+        width: 30%;
+        transform: translateX(-100%);
+        animation:
+          maple-boot-in 0.2s ease-out 0.4s forwards,
+          maple-boot-run 1.3s cubic-bezier(0.4, 0, 0.2, 1) 0.4s 20;
+      }
+      @keyframes maple-boot-in {
+        to {
+          opacity: var(--maple-boot-opacity, 0.9);
+        }
+      }
+      @keyframes maple-boot-run {
+        to {
+          transform: translateX(340%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #root:empty::after {
+          display: none;
+        }
+        #root:empty::before {
+          animation: none;
+          opacity: 0.4;
+        }
+      }
+    </style>
+    <!-- Resolve the theme before first paint so the page never flashes light
+         and one-shot detectors (e.g. Dark Reader) see the real theme.
+         Keep in sync with ThemeProvider and THEME_STORAGE_KEYS.mode. -->
+    <script>
+      ;(function () {
+        var theme = 'system'
+        try {
+          theme = localStorage.getItem('newapi:theme:v1:mode') || 'system'
+        } catch (e) {}
+        if (theme !== 'dark' && theme !== 'light') {
+          theme = window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light'
+        }
+        document.documentElement.classList.add(theme)
+      })()
+    </script>
+    <!--umami-->
+    <!--Google Analytics-->
+  </head>
+
+  <body>
+    <div id="root" translate="no" class="notranslate"></div>
+  </body>
+</html>

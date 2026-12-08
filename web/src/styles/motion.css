@@ -1,0 +1,140 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+:root {
+  --maple-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --maple-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --maple-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --maple-ease-press: cubic-bezier(0.3, 0, 0.2, 1);
+  --maple-motion-fast: 140ms;
+  --maple-motion-base: 220ms;
+  --maple-motion-page-opacity: 95ms;
+  --maple-motion-page-transform: 105ms;
+  --maple-motion-dialog-enter-transform: 240ms;
+  --maple-motion-dialog-enter-opacity: 220ms;
+  --maple-motion-dialog-leave-transform: 160ms;
+  --maple-motion-dialog-leave-opacity: 150ms;
+  --maple-motion-reduced-opacity: 0ms;
+  --maple-balance-flash: 700ms;
+  --maple-balance-breathe: 3.6s;
+}
+
+.maple-press {
+  transition:
+    transform var(--maple-motion-fast) var(--maple-ease-press),
+    background-color var(--maple-motion-fast) ease,
+    border-color var(--maple-motion-fast) ease;
+}
+
+.maple-press:active {
+  transform: scale(0.97);
+  transition-duration: var(--maple-motion-fast);
+}
+
+/* Base UI measures the live height, so an interrupted disclosure reverses
+   from its current position. Overflow opens after expansion for focus rings. */
+.maple-disclosure-motion {
+  height: var(--collapsible-panel-height);
+  opacity: 1;
+  overflow: visible;
+  transition:
+    height var(--maple-motion-base) var(--maple-ease-out),
+    opacity var(--maple-motion-base) var(--maple-ease-out),
+    overflow var(--maple-motion-base) step-end allow-discrete;
+}
+
+.maple-disclosure-motion[data-closed] {
+  transition-timing-function:
+    var(--maple-ease-out), var(--maple-ease-out), step-start;
+}
+
+.maple-disclosure-motion[data-starting-style],
+.maple-disclosure-motion[data-ending-style] {
+  height: 0;
+  opacity: 0;
+  overflow: hidden;
+}
+
+/* One overlay and one shared state contract for desktop and mobile balances. */
+.maple-balance-sync::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.maple-balance-sync[data-sync='loading']::after {
+  box-shadow:
+    inset 0 0 0 1px var(--primary),
+    0 0 10px 0 color-mix(in oklab, var(--primary) 50%, transparent);
+  animation: maple-balance-flash var(--maple-balance-flash) ease-in-out infinite;
+}
+
+.maple-balance-sync[data-sync='fresh']::after {
+  box-shadow:
+    inset 0 0 0 1px var(--success),
+    0 0 10px 0 color-mix(in oklab, var(--success) 45%, transparent);
+  animation: maple-balance-breathe var(--maple-balance-breathe) ease-in-out 1
+    forwards;
+}
+
+@keyframes maple-balance-flash {
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes maple-balance-breathe {
+  0% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maple-press,
+  .maple-press:active {
+    transform: none;
+    transition: none;
+  }
+
+  .maple-disclosure-motion {
+    transition: none;
+  }
+
+  .maple-balance-sync[data-sync='loading']::after {
+    animation: none;
+    opacity: 0.7;
+  }
+
+  .maple-balance-sync[data-sync='fresh']::after {
+    animation: none;
+    opacity: 0;
+  }
+}

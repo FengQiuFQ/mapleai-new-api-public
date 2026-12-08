@@ -1,0 +1,151 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { webcrypto } from 'node:crypto'
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+
+import { api } from '@/lib/api'
+
+import { AdminSubsites } from '../admin'
+
+const verification = vi.hoisted(() => ({
+  cancel: vi.fn(),
+  requestVerification: vi.fn(async () => ({ proof_token: 'fixture-proof' })),
+}))
+vi.mock('@/features/auth/secure-verification', () => ({
+  useSecureVerification: () => ({ ...verification, dialogProps: {} }),
+  SecureVerificationDialog: () => null,
+}))
+afterEach(() => vi.unstubAllGlobals())
+
+it('lets a platform administrator configure the actual markup limit with its current revision', async () => {
+  vi.stubGlobal('crypto', webcrypto)
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: [
+        {
+          id: 7,
+          revision: 4,
+          owner_user_id: 1,
+          status: 'active',
+          site_name: 'Fixture site',
+          commission_freeze_days: 7,
+          daily_transfer_limit: 1000,
+          max_markup_ratio: 3,
+          rebate_mode: 'hybrid',
+          auto_approve_domains: false,
+          admin_note: '',
+        },
+      ],
+    },
+  })
+  const request = vi
+    .spyOn(api, 'request')
+    .mockResolvedValue({ data: { success: true, data: true } })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <AdminSubsites />
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Policy' }))
+  fireEvent.change(screen.getByLabelText('Maximum group rate multiplier'), {
+    target: { value: '2.25' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+  const call = request.mock.calls[0][0]
+  expect(call.url).toBe('/api/admin/subsites/7/policy')
+  expect(JSON.parse(String(call.data))).toMatchObject({
+    revision: 4,
+    max_markup_ratio: 2.25,
+    commission_freeze_days: 7,
+  })
+  expect(verification.requestVerification).toHaveBeenCalledWith(
+    expect.objectContaining({
+      scope: 'subsite.manage',
+      context: expect.objectContaining({
+        action: 'policy',
+        subsite_id: 7,
+        revision: 4,
+      }),
+    })
+  )
+})
+
+it('saves opening rules with bound security proof and the policy revision without changing existing subsite policies', async () => {
+  vi.stubGlobal('crypto', webcrypto)
+  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data: String(url).includes('application-policy')
+        ? {
+            self_apply_enabled: true,
+            auto_approve: true,
+            min_total_recharged: 500,
+            balance_fee: 188,
+            revision: 2,
+          }
+        : [],
+    },
+  }))
+  const request = vi
+    .spyOn(api, 'request')
+    .mockResolvedValue({ data: { success: true, data: true } })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <AdminSubsites />
+    </QueryClientProvider>
+  )
+  fireEvent.click(screen.getByRole('tab', { name: 'Opening rules' }))
+  fireEvent.change(await screen.findByLabelText('Opening fee (USD credits)'), {
+    target: { value: '99' },
+  })
+  fireEvent.click(screen.getByRole('switch', { name: 'Automatic approval' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+  const call = request.mock.calls[0][0]
+  expect(call.url).toBe('/api/admin/subsites/application-policy')
+  expect(JSON.parse(String(call.data))).toEqual({
+    self_apply_enabled: true,
+    auto_approve: false,
+    min_total_recharged: 500,
+    balance_fee: 99,
+    revision: 2,
+  })
+  expect(verification.requestVerification).toHaveBeenLastCalledWith({
+    scope: 'subsite.manage',
+    context: expect.objectContaining({
+      subsite_id: 0,
+      action: 'policy',
+      target_id: 0,
+      revision: 2,
+    }),
+  })
+})

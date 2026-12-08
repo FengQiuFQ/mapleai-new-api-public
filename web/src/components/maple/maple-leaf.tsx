@@ -1,0 +1,79 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { cn } from '@/lib/utils'
+
+/**
+ * The leaf artwork, served from `public/`: the Noto Emoji maple leaf
+ * (Apache-2.0, notice and licence beside the file). It is also the default
+ * site logo.
+ */
+export const MAPLE_LEAF_IMAGE = '/maple-logo.svg'
+
+/** Canvas of `MAPLE_LEAF_PATH`, matching the artwork. */
+export const MAPLE_LEAF_VIEWBOX = '0 0 128 128'
+
+/** Silhouette of the leaf artwork (stem and blade), for one-colour uses. */
+export const MAPLE_LEAF_PATH =
+  'M59.6861839,122.1541901c0.2000008,0.9899979,1.3100014,1.8700027,4.3899956,2.0699997 c3.0800018,0.1999969,5.1500015-0.3000031,5.2300034-1.9499969c0.0899963-1.6500015-1.1399994-3.4899979-1.3399963-4.8799973 s-0.9899979-10.7399979-1.1900024-15.6100006c-0.1999969-4.8700027-0.3600006-14.159996-0.3600006-14.159996 l-4.0699959,0.4300003c0,0,0.0600014,9.6500015-0.1399994,14.5199966 c-0.2000008,4.8700027-1.0099983,12.0100021-1.1100006,13.8899994 C61.0061874,118.1741867,59.2661858,120.0741882,59.6861839,122.1541901z M64.3961868,89.4541931 c0,0-5.5699997,6.3600006-9.5499992,8.75s-9.5499992,5.2699966-10.5400009,4.5699997s1.3899994-5.5699997,1.3899994-5.5699997 s-8.3199997,1.8799973-17.5300026-0.7900009c-8.8199997-2.5500031-14.0899992-6.3700027-13.6899986-7.4700012 s4.5699997-1.6900024,8.6499996-3.2799988s9.5500011-4.1800003,9.5500011-4.1800003s-7.8300018-2.8399963-12.3000011-5.6200027 s-7.289999-5.4100037-7.3899984-6.3099976c-0.1000004-0.8899994,6.2599993-2.4899979,6.2599993-2.4899979 s-3.4799986-2.3899994-6.0699987-10.1400032s-3.2700014-13.6300049-2.7800016-14.2100029 c1.1800003-1.3699989,11.7299995,2.2799988,14.7199993,3.8499985c2.8799992,1.5099983,7.5500031,4.5,7.5500031,4.5 s-0.2999992-5.9700012,0.7000008-5.9700012c0.9900017,0,3.579998,2.3899994,5.8699989,5.3699989 s9.0499992,13.3199997,10.7399979,12.5299988c1.6899986-0.7999992,0.0900002-5.7799988-2.2799988-10.6699982 c-1.4900017-3.0800018-3.5900002-8.2299995-4.7799988-14.2900009c-1.1800003-6-0.5-10.9399967,0.2000008-11.5299969 c0.7000008-0.6000004,7.4599991,4.6700001,7.4599991,4.6700001s-0.5400009-5.789999,0.5499992-10.7600002 s2.0299988-6.460001,2.6199989-6.5600004c0.5999985-0.1000004,2.9900017,3.4000006,2.9900017,3.4000006 s0.9199982-4.9500008,2.9099998-8.4300013s3.75-5.0899997,4.6399994-5.0899997s3.5199966,3.4899998,4.7099991,7.1699996 s1.8799973,6.7300005,1.8799973,6.7300005s1.5100021-3.0900011,2.1800003-3.2000008 c0.5699997-0.0900002,2.5800018,2.1600018,3.5699997,7.4300003s0.9899979,8.9099998,0.9899979,8.9099998 s4.2799988-4.4699993,5.0699997-4.5699997c0.8000031-0.1000004,2.7900009,5.0699997,1.3000031,12.1299973 s-5.3700027,13.8800011-6.2699966,17.5600014c-0.8899994,3.6800003-1.6900024,7.2900009-0.1999969,7.6899986 s3-4.0999985,6.1800003-9.079998s7.5400009-10.2099991,8.1399994-9.8199997 c0.5999985,0.4000015,1.4899979,2.2900009,1.6900024,3.2799988c0.1999969,0.9900017,0.3000031,2.8800011,0.3000031,2.8800011 s4.5699997-3.079998,8.5500031-4.5699997s12.9300003-4.7700005,14.8199997-3.1800003s-1.4899979,10.1399994-3.4800034,14.5200005 c-1.9899979,4.3800011-6.3600006,10.9300041-6.3600006,10.9300041s5.9499969,1.1399994,5.8499985,2.0299988 s-4.9499969,4.8899994-9.3300018,7.1800003c-4.3799973,2.2900009-9.9599991,4.1299973-9.9599991,4.1299973 s2.4899979,1.6900024,8.3499985,3.5800018c5.8700027,1.8899994,10.7399979,2.4899979,11.1399994,3.4800034 s-2.2900009,4.4700012-11.2399979,6.8600006s-18.9300003,1.0599976-19.4300003,1.5500031 c-0.5,0.5,2.4300003,4.4100037,1.6299973,5.5100021s-6.1699982-0.4199982-10.3399963-3.9800034 C68.6761856,94.3241882,64.3961868,89.4541931,64.3961868,89.4541931z'
+
+/** Outline stroke that softens the tips, in canvas units. */
+export const MAPLE_LEAF_STROKE = 1.2
+
+type MapleLeafProps = {
+  className?: string
+  /** `gradient` shows the full-colour leaf; `mono` inherits the text colour. */
+  tone?: 'gradient' | 'mono'
+}
+
+/**
+ * MapleAI leaf mark.
+ *
+ * Purely decorative (hidden from assistive technology): always pair it with
+ * visible text or an accessible name on the parent.
+ */
+export function MapleLeaf(props: MapleLeafProps) {
+  if (props.tone === 'mono') {
+    return (
+      <svg
+        viewBox={MAPLE_LEAF_VIEWBOX}
+        aria-hidden='true'
+        focusable='false'
+        className={cn('size-5 shrink-0', props.className)}
+      >
+        <path
+          d={MAPLE_LEAF_PATH}
+          fill='currentColor'
+          stroke='currentColor'
+          strokeWidth={MAPLE_LEAF_STROKE}
+          strokeLinejoin='round'
+        />
+      </svg>
+    )
+  }
+
+  return (
+    <img
+      src={MAPLE_LEAF_IMAGE}
+      alt=''
+      aria-hidden='true'
+      draggable={false}
+      className={cn('size-5 shrink-0 select-none', props.className)}
+    />
+  )
+}

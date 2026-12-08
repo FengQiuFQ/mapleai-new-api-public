@@ -1,0 +1,58 @@
+/* The paid-price zone follows the selected public vendor. Other table cells
+ * keep the site's semantic palette; unknown vendors use the active brand. */
+.pricing-table {
+  --pricing-paid-title: color-mix(
+    in srgb,
+    var(--pricing-paid-accent, var(--primary)) 88%,
+    black
+  );
+  --pricing-paid-bg: color-mix(
+    in srgb,
+    var(--pricing-paid-accent, var(--primary)) 7%,
+    transparent
+  );
+  --pricing-paid-hover: color-mix(
+    in srgb,
+    var(--pricing-paid-accent, var(--primary)) 13%,
+    transparent
+  );
+}
+
+.dark .pricing-table {
+  --pricing-paid-title: color-mix(
+    in srgb,
+    var(--pricing-paid-accent, var(--primary)) 72%,
+    white
+  );
+  --pricing-paid-bg: color-mix(
+    in srgb,
+    var(--pricing-paid-accent, var(--primary)) 8%,
+    transparent
+  );
+  --pricing-paid-hover: color-mix(
+    in srgb,
+    var(--pricing-paid-accent, var(--primary)) 14%,
+    transparent
+  );
+}
+
+.pricing-table .pricing-paid-column {
+  background-color: var(--muted);
+  background-color: var(--pricing-paid-bg);
+}
+
+.pricing-table .pricing-paid-title {
+  color: var(--pricing-paid-accent, var(--primary));
+  color: var(--pricing-paid-title);
+}
+
+.pricing-table .pricing-paid-title [data-table-text='secondary'] {
+  color: inherit;
+  color: color-mix(in srgb, var(--pricing-paid-title) 82%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pricing-table tbody tr:hover .pricing-paid-column {
+    background-color: var(--pricing-paid-hover);
+  }
+}

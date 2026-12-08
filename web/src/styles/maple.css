@@ -1,0 +1,330 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+/*
+ * MapleAI palette overlay.
+ *
+ * Loaded after theme.css / theme-presets.css. It only redefines the tokens of
+ * the `default` preset (the `:root` / `.dark` blocks), so every component keeps
+ * consuming the same semantic variables and the named presets — which set
+ * their tokens on `<body data-theme-preset>` — keep working unchanged.
+ *
+ * Design intent: neutral cool greys, ink text and ONE accent (maple
+ * vermilion) — two colours in total. The accent marks the primary action and
+ * what needs attention; everything else, icons included, is ink or grey. The
+ * amber → vermilion gradient is reserved for brand graphics (wordmark, leaf
+ * mark); UI chrome never uses it. maple-palette.css folds Tailwind's chromatic
+ * palette into the same two colours.
+ */
+
+:root {
+  --radius: 0.625rem;
+  --font-ui-sans:
+    'Public Sans Variable', 'Public Sans', ui-sans-serif, system-ui,
+    -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+
+  /* Brand ramp — graphics only. */
+  --maple-amber: oklch(0.86 0.15 82);
+  --maple-orange: oklch(0.73 0.17 52);
+  --maple-red: oklch(0.6 0.21 30);
+  --maple-deep: oklch(0.42 0.14 30);
+  --maple-gradient: linear-gradient(
+    100deg,
+    var(--maple-amber) 0%,
+    var(--maple-orange) 48%,
+    var(--maple-red) 100%
+  );
+
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.225 0.004 286);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.225 0.004 286);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.225 0.004 286);
+  /* 4.6:1 against white — passes WCAG AA for button labels. */
+  --primary: oklch(0.565 0.185 37);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.955 0.002 286);
+  --secondary-foreground: oklch(0.36 0.004 286);
+  --muted: oklch(0.962 0.002 286);
+  --muted-foreground: oklch(0.53 0.007 286);
+  --accent: oklch(0.948 0.003 286);
+  --accent-foreground: oklch(0.225 0.004 286);
+  /* The accent family, a step deeper, so "danger" stays inside the palette. */
+  --destructive: oklch(0.52 0.19 33);
+  --destructive-foreground: oklch(0.985 0 0);
+  --info: oklch(0.45 0.006 286);
+  /* Success is stated in ink, warnings in the accent. */
+  --success: oklch(0.37 0.005 286);
+  --success-foreground: oklch(0.985 0 0);
+  --warning: oklch(0.565 0.185 37);
+  --warning-foreground: oklch(1 0 0);
+  --border: oklch(0.92 0.004 286);
+  --input: oklch(0.895 0.005 286);
+  --ring: oklch(0.7 0.15 42);
+  /* Series: the accent first, then ink stepping down to light grey. */
+  --chart-1: oklch(0.565 0.185 37);
+  --chart-2: oklch(0.3 0.005 286);
+  --chart-3: oklch(0.5 0.006 286);
+  --chart-4: oklch(0.68 0.005 286);
+  --chart-5: oklch(0.83 0.004 286);
+  --overview-accent-1: oklch(0.565 0.185 37);
+  --overview-accent-2: oklch(0.3 0.005 286);
+  --overview-accent-3: oklch(0.56 0.006 286);
+  --sidebar: oklch(0.985 0.001 286);
+  --sidebar-foreground: oklch(0.3 0.005 286);
+  --sidebar-primary: oklch(0.565 0.185 37);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.945 0.003 286);
+  --sidebar-accent-foreground: oklch(0.225 0.004 286);
+  --sidebar-border: oklch(0.925 0.003 286);
+  --sidebar-ring: oklch(0.7 0.15 42);
+  --skeleton-base: oklch(0.955 0.003 286);
+  --skeleton-highlight: oklch(0.978 0.002 286);
+  /* The console canvas: cards sit one step above it. */
+  --canvas: oklch(0.972 0.002 286);
+}
+
+.dark {
+  --background: oklch(0.135 0 0);
+  --foreground: oklch(0.925 0.004 286);
+  --card: oklch(0.233 0.005 286);
+  --card-foreground: oklch(0.925 0.004 286);
+  --popover: oklch(0.255 0.005 286);
+  --popover-foreground: oklch(0.925 0.004 286);
+  --primary: oklch(0.7 0.165 42);
+  --primary-foreground: oklch(0.17 0.02 40);
+  --secondary: oklch(0.27 0.006 286);
+  --secondary-foreground: oklch(0.86 0.005 286);
+  --muted: oklch(0.2 0.004 286);
+  --muted-foreground: oklch(0.65 0.007 286);
+  --accent: oklch(0.285 0.006 286);
+  --accent-foreground: oklch(0.96 0.003 286);
+  --destructive: oklch(0.68 0.17 36);
+  --info: oklch(0.78 0.006 286);
+  --success: oklch(0.87 0.004 286);
+  --success-foreground: oklch(0.17 0.02 40);
+  --warning: oklch(0.7 0.165 42);
+  --warning-foreground: oklch(0.17 0.02 40);
+  --border: oklch(0.262 0.005 286);
+  --input: oklch(0.31 0.006 286);
+  --ring: oklch(0.62 0.14 42);
+  --chart-1: oklch(0.7 0.165 42);
+  --chart-2: oklch(0.93 0.004 286);
+  --chart-3: oklch(0.74 0.006 286);
+  --chart-4: oklch(0.56 0.007 286);
+  --chart-5: oklch(0.4 0.006 286);
+  --overview-accent-1: oklch(0.7 0.165 42);
+  --overview-accent-2: oklch(0.93 0.004 286);
+  --overview-accent-3: oklch(0.7 0.006 286);
+  --sidebar: oklch(0.155 0.002 286);
+  --sidebar-foreground: oklch(0.86 0.005 286);
+  --sidebar-primary: oklch(0.7 0.165 42);
+  --sidebar-primary-foreground: oklch(0.17 0.02 40);
+  --sidebar-accent: oklch(0.233 0.005 286);
+  --sidebar-accent-foreground: oklch(0.96 0.003 286);
+  --sidebar-border: oklch(0.22 0.004 286);
+  --sidebar-ring: oklch(0.62 0.14 42);
+  --skeleton-base: oklch(0.233 0.005 286);
+  --skeleton-highlight: oklch(0.29 0.006 286);
+  /* The console canvas: cards sit one step above it. */
+  --canvas: oklch(0.135 0 0);
+}
+
+/* ── Brand utilities ─────────────────────────────────────────────────── */
+
+.maple-text-gradient {
+  background-image: var(--maple-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Hairline grid: cells share 1px rules instead of each carrying a border,
+ * so a 4×2 block of figures reads as one instrument panel. */
+.maple-hairline-grid {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background-color: var(--border);
+}
+.maple-hairline-grid > * {
+  background-color: var(--card);
+}
+
+/* ── Balance glow ────────────────────────────────────────────────────
+ * The sidebar balance card's edge pulses warm twice when the balance or
+ * today's spend changes, then settles. Played once per change; never loops. */
+
+@keyframes maple-balance-glow {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  42% {
+    opacity: 0.35;
+  }
+  62% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.maple-balance-glow {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1px solid var(--primary);
+  box-shadow:
+    0 0 14px 1px color-mix(in oklch, var(--maple-orange) 55%, transparent),
+    inset 0 0 10px color-mix(in oklch, var(--maple-amber) 30%, transparent);
+  opacity: 0;
+  animation: maple-balance-glow 1.8s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maple-balance-glow {
+    animation: none;
+    display: none;
+  }
+}
+
+/* ── Deferred rendering ──────────────────────────────────────────────────
+ * Long public pages: sections below the fold skip layout and paint until
+ * they come near the viewport. `auto` remembers each section's real height
+ * once rendered, so the scrollbar settles instead of jumping. */
+
+.maple-defer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 800px;
+}
+
+/* ── Falling maple leaves ────────────────────────────────────────────────
+ * Decorative only: a handful of small, slow, low-contrast leaves behind the
+ * content of public pages. Each leaf is two nested boxes — the outer one
+ * falls, the inner one sways and turns — so the path never looks mechanical.
+ * Hidden entirely for visitors who prefer reduced motion. */
+
+@keyframes maple-leaf-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: var(--maple-leaf-opacity, 0.3);
+  }
+  82% {
+    opacity: var(--maple-leaf-opacity, 0.3);
+  }
+  100% {
+    transform: translate3d(var(--maple-leaf-drift, 6vw), 108vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes maple-leaf-sway {
+  0% {
+    transform: translate3d(-14px, 0, 0) rotate(-24deg);
+  }
+  50% {
+    transform: translate3d(14px, 0, 0) rotate(38deg);
+  }
+  100% {
+    transform: translate3d(-14px, 0, 0) rotate(-24deg);
+  }
+}
+
+.maple-leaf-layer {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.maple-leaf {
+  position: absolute;
+  top: 0;
+  will-change: transform, opacity;
+  opacity: 0;
+  animation: maple-leaf-fall var(--maple-leaf-duration, 22s) linear infinite;
+  animation-delay: var(--maple-leaf-delay, 0s);
+}
+.maple-leaf > span {
+  display: block;
+  animation: maple-leaf-sway var(--maple-leaf-sway, 7s) ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maple-leaf-layer {
+    display: none;
+  }
+}
+
+/* ── Press feedback ──────────────────────────────────────────────────── */
+
+/* A light, springy response for clickable cards and rows in the console:
+   they settle back with a small overshoot instead of fading. */
+.maple-press {
+  transition:
+    transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.maple-press:active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .maple-press,
+  .maple-press:active {
+    transform: none;
+    transition: none;
+  }
+}
+
+/* ── Wordmark reveal sweep ───────────────────────────────────────────── */
+
+/* One pass of the wordmark's leading edge on mount, then it stops.
+   900ms linear after a 120ms beat, matching the MapleSU brand banner.
+   The band is clipped by the wordmark's own mask, so it never shows
+   outside the letterforms. */
+@keyframes maple-wordmark-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(1320px);
+  }
+}
+.maple-wordmark-sweep {
+  animation: maple-wordmark-sweep 900ms linear 120ms 1 both;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .maple-wordmark-sweep {
+    display: none;
+    animation: none;
+  }
+}

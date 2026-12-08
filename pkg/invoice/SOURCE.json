@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "reference_repository": "https://github.com/kiss-kedaya/sub2api",
+  "reference_commit": "77003c18e57a67d0236a7d418f176df52feb1c98",
+  "license_file": "pkg/invoice/LICENSE.LGPL-3.0",
+  "files": [
+    {
+      "source": "backend/internal/invoice/client.go",
+      "destination": "pkg/invoice/client.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "f54331fa8eaf1c584db2385b09e585e93ba90e22881291b6fb95390b9ea3787a",
+      "derived_sha256": "8a9cbc40abcbf08bd0a91e3788a3650a69b3104dd7ec8bc6fc67aec96525fa84",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/invoice/client_test.go",
+      "destination": "pkg/invoice/client_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "470da47ac9864b3798ec2b80d1b7f8968a4ec5b712384b3aa7fff43dd0262b56",
+      "derived_sha256": "8aa1ffbd739d792b528699b12376bd82908165f54ab0fcf44b9a267463a85710",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    }
+  ],
+  "host_ports": [
+    {
+      "source_concepts": [
+        "backend/internal/service/invoice_service.go",
+        "backend/internal/service/invoice_config.go",
+        "backend/internal/repository/invoice_repo.go",
+        "backend/internal/handler/invoice_handler.go",
+        "backend/internal/handler/admin/invoice_handler.go",
+        "backend/internal/handler/invoice_webhook_handler.go"
+      ],
+      "destination": [
+        "model/invoice*.go",
+        "service/invoice*.go",
+        "controller/invoice.go",
+        "web/src/features/invoices/**"
+      ],
+      "adaptation": "Host GORM source reservations, quota ledger, lifecycle recovery, main-site Root session proof, and React UI."
+    }
+  ]
+}

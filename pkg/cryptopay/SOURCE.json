@@ -1,0 +1,487 @@
+{
+  "schema_version": 1,
+  "reference_repository": "https://github.com/kiss-kedaya/sub2api",
+  "reference_commit": "77003c18e57a67d0236a7d418f176df52feb1c98",
+  "license_file": "pkg/cryptopay/LICENSE.LGPL-3.0",
+  "files": [
+    {
+      "source": "LICENSE",
+      "destination": "pkg/cryptopay/LICENSE.LGPL-3.0",
+      "license": "LGPL-3.0",
+      "source_sha256": "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b",
+      "derived_sha256": "a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b",
+      "adaptation": "Host import paths; common JSON codec for production encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/adaptive_pool_test.go",
+      "destination": "pkg/cryptopay/rpc/adaptive_pool_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "2c8bfa479be577a12a26fba9afaee8fedb7ecfc07cfe3b95f75ebb5e67f236bc",
+      "derived_sha256": "2c8bfa479be577a12a26fba9afaee8fedb7ecfc07cfe3b95f75ebb5e67f236bc",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/backoff.go",
+      "destination": "pkg/cryptopay/rpc/backoff.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "bc259cd6dca5534b13bbe7f7c6d9dce8f4196c7ca7b282ea875a503d2a0d927e",
+      "derived_sha256": "bc259cd6dca5534b13bbe7f7c6d9dce8f4196c7ca7b282ea875a503d2a0d927e",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/chain.go",
+      "destination": "pkg/cryptopay/rpc/chain.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "d00dac39d305e82550280c2001939def6c0c993b3fcd3382e71e6ec6e6e80fda",
+      "derived_sha256": "89acc5ba94f05b7139a5add9a64909211d45149164a0d912742007806501254f",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/conn_health_test.go",
+      "destination": "pkg/cryptopay/rpc/conn_health_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "cb49f618632dfe93765595295162d9d4fb4f53481a4f432a8e91bd7e5cb6b030",
+      "derived_sha256": "cb49f618632dfe93765595295162d9d4fb4f53481a4f432a8e91bd7e5cb6b030",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/conn_reuse_test.go",
+      "destination": "pkg/cryptopay/rpc/conn_reuse_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "b73fdac477979b53ea7b44d1b7e71c79d152a1408f039b65b81a6952d45490fc",
+      "derived_sha256": "b73fdac477979b53ea7b44d1b7e71c79d152a1408f039b65b81a6952d45490fc",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/denylist_test.go",
+      "destination": "pkg/cryptopay/rpc/denylist_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "7afc2380f30472955b6d8722bc04dc9152d7199806a9f8196027529eefc90640",
+      "derived_sha256": "7afc2380f30472955b6d8722bc04dc9152d7199806a9f8196027529eefc90640",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/denylist.go",
+      "destination": "pkg/cryptopay/rpc/denylist.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "64b5c6bb3d06e175d0dd67e88c5257cc158b076fbaa00502432259762d136721",
+      "derived_sha256": "64b5c6bb3d06e175d0dd67e88c5257cc158b076fbaa00502432259762d136721",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/dns_cache_test.go",
+      "destination": "pkg/cryptopay/rpc/dns_cache_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "b42b0f4af5847862210f38fe4832a03920068c59b905cbdae7596bb63ea7c14e",
+      "derived_sha256": "b42b0f4af5847862210f38fe4832a03920068c59b905cbdae7596bb63ea7c14e",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/dns_cache.go",
+      "destination": "pkg/cryptopay/rpc/dns_cache.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "41518803156420fe5a6baf53eb65aaba5e6c965c3ada8eaa3872994d700b3672",
+      "derived_sha256": "41518803156420fe5a6baf53eb65aaba5e6c965c3ada8eaa3872994d700b3672",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/endpoint_traffic.go",
+      "destination": "pkg/cryptopay/rpc/endpoint_traffic.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "c34e3356cf124337bcdcaaa37760c13dc1bc32db0ad612c2535a90f8bd8125eb",
+      "derived_sha256": "c34e3356cf124337bcdcaaa37760c13dc1bc32db0ad612c2535a90f8bd8125eb",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/errors_classify_test.go",
+      "destination": "pkg/cryptopay/rpc/errors_classify_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "c269aac980fe84acc049206b6ae460548aabf97bbe4a3b9bb4ac28a10679e0d6",
+      "derived_sha256": "e39f32126b5c1f9543e2a334c2b13c086c9e8e2e7520c891b141640e4f9035b0",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/errors_reason_test.go",
+      "destination": "pkg/cryptopay/rpc/errors_reason_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "147adfa9f583a266d7c22a3410d2a808586f165a0705e25456885ec253fd5295",
+      "derived_sha256": "27fbe7e44e4940bb42d815cb3d8d60bd588d8acf46071669981508d58f0aa166",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/errors_security_test.go",
+      "destination": "pkg/cryptopay/rpc/errors_security_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "c0d7ab18627569d857cf3fd0c381f38e586da5fc3dc2f433f08ade59bf105a34",
+      "derived_sha256": "1d0453750c1c2de4eab2af21315d73dfbdb4db73d531eec68d9d6421b51abab5",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/errors_step_test.go",
+      "destination": "pkg/cryptopay/rpc/errors_step_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "fc10191f16a3b78fdc92c32b4e104f9309e8c7e621d20f63fde8872ba9d9ed99",
+      "derived_sha256": "fc10191f16a3b78fdc92c32b4e104f9309e8c7e621d20f63fde8872ba9d9ed99",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/errors.go",
+      "destination": "pkg/cryptopay/rpc/errors.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "8fb1a48f2f55552b5e2f57b5e81c55e695c6c0119b253aa253c9a9c3f5bb80dd",
+      "derived_sha256": "d0d63e47f4909f7b492ab08514c65a8c74e9eea0da807cf25f8a78f8354e8a21",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/gaspricing_test.go",
+      "destination": "pkg/cryptopay/rpc/gaspricing_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "d904d058c5c7cffcacd9b79de9c756686964c1c6516ebf18ebc25e130aaedcec",
+      "derived_sha256": "f3de71126ee2a93fd9f6f599c04e15a86e9fe13114f9c8edf442b6c626ae6ecb",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/gaspricing.go",
+      "destination": "pkg/cryptopay/rpc/gaspricing.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "a2a8a8a575ebf76d6bd2748708d81fda23c439ac3f8003eeef9d021593dc6013",
+      "derived_sha256": "cf1fd0dacac3ebbfb8d96405898ccb7a5109d0f3274060781f4da07eceaba35e",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/http_client_test.go",
+      "destination": "pkg/cryptopay/rpc/http_client_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "def427574882dc4b9ea8aa58e861cb80d2e6151bd8466a8abdc381d7f9ecb16f",
+      "derived_sha256": "def427574882dc4b9ea8aa58e861cb80d2e6151bd8466a8abdc381d7f9ecb16f",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/http_client.go",
+      "destination": "pkg/cryptopay/rpc/http_client.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "8eaae72e134204c770c6dd43c1e5711592a32ad9c71dede4874920670de68aab",
+      "derived_sha256": "5ff0b8bc0c0ca45c770901b8d93759797f7950bdbbb6dc70be0839e92d149477",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/limits_test.go",
+      "destination": "pkg/cryptopay/rpc/limits_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "e0c62a25a8783e791b8c1f8e8cb256d5eed21566403a77017baf826f5545a1da",
+      "derived_sha256": "e0c62a25a8783e791b8c1f8e8cb256d5eed21566403a77017baf826f5545a1da",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/limits.go",
+      "destination": "pkg/cryptopay/rpc/limits.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "78b3d3e308682e2740c66f376d05f87c292e041bd1889cba328849d33417cc27",
+      "derived_sha256": "78b3d3e308682e2740c66f376d05f87c292e041bd1889cba328849d33417cc27",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/logs_contract_test.go",
+      "destination": "pkg/cryptopay/rpc/logs_contract_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "f1206f78fa1b9bbeccca2f67e66144c9386987024896a984befb6fd950a66ddc",
+      "derived_sha256": "f1206f78fa1b9bbeccca2f67e66144c9386987024896a984befb6fd950a66ddc",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/method_refusal_test.go",
+      "destination": "pkg/cryptopay/rpc/method_refusal_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "0655b1e17c66e2dfffcca2e4ef60ad3ae550de4be5d7604637b096776a305ae1",
+      "derived_sha256": "275f21ceade9df7ed36c7ba84c633f0f6eb8a926e148f0b2f7321cac76582029",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/method_traffic_test.go",
+      "destination": "pkg/cryptopay/rpc/method_traffic_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "1ab4bb628a139ec78eab8f417f144d671905c80e4afd0eac8c2821ebf1d649cb",
+      "derived_sha256": "f64968f8e10704947c955bf02c406d20a798563ac18aa71883a7736149f17de4",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/pool_backoff_test.go",
+      "destination": "pkg/cryptopay/rpc/pool_backoff_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "94a72961a970b5655ff59e465ff61eaea78423e652de376e4b872823d0b2904c",
+      "derived_sha256": "94a72961a970b5655ff59e465ff61eaea78423e652de376e4b872823d0b2904c",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/pool_max_head_test.go",
+      "destination": "pkg/cryptopay/rpc/pool_max_head_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "9d754376d8b805b4c60049b7f1edf8232e9e606934fe9d3ab559fa8066ea83e5",
+      "derived_sha256": "9d754376d8b805b4c60049b7f1edf8232e9e606934fe9d3ab559fa8066ea83e5",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/pool_sync_test.go",
+      "destination": "pkg/cryptopay/rpc/pool_sync_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "f71ace672b4757dd964f2e6a1773fa94a0c815f894752fdc2fdd122703fa77ce",
+      "derived_sha256": "84199e6a2a42b10db87d69a9a3d5b261394226ece9b6d22834c9cce5b184322b",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/pool.go",
+      "destination": "pkg/cryptopay/rpc/pool.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "2c1765c6c21bd0a3768824c45f27b1df8eec022635d82e1ddcb94a0adeb5a75c",
+      "derived_sha256": "cd5a344c00d413e376e5a7dbef1891f081eaf7288e7e8cc3de97300813877d3e",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/quantity_test.go",
+      "destination": "pkg/cryptopay/rpc/quantity_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "9b0ee5396b29ba9dfcf1e899456555806363c9dea540c142e9a7a8ea922c2526",
+      "derived_sha256": "8a4fda31d03ee9c004c48ca2e6f9269fc22b7d0e99ac3cf11a20a7c266d46682",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/range_limit_test.go",
+      "destination": "pkg/cryptopay/rpc/range_limit_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "92e1887053476172cdd529940de119f611ac14a16178b9c0b79c1047b4e93fa9",
+      "derived_sha256": "74a937ee7ba2262fb171ceeeb1446f64cc6816a152eaa17f24de985b62c34a4f",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/rate_limiter_test.go",
+      "destination": "pkg/cryptopay/rpc/rate_limiter_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "05fe43f8824491dc5e6b2040cb270d1b951cb74784261086008faa7002d37305",
+      "derived_sha256": "05fe43f8824491dc5e6b2040cb270d1b951cb74784261086008faa7002d37305",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/response_cap_test.go",
+      "destination": "pkg/cryptopay/rpc/response_cap_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "a3823ac0efc8f41556db27976f20874ab81882b2177bb0b1b8e9610201d38b9e",
+      "derived_sha256": "a3823ac0efc8f41556db27976f20874ab81882b2177bb0b1b8e9610201d38b9e",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/retry_policy.go",
+      "destination": "pkg/cryptopay/rpc/retry_policy.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "69fd29c70ace03ac09cb4ee42e368d20bf89f5ed6cc5219101f33e0dd2257a3d",
+      "derived_sha256": "69fd29c70ace03ac09cb4ee42e368d20bf89f5ed6cc5219101f33e0dd2257a3d",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/rotation_wait_test.go",
+      "destination": "pkg/cryptopay/rpc/rotation_wait_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "11176f1e976368468706c061bd5d67bb15bec1c5e176b3b7e3ec872819f926ac",
+      "derived_sha256": "11176f1e976368468706c061bd5d67bb15bec1c5e176b3b7e3ec872819f926ac",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/stale_retry_test.go",
+      "destination": "pkg/cryptopay/rpc/stale_retry_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "77a405cafdc9864f9a62213fde114ffc4b9a1744ff50f224af218e131c0878c6",
+      "derived_sha256": "77a405cafdc9864f9a62213fde114ffc4b9a1744ff50f224af218e131c0878c6",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/testkit_test.go",
+      "destination": "pkg/cryptopay/rpc/testkit_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "495b5917b13ffdd53c628643ab4053baec45faf8ff0e9abaf82373b6ea46055e",
+      "derived_sha256": "ea1543b1549783ac68717d2cd24e9bc73c8dbc501fd049b76f5e84cc009b0b41",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/throttle_test.go",
+      "destination": "pkg/cryptopay/rpc/throttle_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "4d362d974c05c2ce3c414f59af9273ab17d484ba389c2689e2afccf2ad629471",
+      "derived_sha256": "4d362d974c05c2ce3c414f59af9273ab17d484ba389c2689e2afccf2ad629471",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/throttle.go",
+      "destination": "pkg/cryptopay/rpc/throttle.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "f7eea047fc4aba9400edebd98d6d276ba930213e7127964ba161629f9065f3af",
+      "derived_sha256": "f7eea047fc4aba9400edebd98d6d276ba930213e7127964ba161629f9065f3af",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/verification_test.go",
+      "destination": "pkg/cryptopay/rpc/verification_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "7a5512e9149ea1f288120ca733c3488c1df6b24f4faaaca82972190c9ee66e1b",
+      "derived_sha256": "ff30c87e0daaed7f9814f8181079bfc3a71a713bb7e735697efc2e1ecfcacec4",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/rpc/verification.go",
+      "destination": "pkg/cryptopay/rpc/verification.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "9c5d36e9cc7b9bb96de11899042fdd0faa7ee6db7054b2e4ead4471ff8d96125",
+      "derived_sha256": "f37ddad71b89b04ca31abf45c77c2faff042240b6dcb28466a0921f41e419ccb",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/scanner/evm.go",
+      "destination": "pkg/cryptopay/scanner/evm.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "b08aee12012ea3370550d201acc6340f4f24c3e965114003dcd323fef8033478",
+      "derived_sha256": "252ee6fa4b180444d95b81a560ca82f915256675e5d5569eb0671880471c9d3b",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/scanner/native.go",
+      "destination": "pkg/cryptopay/scanner/native.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "bffdf955074ad7256e2422ea5f1cde5610c2c02a1305c55b3178a55177447602",
+      "derived_sha256": "31950051c6d63e5fda089088914fd78d662f65ac7f59c1d6316c81714dd80032",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/scanner/receipt.go",
+      "destination": "pkg/cryptopay/scanner/receipt.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "4093537461e57ed59a26a9deb86b54785ed48e5af9a6eca4d4699e4566c7b33e",
+      "derived_sha256": "50d7677290bd2836b03bc60bb36d82dcc245d920e9f46fbf10bdefe93445633c",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/util/urlvalidator/origin_test.go",
+      "destination": "pkg/cryptopay/urlvalidator/origin_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "82bf4e34be4368933e3cddb578850dad756fc1d131dd544ca4c45859dfbad600",
+      "derived_sha256": "82bf4e34be4368933e3cddb578850dad756fc1d131dd544ca4c45859dfbad600",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/util/urlvalidator/origin.go",
+      "destination": "pkg/cryptopay/urlvalidator/origin.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "eee63928391f2c04f30ce26bf8a565391e872a0e9fa84661b7de5aa115401744",
+      "derived_sha256": "eee63928391f2c04f30ce26bf8a565391e872a0e9fa84661b7de5aa115401744",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/util/urlvalidator/outbound_test.go",
+      "destination": "pkg/cryptopay/urlvalidator/outbound_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "b14a993c85e01d2e1457d1f0e51a4e4365b4c366bd2681385fa5d99e284e845b",
+      "derived_sha256": "b14a993c85e01d2e1457d1f0e51a4e4365b4c366bd2681385fa5d99e284e845b",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/util/urlvalidator/outbound.go",
+      "destination": "pkg/cryptopay/urlvalidator/outbound.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "8562204708a54f2ac0854350308b3896487b2d0ddbc2a4a2b939912c1f5b1a1e",
+      "derived_sha256": "8562204708a54f2ac0854350308b3896487b2d0ddbc2a4a2b939912c1f5b1a1e",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/util/urlvalidator/resolved_ip_test.go",
+      "destination": "pkg/cryptopay/urlvalidator/resolved_ip_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "7e00475a750dd3a71fef41681ca6c4b275c6436e59e93e9cec82f01bd95f0d37",
+      "derived_sha256": "7e00475a750dd3a71fef41681ca6c4b275c6436e59e93e9cec82f01bd95f0d37",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/util/urlvalidator/validator_test.go",
+      "destination": "pkg/cryptopay/urlvalidator/validator_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "d9e67cc041844e0f63d91f6eae387c67c9802d8952269b01b4648c2ee5a57fdb",
+      "derived_sha256": "d9e67cc041844e0f63d91f6eae387c67c9802d8952269b01b4648c2ee5a57fdb",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/util/urlvalidator/validator.go",
+      "destination": "pkg/cryptopay/urlvalidator/validator.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "a183f09e4942b39e259aa5eecdf2fa228b4b2caf65ccc3dbf19a6a93a7d0c09d",
+      "derived_sha256": "a183f09e4942b39e259aa5eecdf2fa228b4b2caf65ccc3dbf19a6a93a7d0c09d",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/wallet/derive.go",
+      "destination": "pkg/cryptopay/wallet/derive.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "607f93829a8a85fbc105edd197ca622d02acf3f525ad25f9a06a5d5207a052e3",
+      "derived_sha256": "607f93829a8a85fbc105edd197ca622d02acf3f525ad25f9a06a5d5207a052e3",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/wallet/shards/shards_test.go",
+      "destination": "pkg/cryptopay/wallet/shards/shards_test.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "b75888effdd8b244e07e754f6e7fcfb76cc0cb4740a657bbd8c32d28b5610974",
+      "derived_sha256": "b75888effdd8b244e07e754f6e7fcfb76cc0cb4740a657bbd8c32d28b5610974",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    },
+    {
+      "source": "backend/internal/cryptopay/wallet/shards/shards.go",
+      "destination": "pkg/cryptopay/wallet/shards/shards.go",
+      "license": "LGPL-3.0",
+      "source_sha256": "da265f2dfaf727d357effaf2531fc5f1ef6e8608edd6e1cca170ca9be817f645",
+      "derived_sha256": "da265f2dfaf727d357effaf2531fc5f1ef6e8608edd6e1cca170ca9be817f645",
+      "adaptation": "Host import paths; common JSON codec for production and fixture encode/decode; GORM persistence implemented separately."
+    }
+  ],
+  "host_ports": [
+    {
+      "source_concepts": [
+        "backend/internal/cryptopay/ledger",
+        "backend/internal/cryptopay/scanner/cursor.go",
+        "backend/internal/cryptopay/sweeper/jobs.go"
+      ],
+      "adaptation": "Portable GORM row locks and CAS fences; shared host wallet transaction and effect records.",
+      "destination": "model/crypto_chain*.go"
+    },
+    {
+      "source_concepts": [
+        "backend/internal/cryptopay/facade.go",
+        "backend/internal/cryptopay/shared_matcher.go",
+        "backend/internal/cryptopay/sweeper"
+      ],
+      "adaptation": "Host service lifecycle, exact receipt verification, same signed bytes recovery, persistent gas children.",
+      "destination": "service/crypto_chain*.go"
+    },
+    {
+      "source_concepts": [
+        "backend/internal/cryptopay/wallet/manager.go",
+        "backend/internal/cryptopay/wallet/store.go"
+      ],
+      "adaptation": "Host AES-GCM envelope, two-of-three recovery shares, explicit TTL with automatic erasure timer.",
+      "destination": "pkg/cryptopay/wallet/portable_vault.go"
+    },
+    {
+      "source_concepts": [
+        "backend/internal/cryptopay/shared_orders.go",
+        "backend/internal/cryptopay/shared_matcher.go",
+        "backend/migrations/415_crypto_shared_orders.sql",
+        "backend/internal/handler/crypto_shared_order_handler.go",
+        "frontend/src/components/deposit/SharedDepositCheckout.vue"
+      ],
+      "adaptation": "Portable GORM admission lock, integer amount slots, frozen decimal quotes, exact canonical ERC-20 matching and final-only host wallet credits; React checkout and administrator controls retain MapleAI layout.",
+      "destinations": [
+        "pkg/cryptopay/config.go",
+        "model/crypto_shared_order.go",
+        "service/crypto_shared_order.go",
+        "controller/crypto_shared_order.go",
+        "web/src/features/crypto-chain/shared-orders.tsx",
+        "web/src/features/crypto-chain/shared-admin.tsx"
+      ]
+    }
+  ],
+  "original_project_repository": "https://github.com/Wei-Shaw/sub2api"
+}

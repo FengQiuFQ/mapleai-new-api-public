@@ -1,0 +1,93 @@
+package controller
+
+import (
+	"net/http"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+
+	"github.com/gin-gonic/gin"
+)
+
+func GetGroups(c *gin.Context) {
+	groupNames := make([]string, 0)
+	for groupName := range ratio_setting.GetGroupRatioCopy() {
+		groupNames = append(groupNames, groupName)
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    groupNames,
+	})
+}
+
+func GetUserGroups(c *gin.Context) {
+	usableGroups := make(map[string]map[string]any)
+	if c.Request != nil {
+		if _, tenant := service.SubsiteTenantFromContext(c.Request.Context()); tenant {
+			rows, err := service.GetSubsiteRequestGroups(c.Request.Context(), c.GetInt("id"))
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			for _, row := range rows {
+				label := row.DisplayName
+				if label == "" {
+					label = row.Route
+				}
+				usableGroups[row.Route] = map[string]any{
+					"ratio": row.RateMultiplier, "desc": row.Description, "label": label,
+					"platform": system_setting.GetGroupDisplay(row.Route).Platform, "order": row.SortOrder,
+				}
+			}
+			common.ApiSuccess(c, usableGroups)
+			return
+		}
+	}
+	userGroup := ""
+	// /api/user/groups is public, so anonymous requests have no user id and use the public groups
+	if userId := c.GetInt("id"); userId > 0 {
+		userGroup, _ = model.GetUserGroup(userId, false)
+	}
+	userUsableGroups := service.GetUserUsableGroups(userGroup)
+	for groupName, _ := range ratio_setting.GetGroupRatioCopy() {
+		// UserUsableGroups contains the groups that the user can use
+		if desc, ok := userUsableGroups[groupName]; ok {
+			display := system_setting.GetGroupDisplay(groupName)
+			if display.Description != nil {
+				desc = *display.Description
+			}
+			usableGroups[groupName] = map[string]any{
+				"ratio":    service.GetUserGroupRatio(userGroup, groupName),
+				"desc":     desc,
+				"platform": display.Platform,
+				"label":    display.Label,
+				"order":    display.Order,
+				"hidden":   display.Hidden,
+			}
+		}
+	}
+	if _, ok := userUsableGroups["auto"]; ok {
+		display := system_setting.GetGroupDisplay("auto")
+		desc := setting.GetUsableGroupDescription("auto")
+		if display.Description != nil {
+			desc = *display.Description
+		}
+		usableGroups["auto"] = map[string]any{
+			"ratio":  "auto",
+			"desc":   desc,
+			"label":  display.Label,
+			"order":  display.Order,
+			"hidden": display.Hidden,
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    usableGroups,
+	})
+}

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{.Title}} · {{.SiteName}}</title>
+  <style nonce="{{.Nonce}}">
+    :root{--canvas:oklch(.97 .002 286);--card:oklch(1 0 0);--fg:oklch(.2 .005 286);--muted:oklch(.53 .008 286);--line:oklch(.9 .004 286);--primary:oklch(.61 .17 34);font:15px/1.75 'Public Sans',system-ui,-apple-system,sans-serif;color-scheme:light dark}
+    *{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--fg)}header{border-bottom:1px solid var(--line);background:var(--card)}.brand{max-width:880px;margin:auto;padding:18px 24px;display:flex;align-items:center;gap:10px;font-weight:650}.mark{color:var(--primary)}main{max-width:880px;padding:40px 24px 64px;margin:auto}h1{font-size:clamp(24px,4vw,32px);line-height:1.3;letter-spacing:-.025em;overflow-wrap:anywhere;margin:0 0 10px}.subtitle{font-size:13px;color:var(--muted);margin:0 0 32px}.messages{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}article{padding:24px;border-bottom:1px solid var(--line)}article:last-child{border:0}h2{font-size:12px;line-height:1.5;letter-spacing:.025em;color:var(--muted);margin:0 0 12px;font-weight:600}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.empty{border-top:1px solid var(--line);padding-top:24px;color:var(--muted)}footer{font-size:12px;color:var(--muted);margin-top:28px}@media(prefers-color-scheme:dark){:root{--canvas:oklch(.15 .003 286);--card:oklch(.19 .004 286);--fg:oklch(.94 .003 286);--muted:oklch(.66 .006 286);--line:oklch(.29 .005 286);--primary:oklch(.73 .14 40)}}@media(max-width:600px){main{padding:28px 16px 40px}.brand{padding:16px}article{padding:18px}}
+  </style>
+</head>
+<body>
+  <header><div class="brand">{{.SiteName}}</div></header>
+  <main>
+    <h1>{{.Title}}</h1>
+    <p class="subtitle">{{.Subtitle}}</p>
+    {{if .Messages}}<section class="messages" aria-label="{{.Subtitle}}">{{range .Messages}}<article><h2>{{if eq .Role "user"}}{{$.UserLabel}}{{else}}{{$.AssistantLabel}}{{end}}</h2><pre>{{.Content}}</pre></article>{{end}}</section>{{else}}<p class="empty">{{.Title}}</p>{{end}}
+    <footer>{{.SiteName}}</footer>
+  </main>
+</body>
+</html>

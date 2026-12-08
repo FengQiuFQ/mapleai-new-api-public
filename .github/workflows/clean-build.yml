@@ -1,0 +1,59 @@
+name: Clean build artifacts
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clean-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build public frontend
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun check -b
+          bun run build
+      - name: Build Linux amd64 and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          version="public-${GITHUB_SHA:0:12}"
+          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X github.com/QuantumNous/new-api/common.Version=$version" -o out/new-api-linux-amd64 .
+          cp LICENSE NOTICE THIRD-PARTY-LICENSES.md SUB2API-LICENSE.txt out/
+          printf '%s\n' "$GITHUB_SHA" > out/SOURCE_REVISION
+          (cd out && sha256sum new-api-linux-amd64 > SHA256SUMS)
+          tar -czf new-api-linux-amd64.tar.gz -C out .
+          sha256sum new-api-linux-amd64.tar.gz > new-api-linux-amd64.tar.gz.sha256
+      - name: Upload clean build (one-day retention)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: new-api-linux-amd64-${{ github.sha }}
+          path: |
+            new-api-linux-amd64.tar.gz
+            new-api-linux-amd64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

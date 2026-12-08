@@ -1,0 +1,231 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import {
+  buildKey,
+  disposeKeysPages,
+  renderKeysPage,
+  testI18n,
+} from './keys-page-harness'
+
+const GROUPS = {
+  default: { desc: 'Standard access', ratio: 1 },
+  vip: { desc: 'Priority access', ratio: 0.5 },
+}
+
+beforeEach(() => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  localStorage.clear()
+})
+
+afterEach(async () => {
+  toast.dismiss()
+  disposeKeysPages()
+  localStorage.clear()
+  await testI18n.changeLanguage('en')
+})
+
+it.each([false, true])(
+  'shows each existing key description without opening its menu (mobile: %s)',
+  async (mobile) => {
+    const description = 'Standard access\nDetailed conditions <b>as text</b>.'
+    await renderKeysPage({
+      mobile,
+      groups: { ...GROUPS, default: { desc: description, ratio: 1 } },
+      keys: [
+        buildKey(),
+        buildKey({ id: 8, name: 'secondary' }),
+        buildKey({ id: 9, name: 'priority', group: 'vip' }),
+      ],
+    })
+    for (const name of ['production', 'secondary']) {
+      const item = within(
+        await screen.findByRole(mobile ? 'article' : 'row', {
+          name: new RegExp(name),
+        })
+      )
+      const detail = item.getByText(/Detailed conditions/)
+      expect(detail).toBeVisible()
+      expect(detail.textContent).toBe(description)
+      expect(detail).toHaveClass('whitespace-pre-line', 'wrap-anywhere')
+      expect(detail).not.toHaveClass('sr-only', 'truncate')
+      expect(detail.querySelector('b')).toBeNull()
+    }
+    const other = within(
+      screen.getByRole(mobile ? 'article' : 'row', { name: /priority/ })
+    )
+    expect(other.getByText('Priority access')).toBeVisible()
+    expect(other.queryByText(/Detailed conditions/)).toBeNull()
+    expect(screen.queryByRole('option')).toBeNull()
+  }
+)
+
+it('refreshes the existing key description from the administrator group catalog', async () => {
+  const groups = { default: { desc: 'Before update', ratio: 1 } }
+  const { client } = await renderKeysPage({ groups })
+  const row = within(await screen.findByRole('row', { name: /production/ }))
+  expect(row.getByText('Before update')).toBeVisible()
+
+  groups.default.desc = 'After update\nSame catalog, new description'
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['user-groups'] })
+  })
+
+  const detail = await row.findByText(/Same catalog/)
+  expect(detail.textContent).toBe(groups.default.desc)
+  expect(row.queryByText('Before update')).toBeNull()
+})
+
+it('localizes built-in Auto labels, descriptions and rate captions without changing the routing value', async () => {
+  testI18n.addResourceBundle('zh', 'translation', {
+    Auto: '自动',
+    Multiplier: '倍率',
+    'Automatic routing': '自动路由',
+  })
+  await testI18n.changeLanguage('zh')
+  await renderKeysPage({
+    groups: {
+      auto: { desc: 'Automatic routing', ratio: 'auto' },
+      default: { desc: 'Configured description', ratio: 0.4 },
+    },
+    keys: [
+      buildKey({ group: 'auto', auto_groups: ['vip', 'default'] }),
+      buildKey({ id: 8, name: 'numeric' }),
+    ],
+  })
+  const row = within(await screen.findByRole('row', { name: /production/ }))
+  const trigger = row.getByRole('button', { name: 'Change group: 自动' })
+  expect(trigger).toHaveAttribute('data-api-key-group', 'auto')
+  expect(row.getByText('自动路由')).toBeVisible()
+  expect(trigger).not.toHaveTextContent('auto')
+  expect(
+    screen.getByRole('button', { name: 'Change group: default' })
+  ).toHaveTextContent('0.4x 倍率')
+})
+
+it('shows the group of a key with its ratio on one badge', async () => {
+  await renderKeysPage({ groups: GROUPS })
+  const row = within(await screen.findByRole('row', { name: /production/ }))
+
+  const group = row.getByRole('button', { name: 'Change group: default' })
+  expect(group).toHaveTextContent('default')
+  expect(group).toHaveTextContent('1x')
+})
+
+it('labels a key that follows the user group as inherited', async () => {
+  await renderKeysPage({ groups: GROUPS, keys: [buildKey({ group: '' })] })
+  const row = within(await screen.findByRole('row', { name: /production/ }))
+
+  const group = row.getByRole('button', { name: 'Change group: User Group' })
+  expect(group).toHaveTextContent('Inherited')
+})
+
+it('moves a key to the group picked from its badge and keeps the rest of the key', async () => {
+  const user = userEvent.setup()
+  const { put } = await renderKeysPage({
+    groups: GROUPS,
+    keys: [buildKey({ allow_ips: '192.0.2.1', expired_time: 1_900_000_000 })],
+  })
+  await screen.findByText('production')
+
+  await user.click(
+    screen.getByRole('button', { name: 'Change group: default' })
+  )
+  await user.click(await screen.findByRole('option', { name: /Priority/ }))
+
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/token/',
+      expect.objectContaining({
+        id: 7,
+        name: 'production',
+        group: 'vip',
+        remain_quota: 40_000_000,
+        unlimited_quota: false,
+        expired_time: 1_900_000_000,
+        allow_ips: '192.0.2.1',
+        cross_group_retry: false,
+      })
+    )
+  )
+  expect(await screen.findByText('Group changed')).toBeVisible()
+  const group = await screen.findByRole('button', {
+    name: 'Change group: vip',
+  })
+  expect(group).toHaveTextContent('0.5x')
+})
+
+it('mobile group switching shows the full multiline description and keeps the menu within the viewport', async () => {
+  const user = userEvent.setup()
+  const description = 'Priority access\nDetailed conditions for this route.'
+  await renderKeysPage({
+    mobile: true,
+    groups: { ...GROUPS, vip: { desc: description, ratio: 0.5 } },
+  })
+  await user.click(
+    await screen.findByRole('button', { name: 'Change group: default' })
+  )
+  const option = await screen.findByRole('option', {
+    name: /Detailed conditions/,
+  })
+  const detail = option.querySelector('[data-slot="group-description"]')
+  expect(detail?.textContent).toBe(description)
+  expect(detail).toHaveClass('whitespace-pre-line', 'wrap-anywhere')
+  expect(option.closest('[data-slot="popover-content"]')).toHaveClass(
+    'max-w-[calc(100vw-2rem)]'
+  )
+})
+
+it('keeps the group and shows the reason when the change is refused', async () => {
+  const user = userEvent.setup()
+  const { put } = await renderKeysPage({ groups: GROUPS })
+  await screen.findByText('production')
+  put.mockResolvedValueOnce({
+    data: { success: false, message: 'This group is not available' },
+  })
+
+  await user.click(
+    screen.getByRole('button', { name: 'Change group: default' })
+  )
+  await user.click(await screen.findByRole('option', { name: /Priority/ }))
+
+  expect(await screen.findByText('This group is not available')).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: 'Change group: default' })
+  ).toBeEnabled()
+  expect(screen.queryByText('Group changed')).not.toBeInTheDocument()
+})
+
+it('sends nothing when the current group is picked again', async () => {
+  const user = userEvent.setup()
+  const { put } = await renderKeysPage({ groups: GROUPS })
+  await screen.findByText('production')
+
+  await user.click(
+    screen.getByRole('button', { name: 'Change group: default' })
+  )
+  await user.click(await screen.findByRole('option', { name: /Standard/ }))
+
+  await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+  expect(put).not.toHaveBeenCalled()
+})

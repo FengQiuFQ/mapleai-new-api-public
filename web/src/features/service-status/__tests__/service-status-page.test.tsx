@@ -1,0 +1,324 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
+
+import { ServiceStatus } from '..'
+import type { ServiceStatusData, ServiceStatusGroup } from '../types'
+
+const windowStart = 1789387200
+const step = 3600
+const notificationData = {
+  subscriptions: [],
+  preferences: {
+    enabled: true,
+    price_changes: true,
+    availability: true,
+    email: true,
+    bark: false,
+  },
+  channels: { email: true, bark: false },
+  delivery_summary: {},
+}
+
+function group(
+  name: string,
+  requests: number,
+  successes: number
+): ServiceStatusGroup {
+  return {
+    group: name,
+    request_count: requests,
+    success_count: successes,
+    avg_latency_ms: requests > 0 ? 1500 : null,
+    avg_ttft_ms: null,
+    buckets: [
+      {
+        start: windowStart,
+        request_count: requests,
+        success_count: successes,
+        avg_latency_ms: requests > 0 ? 1500 : null,
+        avg_ttft_ms: null,
+      },
+    ],
+  }
+}
+
+function statusData(groups: ServiceStatusGroup[]): ServiceStatusData {
+  const requests = groups.reduce((sum, item) => sum + item.request_count, 0)
+  const successes = groups.reduce((sum, item) => sum + item.success_count, 0)
+  return {
+    range: '24h',
+    step_seconds: step,
+    bucket_seconds: step,
+    window_start: windowStart,
+    window_end: windowStart + 1800,
+    overall: {
+      request_count: requests,
+      success_count: successes,
+      avg_latency_ms: requests > 0 ? 1500 : null,
+      avg_ttft_ms: null,
+    },
+    groups,
+  }
+}
+
+let client: QueryClient
+let getSpy: ReturnType<typeof vi.spyOn>
+
+function mockStatus(responses: Array<ServiceStatusData | Error>) {
+  const queue = [...responses]
+  getSpy.mockImplementation(async (url: string) => {
+    if (url === '/api/group-notifications') {
+      return {
+        data: { success: true, data: notificationData },
+      }
+    }
+    if (url === '/api/user/self/groups') {
+      return {
+        data: {
+          success: true,
+          data: {
+            'line-b': { desc: 'Fast line', ratio: 1.5, platform: 'openai' },
+            'line-a': {
+              desc: 'Claude route',
+              ratio: 0.4,
+              platform: 'anthropic',
+            },
+          },
+        },
+      }
+    }
+    const next = queue.length > 1 ? queue.shift() : queue[0]
+    if (next instanceof Error) throw next
+    return { data: { success: true, data: next } }
+  })
+}
+
+function renderPage(onRangeChange = vi.fn()) {
+  render(
+    <QueryClientProvider client={client}>
+      <ServiceStatus range='24h' onRangeChange={onRangeChange} />
+    </QueryClientProvider>
+  )
+  return onRangeChange
+}
+
+beforeEach(() => {
+  useAuthStore.getState().auth.reset()
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  getSpy = vi.spyOn(api, 'get')
+})
+
+afterEach(() => {
+  client.clear()
+  getSpy.mockRestore()
+})
+
+describe('ServiceStatus page', () => {
+  it('shows a loading skeleton until the first response arrives', () => {
+    getSpy.mockImplementation(() => new Promise(() => undefined))
+    renderPage()
+
+    expect(screen.getByRole('status', { name: 'Loading...' })).toBeVisible()
+  })
+
+  it('requests the selected range and organizes channels under their configured provider', async () => {
+    mockStatus([statusData([group('line-a', 0, 0), group('line-b', 10, 10)])])
+    renderPage()
+
+    const cards = await screen.findAllByRole('heading', { level: 4 })
+    expect(cards.map((heading) => heading.textContent)).toEqual([
+      'line-a',
+      'line-b',
+    ])
+    expect(
+      screen.getByRole('heading', { name: 'Claude · Anthropic', level: 3 })
+    ).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: 'GPT · OpenAI', level: 3 })
+    ).toBeVisible()
+    expect(getSpy).toHaveBeenCalledWith(
+      '/api/service-status',
+      expect.objectContaining({
+        params: { range: '24h' },
+        signal: expect.any(AbortSignal),
+      })
+    )
+  })
+
+  it('renders genuine p50 facts and never substitutes the historical average', async () => {
+    const row = group('line-b', 10, 10)
+    Object.assign(row.buckets[0], {
+      p50_latency_ms: 250,
+      p50_ttft_ms: 100,
+      latency_sample_count: 10,
+      ttft_sample_count: 10,
+      avg_latency_ms: 9200,
+      avg_ttft_ms: 8800,
+    })
+    mockStatus([statusData([row])])
+    renderPage()
+    const card = (
+      await screen.findByRole('heading', { level: 4, name: 'line-b' })
+    ).closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText('P50 first token')).toBeVisible()
+    expect(within(card).getByText('100ms')).toBeVisible()
+    expect(within(card).getByText(/250ms/)).toBeVisible()
+    expect(within(card).queryByText(/9.2s|8.8s/)).not.toBeInTheDocument()
+  })
+
+  it('isolates a pending previous tenant response from the current account', async () => {
+    let resolveOld: (value: unknown) => void = () => undefined
+    let calls = 0
+    getSpy.mockImplementation((url: string) => {
+      if (url === '/api/group-notifications') {
+        return Promise.resolve({
+          data: { success: true, data: notificationData },
+        })
+      }
+      if (url === '/api/user/self/groups') {
+        return Promise.resolve({ data: { success: true, data: {} } })
+      }
+      if (url !== '/api/service-status') {
+        throw new Error(`Unexpected GET ${url}`)
+      }
+      calls++
+      if (calls === 1) {
+        return new Promise((resolve) => {
+          resolveOld = resolve
+        })
+      }
+      return Promise.resolve({
+        data: {
+          success: true,
+          data: statusData([group('current-tenant', 1, 1)]),
+        },
+      })
+    })
+    renderPage()
+    await act(async () => {
+      useAuthStore
+        .getState()
+        .auth.setUser({ id: 77, subsite_id: 7, username: 'tenant', role: 1 })
+    })
+    expect(
+      await screen.findByRole('heading', { name: 'current-tenant', level: 4 })
+    ).toBeVisible()
+    await act(async () => {
+      resolveOld({
+        data: { success: true, data: statusData([group('old-tenant', 1, 1)]) },
+      })
+    })
+    expect(
+      screen.queryByRole('heading', { name: 'old-tenant', level: 4 })
+    ).not.toBeInTheDocument()
+  })
+
+  it('labels each group with its health and the group description', async () => {
+    mockStatus([statusData([group('line-a', 0, 0), group('line-b', 10, 10)])])
+    renderPage()
+
+    const card = (
+      await screen.findByRole('heading', { level: 4, name: 'line-b' })
+    ).closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText('Healthy')).toBeVisible()
+    expect(await within(card).findByText('Fast line')).toBeVisible()
+    expect(within(card).getByText('1.5x')).toBeVisible()
+  })
+
+  it('keeps no-traffic channels visible with an explicit no-data state', async () => {
+    mockStatus([statusData([group('line-a', 0, 0)])])
+    renderPage()
+
+    expect(
+      await screen.findByText('No traffic in this period yet')
+    ).toBeVisible()
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'line-a' })
+    ).toBeVisible()
+    expect(screen.getByText('No data')).toBeVisible()
+  })
+
+  it('shows the no-groups state when the account can use no group', async () => {
+    mockStatus([statusData([])])
+    renderPage()
+
+    expect(await screen.findByText('No groups available')).toBeVisible()
+  })
+
+  it('shows the no-groups state when every status group is hidden', async () => {
+    mockStatus([statusData([group('line-a', 4, 4)])])
+    client.setQueryData(['user-groups', '[0,0,""]'], {
+      success: true,
+      data: { 'line-a': { platform: 'anthropic', ratio: 1, hidden: true } },
+    })
+    renderPage()
+
+    expect(await screen.findByText('No groups available')).toBeVisible()
+    expect(screen.getByText('No groups are currently displayed.')).toBeVisible()
+    expect(screen.queryByRole('heading', { level: 4 })).not.toBeInTheDocument()
+  })
+
+  it('shows an error with a retry that loads the report', async () => {
+    const user = userEvent.setup()
+    mockStatus([new Error('offline'), statusData([group('line-b', 4, 4)])])
+    renderPage()
+
+    expect(
+      await screen.findByText('Could not load service status')
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(
+      await screen.findByRole('heading', { level: 4, name: 'line-b' })
+    ).toBeVisible()
+  })
+
+  it('reports a range change from the range tabs', async () => {
+    const user = userEvent.setup()
+    mockStatus([statusData([group('line-b', 4, 4)])])
+    const onRangeChange = renderPage()
+
+    await user.click(screen.getByRole('tab', { name: '7 days' }))
+
+    expect(onRangeChange).toHaveBeenCalledWith('7d')
+  })
+})
+
+it('refreshes the current report with the refresh button', async () => {
+  const user = userEvent.setup()
+  mockStatus([
+    statusData([group('line-b', 4, 4)]),
+    statusData([group('line-b', 5, 0)]),
+  ])
+  renderPage()
+  await screen.findByRole('heading', { level: 4, name: 'line-b' })
+  await user.click(
+    screen.getByRole('button', { name: 'Refresh channel status' })
+  )
+  expect(await screen.findByText('Down')).toBeVisible()
+})
