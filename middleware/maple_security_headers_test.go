@@ -105,7 +105,7 @@ func TestMapleSecurityHeadersDefaults(t *testing.T) {
 		t.Run("document "+target, func(t *testing.T) {
 			header := serveMapleHeaders(router, target)
 			assert.Equal(t, wantDocumentCSP, header.Get("Content-Security-Policy-Report-Only"))
-			assert.Empty(t, header.Get("Content-Security-Policy"), "the HTML policy ships report-only")
+			assert.Equal(t, "object-src 'none'; base-uri 'self'; frame-ancestors 'self'", header.Get("Content-Security-Policy"), "script and connection restrictions stay report-only")
 			assert.Equal(t, "SAMEORIGIN", header.Get("X-Frame-Options"))
 			assert.Equal(t, "nosniff", header.Get("X-Content-Type-Options"))
 			assert.Equal(t, "strict-origin-when-cross-origin", header.Get("Referrer-Policy"))
@@ -126,6 +126,50 @@ func TestMapleSecurityHeadersDefaults(t *testing.T) {
 		header := serveMapleHeaders(router, "/v1/videos/v1/content")
 		assert.Equal(t, []string{"sandbox; default-src 'none'"}, header.Values("Content-Security-Policy"))
 	})
+}
+
+func TestMapleAPIResponsesAreNotStoredBeforeAuthenticationOrFailures(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		setting := system_setting.DefaultMapleHeadersSetting
+		setting.Enabled = enabled
+		require.Empty(t, useMapleHeadersPolicy(t, setting))
+		gin.SetMode(gin.TestMode)
+		router := gin.New()
+		router.Use(mapleSecurityHeadersHandler)
+		router.POST("/api/user/login", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"success": true}) })
+		router.POST("/api/user/register", func(c *gin.Context) { c.AbortWithStatus(http.StatusBadRequest) })
+		router.POST("/api/oauth/state", func(c *gin.Context) { c.AbortWithStatus(http.StatusTooManyRequests) }, DisableCache())
+		router.POST("/api/payment/view", func(c *gin.Context) { c.AbortWithStatus(http.StatusInternalServerError) })
+		for _, path := range []string{"/api/user/self", "/api/token/1/key", "/api/option", "/api/user/self/epay/orders/order"} {
+			router.GET(path, UserAuth(), DisableCache())
+		}
+		router.NoRoute(Cache(), func(c *gin.Context) { c.AbortWithStatus(http.StatusNotFound) })
+		for _, tc := range []struct {
+			method string
+			path   string
+			status int
+		}{
+			{http.MethodPost, "/api/user/login", http.StatusOK},
+			{http.MethodPost, "/api/user/register", http.StatusBadRequest},
+			{http.MethodPost, "/api/oauth/state", http.StatusTooManyRequests},
+			{http.MethodPost, "/api/payment/view", http.StatusInternalServerError},
+			{http.MethodGet, "/api/user/self", http.StatusUnauthorized},
+			{http.MethodGet, "/api/token/1/key", http.StatusUnauthorized},
+			{http.MethodGet, "/api/option", http.StatusUnauthorized},
+			{http.MethodGet, "/api/user/self/epay/orders/order", http.StatusUnauthorized},
+			{http.MethodGet, "/api/unknown", http.StatusNotFound},
+		} {
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequest(tc.method, tc.path, nil))
+			response := recorder.Result()
+			assert.Equal(t, tc.status, response.StatusCode, tc.path)
+			assert.Contains(t, response.Header.Get("Cache-Control"), "no-store", tc.path)
+			assert.Equal(t, "no-cache", response.Header.Get("Pragma"), tc.path)
+			assert.Equal(t, "0", response.Header.Get("Expires"), tc.path)
+			require.NoError(t, response.Body.Close())
+		}
+		assert.Equal(t, "max-age=604800", serveMapleHeaders(router, "/static/js/app.js").Get("Cache-Control"))
+	}
 }
 
 func TestMapleSecurityHeadersOptions(t *testing.T) {
@@ -161,11 +205,17 @@ func TestMapleSecurityHeadersOptions(t *testing.T) {
 	assert.Equal(t, "SAMEORIGIN", header.Get("X-Frame-Options"))
 	assert.NotContains(t, header.Get("Content-Security-Policy-Report-Only"), "report-uri")
 
+	broken.FrameOptions = "deny"
+	useMapleHeadersPolicy(t, broken)
+	header = serveMapleHeaders(newMapleHeadersRouter(), "/dashboard")
+	assert.Equal(t, "object-src 'none'; base-uri 'self'; frame-ancestors 'none'", header.Get("Content-Security-Policy"))
+
 	off := system_setting.DefaultMapleHeadersSetting
 	off.CSPMode = "off"
 	useMapleHeadersPolicy(t, off)
 	header = serveMapleHeaders(newMapleHeadersRouter(), "/dashboard")
 	assert.Empty(t, header.Get("Content-Security-Policy-Report-Only"))
+	assert.Empty(t, header.Get("Content-Security-Policy"))
 	assert.Equal(t, "nosniff", header.Get("X-Content-Type-Options"))
 
 	disabled := system_setting.DefaultMapleHeadersSetting

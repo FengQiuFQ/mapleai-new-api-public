@@ -63,6 +63,25 @@ def prepare(record):
     shadow_dsn = 'postgresql://' + shadow_name + ':' + shadow_password + '@' + dsn.hostname + ':5432/' + shadow_name + '?sslmode=disable'
     shadow = target | {'NODE_TYPE': 'master', 'SQL_DSN': shadow_dsn, 'LOG_SQL_DSN': '', 'REDIS_CONN_STRING': '', 'BACKUP_ENABLED': 'false', 'BATCH_UPDATE_ENABLED': 'false', 'ENABLE_PPROF': 'false'}
     (record / 'shadow.env').write_text(''.join(key + '=' + value + '\n' for key, value in shadow.items()))
+    # Use the actual running container's budget, not compose defaults or a
+    # hard-coded policy that production has not yet validated.
+    runtime = old.get('HostConfig', {})
+    arguments = []
+    for name, flag in (('Memory', '--memory'), ('MemoryReservation', '--memory-reservation'), ('MemorySwap', '--memory-swap'), ('PidsLimit', '--pids-limit')):
+        value = runtime.get(name) or 0
+        assert type(value) is int and value >= -1, 'Invalid production container resource limit.'
+        if value > 0 or name == 'MemorySwap' and value == -1:
+            arguments.extend((flag, str(value)))
+    nanos = runtime.get('NanoCpus') or 0
+    assert type(nanos) is int and nanos >= 0, 'Invalid production CPU limit.'
+    if nanos:
+        arguments.extend(('--cpus', f'{nanos // 1000000000}.{nanos % 1000000000:09d}'))
+    if any(value in ('no-new-privileges', 'no-new-privileges=true', 'no-new-privileges:true') for value in runtime.get('SecurityOpt') or []):
+        arguments.extend(('--security-opt', 'no-new-privileges:true'))
+    for capability in runtime.get('CapDrop') or []:
+        assert re.fullmatch('[A-Z][A-Z0-9_]*', capability), 'Invalid production dropped capability.'
+        arguments.extend(('--cap-drop', capability))
+    (record / 'shadow.runtime.args').write_bytes(b''.join(argument.encode() + b'\0' for argument in arguments))
 
 
 if __name__ == '__main__':

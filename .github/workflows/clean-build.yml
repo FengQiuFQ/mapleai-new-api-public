@@ -29,6 +29,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Read product version
+        shell: bash
+        run: |
+          version="$(tr -d '\r\n' < VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'PRODUCT_VERSION=%s\nVITE_REACT_APP_VERSION=%s\n' "$version" "$version" >> "$GITHUB_ENV"
       - name: Build public frontend
         working-directory: web
         run: |
@@ -40,9 +46,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          version="public-${GITHUB_SHA:0:12}"
+          version="$PRODUCT_VERSION"
           CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X github.com/QuantumNous/new-api/common.Version=$version" -o out/new-api-linux-amd64 .
           cp LICENSE NOTICE THIRD-PARTY-LICENSES.md SUB2API-LICENSE.txt out/
+          cp VERSION out/
           printf '%s\n' "$GITHUB_SHA" > out/SOURCE_REVISION
           (cd out && sha256sum new-api-linux-amd64 > SHA256SUMS)
           tar -czf new-api-linux-amd64.tar.gz -C out .

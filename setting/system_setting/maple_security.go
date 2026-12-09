@@ -106,8 +106,8 @@ var DefaultMapleWafSetting = MapleWafSetting{
 	APIBodyLimitMB:   32,
 }
 
-// DefaultMapleHeadersSetting ships the HTML Content-Security-Policy in
-// report-only mode so an unexpected violation never breaks the console.
+// DefaultMapleHeadersSetting reports the full HTML policy while enforcing its
+// object/base/framing baseline, without restricting script/connection origins.
 var DefaultMapleHeadersSetting = MapleHeadersSetting{
 	Enabled:               true,
 	CSPMode:               MapleCSPModeReportOnly,

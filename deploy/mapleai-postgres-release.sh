@@ -59,7 +59,9 @@ SHADOW_NETWORK="mapleai-shadow-$ID"
 docker network create --internal "$SHADOW_NETWORK"
 docker network connect --alias "$PG_HOST" "$SHADOW_NETWORK" "$PG_CONTAINER"
 SHADOW_NAME="mapleai-shadow-$ID"
+mapfile -d '' -t SHADOW_RUNTIME < "$RECORD/shadow.runtime.args"
 docker run -d --name "$SHADOW_NAME" --network "$SHADOW_NETWORK" --env-file "$RECORD/shadow.env" \
+  "${SHADOW_RUNTIME[@]}" \
   --mount "type=bind,src=$RECORD/shadow,dst=/data" --mount "type=bind,src=$RECORD/shadow/logs,dst=/app/logs" \
   "$(cat "$RECORD/target.image")" --log-dir /app/logs
 SHADOW_OK=0

@@ -73,10 +73,10 @@ jobs:
           fetch-depth: 1
           ref: ${{ needs.prepare.outputs.sha }}
 
-      - name: Write VERSION
+      - name: Show product and image versions
         run: |
-          echo "${{ needs.prepare.outputs.version }}" > VERSION
-          echo "Publishing version: ${{ needs.prepare.outputs.version }} for ${{ matrix.arch }}"
+          echo "Product version: $(cat VERSION)"
+          echo "Publishing image: ${{ needs.prepare.outputs.version }} for ${{ matrix.arch }}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0

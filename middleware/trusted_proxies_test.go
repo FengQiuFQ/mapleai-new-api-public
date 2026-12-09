@@ -145,6 +145,14 @@ func TestConfigureTrustedProxiesClientIPHeader(t *testing.T) {
 	assert.Equal(t, "203.0.113.30", request("127.0.0.1:12345"), "only the configured header is read from a trusted proxy")
 	assert.Equal(t, "198.51.100.30", request("198.51.100.30:12345"), "an untrusted peer cannot set the client IP")
 
+	t.Setenv("TRUSTED_PROXIES", "172.18.0.1/32")
+	router = newClientIPRouter()
+	require.NoError(t, ConfigureTrustedProxies(router))
+	assert.Equal(t, "203.0.113.30", request("172.18.0.1:12345"))
+	assert.Equal(t, "203.0.113.30", request("[::ffff:172.18.0.1]:12345"))
+	assert.Equal(t, "172.18.0.2", request("172.18.0.2:12345"), "another private peer must not inherit the exact proxy's trust")
+	assert.Equal(t, "127.0.0.1", request("127.0.0.1:12345"), "an explicit proxy list excludes loopback too")
+
 	t.Setenv("CLIENT_IP_HEADER", "CF-Connecting-IP; X-Real-IP")
 	router = newClientIPRouter()
 	require.NoError(t, ConfigureTrustedProxies(router))

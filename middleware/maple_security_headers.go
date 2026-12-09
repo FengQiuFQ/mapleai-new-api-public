@@ -53,11 +53,12 @@ type mapleHeadersBase struct {
 // mapleHeadersPolicy is the compiled, immutable form of the maple_headers
 // options.
 type mapleHeadersPolicy struct {
-	enabled         bool
-	documentCSPName string
-	documentCSP     string
-	documentFraming string
-	strictTransport string
+	enabled          bool
+	documentCSPName  string
+	documentCSP      string
+	documentBaseline string
+	documentFraming  string
+	strictTransport  string
 }
 
 var (
@@ -151,6 +152,9 @@ func compileMapleHeadersPolicy(setting system_setting.MapleHeadersSetting, base 
 	if policy.documentFraming == "DENY" {
 		frameAncestors = "'none'"
 	}
+	// Report scripts/connections until their runtime origins are verified, while
+	// enforcing the independent directives that do not restrict those flows.
+	policy.documentBaseline = "object-src 'none'; base-uri 'self'; frame-ancestors " + frameAncestors
 	directives := [][]string{
 		{"default-src", "'self'"},
 		slices.Concat([]string{"script-src", "'self'", "'wasm-unsafe-eval'"}, base.inlineScriptHashes,
@@ -215,6 +219,13 @@ func MapleSecurityHeaders(indexPage []byte) gin.HandlerFunc {
 }
 
 func mapleSecurityHeadersHandler(c *gin.Context) {
+	// Run before tenant/authentication/rate-limit middleware can reject the
+	// request. Credential and account errors are just as sensitive as success.
+	if path := c.Request.URL.Path; path == "/api" || strings.HasPrefix(path, "/api/") {
+		c.Header("Cache-Control", "no-store")
+		c.Header("Pragma", "no-cache")
+		c.Header("Expires", "0")
+	}
 	policy := mapleHeadersPolicyPointer.Load()
 	if policy == nil || !policy.enabled {
 		return
@@ -230,6 +241,9 @@ func mapleSecurityHeadersHandler(c *gin.Context) {
 		header.Set("X-Frame-Options", policy.documentFraming)
 		if policy.documentCSPName != "" {
 			header.Set(policy.documentCSPName, policy.documentCSP)
+			if policy.documentCSPName == "Content-Security-Policy-Report-Only" {
+				header.Set("Content-Security-Policy", policy.documentBaseline)
+			}
 		}
 		return
 	}

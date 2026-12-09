@@ -19,6 +19,8 @@ import urllib.parse
 from release_fixture import KEY, NEW, OLD, SECRET, SHA, native
 
 HERE = pathlib.Path(__file__).resolve()
+RUNTIME = {'Memory': 2147483648, 'MemoryReservation': 805306368, 'MemorySwap': 2684354560, 'NanoCpus': 2000000000, 'PidsLimit': 256, 'SecurityOpt': ['no-new-privileges:true'], 'CapDrop': ['ALL']}
+RUNTIME_ARGS = ['--memory', '2147483648', '--memory-reservation', '805306368', '--memory-swap', '2684354560', '--pids-limit', '256', '--cpus', '2.000000000', '--security-opt', 'no-new-privileges:true', '--cap-drop', 'ALL']
 
 
 def docker(args, **kwargs):
@@ -59,7 +61,7 @@ def tool_main(tool, args):
         if '--format' in args:
             print(str(state['running']).lower() if 'State.Running' in args[-1] else state['image'])
         else:
-            print(json.dumps([{'Image': state['image'], 'State': {'Running': state['running']}, 'Config': {'Env': [k + '=' + v for k, v in state['env'].items()], 'Labels': {'com.docker.compose.service': 'new-api', 'com.docker.compose.project': 'fixture'}}, 'NetworkSettings': {'Networks': {os.environ['MAPLEAI_POSTGRES_NETWORK']: {}}}}]))
+            print(json.dumps([{'Image': state['image'], 'State': {'Running': state['running']}, 'HostConfig': state.get('runtime', RUNTIME), 'Config': {'Env': [k + '=' + v for k, v in state['env'].items()], 'Labels': {'com.docker.compose.service': 'new-api', 'com.docker.compose.project': 'fixture'}}, 'NetworkSettings': {'Networks': {os.environ['MAPLEAI_POSTGRES_NETWORK']: {}}}}]))
     elif args[0] in ('image', 'build'):
         state['built'] = True
         print(NEW)
@@ -85,6 +87,17 @@ def tool_main(tool, args):
             if state['image'] == NEW:
                 sql("CREATE TABLE IF NOT EXISTS sealed_auth(value text); INSERT INTO sealed_auth VALUES ('new-schema'); UPDATE payload SET value='migrated-'||id", database, role)
     elif args[0] == 'run':
+        runtime = args[args.index('--env-file') + 2:args.index('--mount')]
+        assert runtime == (RUNTIME_ARGS if state.get('runtime', RUNTIME) else [])
+        if state.get('runtime_probe'):
+            image = docker(['inspect', container, '--format', '{{.Image}}'], capture_output=True, text=True).stdout.strip()
+            # Exercise the actual Linux runtime with the inherited budget and
+            # privilege flags; the full application remains the release shadow's
+            # responsibility rather than a mocked health claim in this fixture.
+            probe = docker(['run', '--rm', '--network', 'none', *runtime, '--user', 'postgres', '--entrypoint', '/bin/sh', image, '-c', 'grep -E "^(NoNewPrivs|CapBnd):" /proc/self/status'], capture_output=True, text=True)
+            assert re.search(r'NoNewPrivs:\s+1', probe.stdout)
+            assert re.search(r'CapBnd:\s+0+', probe.stdout)
+            state['runtime_verified'] = True
         network = args[args.index('--network') + 1]
         inspected = docker(['network', 'inspect', network], capture_output=True, text=True)
         assert json.loads(inspected.stdout)[0]['Internal'] is True
@@ -272,6 +285,18 @@ class PostgresReleaseTests(unittest.TestCase):
         self.assertEqual(sql("SELECT value FROM payload ORDER BY id DESC LIMIT 1", self.database), 'post-release')
         self.assertEqual(self.state()['image'], NEW)
         self.assertEqual(sql(f"SELECT rolcanlogin FROM pg_roles WHERE rolname='{self.role}'"), 't')
+
+    def test_shadow_inherits_runtime_budget_and_privilege_restrictions(self):
+        self.write_state(self.state() | {'runtime_probe': True})
+        result = self.release()
+        self.assertEqual(result.returncode, 0, result.stderr + self.record().joinpath('operations.log').read_text())
+        self.assertTrue(self.state()['runtime_verified'])
+
+    def test_unconfigured_runtime_budget_does_not_invent_limits(self):
+        self.write_state(self.state() | {'runtime': {}})
+        result = self.release()
+        self.assertEqual(result.returncode, 0, result.stderr + self.record().joinpath('operations.log').read_text())
+        self.assertEqual((self.record() / 'shadow.runtime.args').read_bytes(), b'')
 
 
 if __name__ == '__main__':
