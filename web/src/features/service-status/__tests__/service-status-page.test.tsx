@@ -144,6 +144,49 @@ afterEach(() => {
 })
 
 describe('ServiceStatus page', () => {
+  it('shows active probe metrics even without customer traffic', async () => {
+    const row = group('line-b', 1, 1)
+    row.current = {
+      request_count: 1,
+      success_count: 1,
+      minimum_sample: 1,
+      p50_ttft_ms: 100,
+      avg_latency_ms: 250,
+      avg_ttft_ms: 100,
+    }
+    row.quality_enabled = true
+    row.quality_history = [
+      {
+        event_id: 'check-pass',
+        checked_at: windowStart,
+        status: 'healthy',
+        method: 'numeric',
+      },
+    ]
+    const report = statusData([row])
+    report.coverage_kind = 'active_probes'
+    report.probe_interval_seconds = 60
+    mockStatus([report])
+    renderPage()
+    expect(
+      await screen.findByText('Active checks every 60 seconds')
+    ).toBeVisible()
+    const card = screen
+      .getByRole('heading', { level: 4, name: 'line-b' })
+      .closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText('100ms')).toBeVisible()
+    expect(within(card).getByText('Availability')).toBeVisible()
+    expect(within(card).getByText('First token')).toBeVisible()
+    expect(within(card).queryByText('Cache hit rate')).not.toBeInTheDocument()
+    expect(within(card).queryByText('P50 latency')).not.toBeInTheDocument()
+    expect(within(card).getByText('Refresh in 60s')).toBeVisible()
+    expect(
+      within(card).getByRole('button', { name: /Model matches/ })
+    ).toBeVisible()
+    expect(
+      screen.queryByText('Measured on live requests')
+    ).not.toBeInTheDocument()
+  })
   it('shows a loading skeleton until the first response arrives', () => {
     getSpy.mockImplementation(() => new Promise(() => undefined))
     renderPage()
@@ -193,9 +236,13 @@ describe('ServiceStatus page', () => {
     const card = (
       await screen.findByRole('heading', { level: 4, name: 'line-b' })
     ).closest('[data-slot="card"]') as HTMLElement
-    expect(within(card).getByText('P50 first token')).toBeVisible()
+    expect(within(card).getByText('First token')).toBeVisible()
     expect(within(card).getByText('100ms')).toBeVisible()
-    expect(within(card).getByText(/250ms/)).toBeVisible()
+    expect(within(card).getByText('Availability')).toBeVisible()
+    expect(within(card).getByText('First token')).toBeVisible()
+    expect(within(card).queryByText('Cache hit rate')).not.toBeInTheDocument()
+    expect(within(card).queryByText('P50 latency')).not.toBeInTheDocument()
+    expect(within(card).queryByText(/250ms/)).not.toBeInTheDocument()
     expect(within(card).queryByText(/9.2s|8.8s/)).not.toBeInTheDocument()
   })
 

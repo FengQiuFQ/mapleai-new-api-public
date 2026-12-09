@@ -71,7 +71,7 @@ import {
   type ConnectAgent,
   type ConnectContext,
 } from '../lib/agents'
-import { resolveSiteOrigin } from '../lib/site-origin'
+import { resolveApiOrigin } from '../lib/site-origin'
 import { SnippetTabs } from './snippet-tabs'
 
 const CHERRY_STUDIO_IMPORT_TEMPLATE =
@@ -159,9 +159,7 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
     setRevealed(false)
   }, [keyId, secret])
 
-  const origin = props.publicView
-    ? window.location.origin
-    : resolveSiteOrigin(status?.server_address, window.location.origin)
+  const origin = resolveApiOrigin(status, window.location.origin)
   const modelsQuery = useQuery({
     queryKey: [
       'connect',

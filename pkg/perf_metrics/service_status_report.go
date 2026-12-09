@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/perf_metrics_setting"
 )
 
@@ -14,9 +15,13 @@ import (
 // legacy unscoped perf_metrics table; historical averages are not p50 samples.
 func QueryServiceStatusForTenant(ctx context.Context, siteID int, rangeKey string, groups []string) (ServiceStatus, error) {
 	groups = serviceStatusGroups(groups)
-	key := fmt.Sprintf("tenant:%d:%s:%s", siteID, rangeKey, strings.Join(groups, "\x00"))
+	active := operation_setting.GetMonitorSetting().ActiveMonitorEnabled
+	key := fmt.Sprintf("tenant:%d:%s:%t:%t:%s", siteID, rangeKey, active, operation_setting.GetMonitorSetting().IntelligenceEnabled, strings.Join(groups, "\x00"))
 	result, _, err := serviceStatusCache.GetWithLoaders(key, func([]string) (map[string]ServiceStatus, error) {
 		value, err := buildScopedServiceStatus(ctx, siteID, rangeKey, groups, time.Now(), perf_metrics_setting.GetBucketSeconds())
+		if err == nil && active {
+			value, err = buildActiveServiceStatus(ctx, siteID, groups, time.Now(), value)
+		}
 		if err != nil {
 			return nil, err
 		}

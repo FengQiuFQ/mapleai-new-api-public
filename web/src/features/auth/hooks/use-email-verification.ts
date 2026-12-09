@@ -66,7 +66,11 @@ export function useEmailVerification(options?: UseEmailVerificationOptions) {
       const res = await sendEmailVerification(email, verificationRequest)
       if (res?.success) {
         startCountdown()
-        toast.success(i18next.t('Verification email sent'))
+        toast.success(i18next.t('Verification email sent'), {
+          description: i18next.t(
+            'If you do not see the email, please check your spam folder.'
+          ),
+        })
         return true
       }
       verification?.handleFailure(res)

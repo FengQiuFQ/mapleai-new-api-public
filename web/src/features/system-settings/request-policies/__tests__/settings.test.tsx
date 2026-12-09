@@ -294,6 +294,43 @@ describe('request policy settings', () => {
     expect(api.put).not.toHaveBeenCalled()
   })
 
+  it('active monitoring replaces legacy scheduling controls and saves its independent GPT identification switch', async () => {
+    settings['monitor_setting.auto_test_channel_enabled'] = false
+    settings.AutomaticEnableChannelEnabled = true
+    await renderPolicies('/system-settings/request-policies/health')
+    const active = await screen.findByRole('switch', {
+      name: 'Active service monitoring',
+    })
+    const identification = screen.getByRole('switch', {
+      name: 'Hourly model identification',
+    })
+    expect(active).not.toBeChecked()
+    expect(identification).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(active)
+    expect(identification).not.toHaveAttribute('aria-disabled', 'true')
+    expect(
+      screen.queryByRole('group', { name: 'Scheduled test options' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'Scheduled recovery is off. Bulk channel tests can still re-enable automatically disabled channels.'
+      )
+    ).not.toBeInTheDocument()
+    await userEvent.click(identification)
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledExactlyOnceWith(
+        '/api/option/request_policy',
+        {
+          options: {
+            'monitor_setting.active_monitor_enabled': 'true',
+            'monitor_setting.intelligence_enabled': 'true',
+          },
+        }
+      )
+    )
+  })
+
   it('the affinity cache section opens with the keyboard and keeps the existing values', async () => {
     await renderPolicies('/system-settings/request-policies/affinity')
     const toggle = await screen.findByRole('button', {

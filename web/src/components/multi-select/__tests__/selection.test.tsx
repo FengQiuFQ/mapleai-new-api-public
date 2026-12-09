@@ -50,6 +50,25 @@ function Fixture(props: {
 }
 
 describe('multi-select batch paste', () => {
+  it('finds a public label and returns its stable routing value', async () => {
+    const user = userEvent.setup()
+    let selected: string[] = []
+    render(
+      <MultiSelect
+        options={[{ value: 'route-a', label: 'GPT Standard' }]}
+        selected={[]}
+        onChange={(values) => {
+          selected = values
+        }}
+      />
+    )
+    await user.type(screen.getByRole('combobox'), 'Standard')
+    await user.click(
+      await screen.findByRole('option', { name: 'GPT Standard' })
+    )
+    expect(selected).toEqual(['route-a'])
+  })
+
   it.each(['a,b,c', 'a，b，c', 'a\nb\nc', 'a\r\nb\r\nc'])(
     'adds every pasted value including the final item without a trailing separator: %j',
     async (text) => {

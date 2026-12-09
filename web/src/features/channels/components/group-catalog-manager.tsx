@@ -60,7 +60,9 @@ type CatalogResponse = {
   data: ChannelGroupCatalog
 }
 
-export function GroupCatalogManager() {
+export function GroupCatalogManager(
+  props: { initialGroup?: string; groupLabel?: string } = {}
+) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.auth.user)
   const canRead = hasPermission(
@@ -107,6 +109,7 @@ export function GroupCatalogManager() {
       setDraft(null)
       void client.invalidateQueries({ queryKey: ['user-groups'] })
       void client.invalidateQueries({ queryKey: ['pricing-group-info'] })
+      void client.invalidateQueries({ queryKey: ['service-status'] })
       toast.success(t('Group display settings saved'))
     },
     onError: (error) =>
@@ -158,10 +161,20 @@ export function GroupCatalogManager() {
         type='button'
         variant='outline'
         size='sm'
-        onClick={() => setOpen(true)}
+        className='max-w-full min-w-0'
+        onClick={() => {
+          setEditing(props.initialGroup ?? null)
+          setOpen(true)
+        }}
       >
         <Layers aria-hidden='true' />
-        {t('Group display')}
+        <span className='truncate'>
+          {props.initialGroup
+            ? t('Edit public group {{name}}', {
+                name: props.groupLabel ?? props.initialGroup,
+              })
+            : t('Group display')}
+        </span>
       </Button>
       <Dialog
         open={open}

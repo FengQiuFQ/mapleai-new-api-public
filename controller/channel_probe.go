@@ -1,0 +1,322 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/modelfingerprint"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/samber/lo"
+)
+
+type channelProbeRequest struct {
+	Prompt    string
+	MaxTokens uint
+}
+
+type channelProbeResponseRecorder struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
+	limit  int
+}
+
+func (w *channelProbeResponseRecorder) Write(data []byte) (int, error) {
+	limit := w.limit
+	if limit <= 0 {
+		limit = 128 << 10
+	}
+	if w.Body.Len()+len(data) > limit {
+		w.cancel()
+		return 0, errors.New("probe response exceeded limit")
+	}
+	return w.ResponseRecorder.Write(data)
+}
+
+func (w *channelProbeResponseRecorder) WriteString(data string) (int, error) {
+	return w.Write([]byte(data))
+}
+
+func applyChannelProbeRequest(request dto.Request, probe *channelProbeRequest) {
+	switch req := request.(type) {
+	case *dto.GeneralOpenAIRequest:
+		req.Messages = []dto.Message{{Role: "user", Content: probe.Prompt}}
+		if req.MaxCompletionTokens != nil || strings.HasPrefix(req.Model, "gpt-5") {
+			req.MaxTokens, req.MaxCompletionTokens = nil, lo.ToPtr(probe.MaxTokens)
+		} else {
+			req.MaxTokens = lo.ToPtr(probe.MaxTokens)
+		}
+	case *dto.OpenAIResponsesRequest:
+		input, _ := common.Marshal([]map[string]string{{"role": "user", "content": probe.Prompt}})
+		req.Input = input
+		req.MaxOutputTokens = lo.ToPtr(probe.MaxTokens)
+	case *dto.ClaudeRequest:
+		req.Messages = []dto.ClaudeMessage{{Role: "user", Content: probe.Prompt}}
+		req.MaxTokens = lo.ToPtr(probe.MaxTokens)
+	case *dto.GeminiChatRequest:
+		req.Contents = []dto.GeminiChatContent{{Role: "user", Parts: []dto.GeminiPart{{Text: probe.Prompt}}}}
+		req.GenerationConfig.MaxOutputTokens = lo.ToPtr(probe.MaxTokens)
+	}
+}
+
+// Use the channel's configured test model and protocol/conversion rules. A
+// Responses-only route must not be marked down by a Chat Completions probe.
+func channelProbeTarget(channel *model.Channel, kind string) (string, string, bool) {
+	name := model.ChannelProbeModel(channel, kind)
+	if name == "" {
+		return "", "", false
+	}
+	endpoint := ""
+	settings := channel.GetOtherSettings()
+	if settings.AdvancedCustom != nil {
+		endpoints := settings.AdvancedCustom.SupportedEndpointTypesForModel(name)
+		if len(endpoints) > 0 {
+			endpoint = string(endpoints[0])
+		}
+	}
+	if endpoint == "" {
+		lower := strings.ToLower(name)
+		if strings.Contains(lower, "rerank") {
+			endpoint = string(constant.EndpointTypeJinaRerank)
+		} else if strings.Contains(lower, "embedding") || strings.HasPrefix(name, "m3e") || strings.Contains(lower, "bge-") || strings.Contains(lower, "embed") || channel.Type == constant.ChannelTypeMokaAI {
+			endpoint = string(constant.EndpointTypeEmbeddings)
+		}
+		if plugin, bound := service.PluginOfChannel(channel); bound && plugin.Meta.HasProviderPart() {
+			path := "/v1/chat/completions"
+			if endpoint != "" {
+				if info, ok := common.GetDefaultEndpointInfo(constant.EndpointType(endpoint)); ok {
+					path = info.Path
+				}
+			}
+			if native, ok := providerTestEndpoint(plugin.Meta, settings.PluginRoutes, path, name); ok {
+				endpoint = string(native)
+			} else if endpoint == "" {
+				endpoint = string(constant.EndpointTypeOpenAI)
+			}
+		}
+	}
+	if endpoint == "" {
+		endpoints := common.GetEndpointTypesByChannelType(channel.Type, name)
+		if len(endpoints) > 0 {
+			endpoint = string(endpoints[0])
+		}
+		if strings.Contains(strings.ToLower(name), "codex") || strings.HasPrefix(name, "gpt-5") || channel.Type == constant.ChannelTypeCodex {
+			endpoint = string(constant.EndpointTypeOpenAIResponse)
+		}
+	}
+	request := buildTestRequest(name, endpoint, channel, true)
+	switch request.(type) {
+	case *dto.GeneralOpenAIRequest, *dto.OpenAIResponsesRequest, *dto.ClaudeRequest, *dto.GeminiChatRequest:
+		return name, endpoint, true
+	default:
+		return name, endpoint, false
+	}
+}
+
+type channelProbeHandler struct{ kind string }
+
+func (h channelProbeHandler) Type() string { return "channel_probe_" + h.kind }
+func (h channelProbeHandler) Enabled() bool {
+	settings := operation_setting.GetMonitorSetting()
+	return settings.ActiveMonitorEnabled && (h.kind == model.ChannelProbeAvailability || settings.IntelligenceEnabled)
+}
+
+// Cadence is measured from dispatch, not completion. Durable per-channel slots
+// deduplicate restarts while the task lease prevents overlapping cycles.
+func (h channelProbeHandler) Interval() time.Duration {
+	if h.kind == model.ChannelProbeIntelligence {
+		return time.Hour
+	}
+	return time.Minute
+}
+func (h channelProbeHandler) ScheduleFromStart() bool { return true }
+func (h channelProbeHandler) NewPayload() any         { return nil }
+func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	userID, err := resolveChannelTestUserID(nil)
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
+		return
+	}
+	var channels []*model.Channel
+	if err := model.DB.WithContext(ctx).Order("id").Find(&channels).Error; err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
+		return
+	}
+	interval := int64(60)
+	concurrency := operation_setting.GetMonitorSetting().ChannelTestConcurrency
+	if h.kind == model.ChannelProbeAvailability {
+		// Availability has a one-minute cadence independent of the legacy
+		// bulk-test worker setting. Keep network fan-out bounded.
+		concurrency = min(max(concurrency, len(channels)), 128)
+	}
+	if h.kind == model.ChannelProbeIntelligence {
+		interval, concurrency = 3600, min(concurrency, 4)
+	}
+	now := common.GetTimestamp()
+	slot := now - now%interval
+	var storageErr error
+	var storageErrors = make(chan error, len(channels))
+	summary := runChannelTestWorkers(ctx, channels, concurrency, func(ctx context.Context, channel *model.Channel) channelTestSummary {
+		if !model.ChannelProbeEnabled(channel, h.kind) {
+			return channelTestSummary{}
+		}
+		name, endpoint, textModel := channelProbeTarget(channel, h.kind)
+		run, claimed, err := model.ClaimChannelProbe(ctx, channel, h.kind, slot, common.GetTimestamp(), name)
+		if err != nil {
+			storageErrors <- err
+			return channelTestSummary{}
+		}
+		if !claimed {
+			return channelTestSummary{}
+		}
+		probeChannel(ctx, channel, userID, endpoint, textModel, run)
+		if ctx.Err() != nil {
+			return channelTestSummary{}
+		}
+		if err := model.FinishChannelProbe(ctx, run); err != nil {
+			storageErrors <- err
+		}
+		result := channelTestSummary{Tested: 1}
+		if run.Status == "available" || run.Status == "healthy" {
+			result.Succeeded = 1
+		} else {
+			result.Failed = 1
+		}
+		return result
+	}, nil)
+	close(storageErrors)
+	for err := range storageErrors {
+		storageErr = errors.Join(storageErr, err)
+	}
+	if storageErr == nil && ctx.Err() != nil {
+		storageErr = ctx.Err()
+	}
+	if storageErr == nil {
+		storageErr = model.CleanupChannelProbes(ctx, now-31*24*3600)
+	}
+	if storageErr == nil && h.kind == model.ChannelProbeAvailability {
+		storageErr = service.RefreshGroupVisibility(ctx, common.GetTimestamp())
+	}
+	status := model.SystemTaskStatusSucceeded
+	if storageErr != nil {
+		status = model.SystemTaskStatusFailed
+	}
+	finishSystemTaskHandler(task, runnerID, status, summary, storageErr)
+}
+
+func probeChannel(ctx context.Context, channel *model.Channel, userID int, endpoint string, textModel bool, run *model.ChannelProbeRun) {
+	run.Status, run.Reason = "inconclusive", "probe_failed"
+	defer func() { run.FinishedAt = common.GetTimestamp() }()
+	if !textModel && run.Kind == model.ChannelProbeIntelligence {
+		run.Status, run.Reason = "unsupported", "text_model_required"
+		return
+	}
+	if run.Kind == model.ChannelProbeIntelligence {
+		probeChannelFingerprint(ctx, channel, userID, endpoint, run)
+		return
+	}
+	attempt, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	started := time.Now()
+	result := testChannelWithProbe(attempt, channel, userID, run.ModelName, endpoint, textModel, &channelProbeRequest{Prompt: "Reply with only OK.", MaxTokens: 1024})
+	run.LatencyMs, run.FirstTokenMs = time.Since(started).Milliseconds(), result.firstTokenMs
+	if run.Kind == model.ChannelProbeAvailability && !service.ShouldDisableChannel(result.newAPIError) {
+		if responseTimeError := channelTestResponseTimeError(run.LatencyMs, int64(common.ChannelDisableThreshold*1000)); responseTimeError != nil {
+			result.newAPIError, run.Reason = responseTimeError, "response_time_exceeded"
+		}
+	}
+	if result.localErr != nil || result.newAPIError != nil || attempt.Err() != nil {
+		if run.Kind == model.ChannelProbeAvailability {
+			run.Status = "unavailable"
+			if result.localErr != nil && result.newAPIError == nil {
+				run.Status, run.Reason = "unsupported", "probe_not_supported"
+			}
+			if result.context != nil && result.newAPIError != nil && channel.Status == common.ChannelStatusEnabled && channel.GetAutoBan() && (service.ShouldDisableChannel(result.newAPIError) || run.Reason == "response_time_exceeded") {
+				processChannelError(result.context, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.GetAutoBan()), result.newAPIError, nil)
+			}
+		}
+		if errors.Is(attempt.Err(), context.DeadlineExceeded) {
+			run.Reason = "probe_timeout"
+		}
+		return
+	}
+	if run.Kind == model.ChannelProbeAvailability {
+		if textModel {
+			answer, complete := channelProbeAnswer(result.response)
+			if !complete || answer == "" {
+				run.Status, run.Reason = "unavailable", "incomplete_response"
+				return
+			}
+		}
+		run.Status, run.Reason = "available", ""
+		if result.context != nil && !model.HasChannelQualityPause(channel) && service.ShouldEnableChannel(nil, channel.Status) {
+			service.EnableProbedChannel(channel, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey))
+		}
+		if current, err := model.GetChannelById(channel.Id, true); err == nil && current.Status == common.ChannelStatusEnabled && model.ChannelProbeIdentity(current) == run.Fingerprint {
+			service.MapleResetChannelCircuit(channel.Id)
+		}
+		channel.UpdateResponseTime(run.LatencyMs)
+		return
+	}
+}
+
+type channelFingerprintCaller struct {
+	channel  *model.Channel
+	userID   int
+	endpoint string
+}
+
+func (caller channelFingerprintCaller) Call(ctx context.Context, name, prompt string, maxTokens int) (string, error) {
+	attempt, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	// Context setup can normalize channel settings. Each parallel sample gets
+	// its own value, while credential rotation continues through existing locks.
+	channel := *caller.channel
+	result := testChannelWithProbe(attempt, &channel, caller.userID, name, caller.endpoint, true, &channelProbeRequest{Prompt: prompt, MaxTokens: uint(maxTokens)})
+	if result.newAPIError != nil {
+		status := result.newAPIError.StatusCode
+		if result.httpStatus != 0 {
+			status = result.httpStatus
+		}
+		if status == 400 || status == 401 || status == 403 || status == 404 || status == 429 {
+			return "", modelfingerprint.ErrPermanentRequest
+		}
+		return "", errors.New("fingerprint request failed")
+	}
+	if result.localErr != nil || attempt.Err() != nil {
+		return "", errors.New("fingerprint request failed")
+	}
+	answer, complete := channelProbeAnswer(result.response)
+	if !complete || strings.TrimSpace(answer) == "" || len(answer) > 64<<10 {
+		return "", modelfingerprint.ErrIncompleteResponse
+	}
+	return answer, nil
+}
+
+func probeChannelFingerprint(ctx context.Context, channel *model.Channel, userID int, endpoint string, run *model.ChannelProbeRun) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	if _, publicBrand := model.PublicModelVendor(run.ModelName); publicBrand && slices.Contains(channel.GetModels(), run.ModelName) {
+		run.PublicModelName = run.ModelName
+	}
+	started := time.Now()
+	result, err := modelfingerprint.Detect(ctx, channelFingerprintCaller{channel: channel, userID: userID, endpoint: endpoint}, run.ModelName)
+	run.LatencyMs = time.Since(started).Milliseconds()
+	run.Status, run.Reason, run.DetectionMethod = result.Status, result.Reason, result.Method
+	run.CandidateModel, run.Confidence, run.LowConfidence = result.CandidateModel, result.Confidence, result.LowConfidence
+	run.UsedSamples, run.ProbeRequests = result.UsedSamples, result.Requests
+	run.BehaviorModel, run.BehaviorSimilarity = result.BehaviorModel, result.BehaviorSimilarity
+	run.ReferenceVersion = modelfingerprint.ReferenceVersion
+	if err != nil && run.Reason == "" {
+		run.Status, run.Reason = "inconclusive", "probe_failed"
+	}
+}

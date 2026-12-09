@@ -17,9 +17,33 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import assert from 'node:assert/strict'
+
 import { describe, test } from 'vitest'
 
-import { isValidTaskPublicAddress } from '../general/task-public-address'
+import {
+  isValidAPIAddress,
+  isValidTaskPublicAddress,
+} from '../general/task-public-address'
+
+test('API address accepts an origin and rejects paths or credential-bearing URLs', () => {
+  for (const value of [
+    '',
+    'https://api.example',
+    'https://api.example/',
+    'http://localhost:3000',
+  ]) {
+    assert.equal(isValidAPIAddress(value), true, value)
+  }
+  for (const value of [
+    'https://api.example/v1',
+    'https://user:key@api.example',
+    'https://api.example?',
+    'https://api.example#',
+    ' https://api.example',
+  ]) {
+    assert.equal(isValidAPIAddress(value), false, value)
+  }
+})
 
 describe('async task public address', () => {
   test('allows an empty fallback or an absolute HTTP(S) media base URL', () => {

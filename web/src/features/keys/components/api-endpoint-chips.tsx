@@ -26,7 +26,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import { resolveSiteOrigin } from '@/features/connect/lib/site-origin'
+import { resolveApiOrigin } from '@/features/connect/lib/site-origin'
 import { useApiInfo } from '@/features/dashboard/hooks/use-status-data'
 import { useStatus } from '@/hooks/use-status'
 
@@ -39,10 +39,7 @@ export function ApiEndpointChips() {
   const { t } = useTranslation()
   const { status } = useStatus()
   const { items } = useApiInfo()
-  const endpoint = `${resolveSiteOrigin(
-    status?.server_address,
-    window.location.origin
-  )}/v1`
+  const endpoint = `${resolveApiOrigin(status, window.location.origin)}/v1`
   const otherAddresses = items.filter((address) => address.url !== endpoint)
 
   return (

@@ -740,3 +740,27 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Local model fingerprint monitoring
+
+`pkg/modelfingerprint` adapts the numeric and behavioral fingerprint algorithms, embedded banks,
+and reference oracle tests from [`kiss-kedaya/chanshui`](https://github.com/kiss-kedaya/chanshui),
+revision `5322846049ec9c41f93c42f069223a2b73a85281`, copyright 2026 Chanshui contributors (MIT).
+Changes use this project's JSON wrappers and add bounded local sampling through existing channel
+adapters. Only attribution metadata is persisted; no provider credentials are shared with an audit
+service. The sampler preserves the reference's candidate-space probabilities and behavioral caveats.
+
+The 75-model numeric bank was converted from `Ikaleio/lm-detector`, revision
+`70159b7536a2ceb55c478c8c9472da81d3627e59`, `data/unified_bank.json`, derived from ModelTrace.
+The reference's earlier ModelTrace provenance records revision
+`6cd4a8ff0f3f4e49d6d6969dd2fbadfa1569fde2`; its notice also mentions snapshot
+`d4131b30243dfa05e70180b5eedde742103f1d73`. Both redistributed upstream licenses are MIT,
+copyright 2026 xqy2006. The additional dated local references are captured output baselines;
+their labels, especially gateway-captured Grok names, are not independent proof of identity.
+The numeric bank, local references, model names and third-party data retain their original terms.
+Full code and baseline license notices are included in `MODEL-FINGERPRINT-LICENSES.txt`.
+
+The status-history presentation follows the monitor in `kiss-kedaya/sub2api`, revision
+`dff6a4d7e2424ff56dad014e5477f8007d150313`, and uses this project's shared React components
+and theme. The LGPL-3.0 text is in `SUB2API-LICENSE.txt` and its incorporated GPL-3.0 terms in
+`SUB2API-GPL-3.0.txt`.

@@ -1,0 +1,178 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useForm } from 'react-hook-form'
+import { expect, test, vi } from 'vitest'
+
+import { Button } from '@/components/ui/button'
+import { Form } from '@/components/ui/form'
+
+import {
+  CHANNEL_FORM_DEFAULT_VALUES,
+  channelFormSchema,
+  transformChannelToFormDefaults,
+  transformFormDataToCreatePayload,
+  transformFormDataToUpdatePayload,
+  type ChannelFormValues,
+} from '../../lib/channel-form'
+import { getChannelIdentificationModel } from '../../lib/channel-monitor'
+import { channelSchema } from '../../types'
+import { ChannelMonitorFields } from '../channel-monitor-fields'
+
+function Harness(props: {
+  models?: string
+  disabled?: boolean
+  onSave?: (values: ChannelFormValues) => void
+}) {
+  const form = useForm<ChannelFormValues>({
+    defaultValues: {
+      ...CHANNEL_FORM_DEFAULT_VALUES,
+      name: 'Fixture',
+      key: 'fixture-only',
+      models: props.models ?? 'gpt-4o-mini',
+    },
+  })
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit((values) => props.onSave?.(values))}>
+        <ChannelMonitorFields disabled={props.disabled ?? false} />
+        <Button type='submit'>Save</Button>
+      </form>
+    </Form>
+  )
+}
+
+test('administrator can disable GPT identification while keeping availability enabled and vice versa', async () => {
+  const save = vi.fn()
+  render(<Harness onSave={save} />)
+  const availability = screen.getByRole('switch', {
+    name: 'Active service monitoring',
+  })
+  const identification = screen.getByRole('switch', {
+    name: 'Hourly model identification',
+  })
+  expect(availability).toBeChecked()
+  expect(identification).toBeChecked()
+  fireEvent.click(identification)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        availability_probe_enabled: true,
+        model_detection_enabled: false,
+      })
+    )
+  )
+  fireEvent.click(availability)
+  fireEvent.click(identification)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        availability_probe_enabled: false,
+        model_detection_enabled: true,
+      })
+    )
+  )
+})
+
+test('non-GPT channels keep availability controls without model identification', () => {
+  render(<Harness models='claude-sonnet,gemini-pro' />)
+  expect(
+    screen.getByRole('switch', { name: 'Active service monitoring' })
+  ).toBeChecked()
+  expect(
+    screen.queryByRole('switch', { name: 'Hourly model identification' })
+  ).not.toBeInTheDocument()
+})
+
+test('locked channel settings disable both monitoring switches', () => {
+  render(<Harness disabled />)
+  expect(
+    screen.getByRole('switch', { name: 'Active service monitoring' })
+  ).toHaveAttribute('aria-disabled', 'true')
+  expect(
+    screen.getByRole('switch', { name: 'Hourly model identification' })
+  ).toHaveAttribute('aria-disabled', 'true')
+})
+
+test.each([
+  ['claude-sonnet,gpt-4o-mini', 'claude-sonnet', 'gpt-4o-mini'],
+  ['gpt-4o-mini', 'gpt-4o', 'gpt-4o'],
+  ['o4-mini', '', 'o4-mini'],
+  ['codex-mini-latest', '', 'codex-mini-latest'],
+  ['openai/gpt-4o', '', 'openai/gpt-4o'],
+  ['private-gpt-alias,gpt-image-1,whisper-1', '', undefined],
+] as const)(
+  'identification selection for %s matches GPT-only server policy',
+  (models, testModel, expected) => {
+    expect(
+      getChannelIdentificationModel({ models, test_model: testModel })
+    ).toBe(expected)
+  }
+)
+
+test('monitor switches round-trip through create and update settings without removing other settings', () => {
+  const form = channelFormSchema.parse({
+    ...CHANNEL_FORM_DEFAULT_VALUES,
+    name: 'Fixture',
+    key: 'fixture-only',
+    models: 'gpt-4o-mini',
+    availability_probe_enabled: false,
+    model_detection_enabled: false,
+    settings: '{"custom_option":true}',
+  })
+  const payload = transformFormDataToCreatePayload(form).channel
+  expect(JSON.parse(payload.settings ?? '{}')).toMatchObject({
+    availability_probe_enabled: false,
+    model_detection_enabled: false,
+    custom_option: true,
+  })
+  const channel = channelSchema.parse({
+    ...payload,
+    id: 7,
+    status: 1,
+    created_time: 1,
+    test_time: 0,
+    response_time: 0,
+    balance_updated_time: 0,
+    other: '',
+    remark: '',
+  })
+  const defaults = transformChannelToFormDefaults(channel)
+  expect(defaults).toMatchObject({
+    availability_probe_enabled: false,
+    model_detection_enabled: false,
+  })
+  const update = transformFormDataToUpdatePayload(
+    { ...defaults, model_detection_enabled: true },
+    7
+  )
+  expect(JSON.parse(update.settings ?? '{}')).toMatchObject({
+    availability_probe_enabled: false,
+    model_detection_enabled: true,
+    custom_option: true,
+  })
+  expect(
+    transformChannelToFormDefaults({ ...channel, settings: '{}' })
+  ).toMatchObject({
+    availability_probe_enabled: true,
+    model_detection_enabled: true,
+  })
+})

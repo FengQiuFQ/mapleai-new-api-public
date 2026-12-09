@@ -53,7 +53,14 @@ func DisableChannel(channelError types.ChannelError, reason string) {
 }
 
 func EnableChannel(channelId int, usingKey string, channelName string) {
-	success := model.UpdateChannelStatus(channelId, usingKey, common.ChannelStatusEnabled, "")
+	notifyEnabledChannel(channelId, channelName, model.UpdateChannelStatus(channelId, usingKey, common.ChannelStatusEnabled, ""))
+}
+
+func EnableProbedChannel(tested *model.Channel, usingKey string) {
+	notifyEnabledChannel(tested.Id, tested.Name, model.RecoverChannelProbe(tested, usingKey))
+}
+
+func notifyEnabledChannel(channelId int, channelName string, success bool) {
 	if success {
 		MapleResetChannelCircuit(channelId)
 		params := map[string]any{"Name": channelName, "Id": channelId}

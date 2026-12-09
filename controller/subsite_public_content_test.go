@@ -122,6 +122,7 @@ func TestSubsitePublicContentRoutesEligibilityReadAndTenantIsolation(t *testing.
 	require.True(t, statusResponse.Success, statusRecorder.Body.String())
 	assert.Equal(t, "Tenant brand", statusResponse.Data["system_name"])
 	assert.Equal(t, "https://tenant.example", statusResponse.Data["server_address"])
+	assert.Equal(t, "https://tenant.example", statusResponse.Data["api_address"])
 	assert.Equal(t, "&lt;b&gt;Tenant footer&lt;/b&gt;", statusResponse.Data["footer_html"])
 	assert.Contains(t, statusRecorder.Body.String(), "Everyone")
 	assert.NotContains(t, statusRecorder.Body.String(), "Targeted")

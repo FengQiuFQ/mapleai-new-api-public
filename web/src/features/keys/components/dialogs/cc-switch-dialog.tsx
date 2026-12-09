@@ -26,6 +26,8 @@ import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { resolveApiOrigin } from '@/features/connect/lib/site-origin'
+import { useStatus } from '@/hooks/use-status'
 
 import { discoverKeyModels, isGuideTextModel } from '../../lib/key-models'
 
@@ -54,17 +56,13 @@ const APP_CONFIGS = {
 
 type AppType = keyof typeof APP_CONFIGS
 
-function getServerAddress(): string {
-  return window.location.origin
-}
-
 function buildCCSwitchURL(
+  serverAddress: string,
   app: string,
   name: string,
   models: Record<string, string>,
   apiKey: string
 ): string {
-  const serverAddress = getServerAddress()
   const endpoint = app === 'codex' ? `${serverAddress}/v1` : serverAddress
   const params = new URLSearchParams()
   params.set('resource', 'provider')
@@ -89,6 +87,8 @@ interface Props {
 
 export function CCSwitchDialog(props: Props) {
   const { t } = useTranslation()
+  const { status } = useStatus()
+  const serverAddress = resolveApiOrigin(status, window.location.origin)
   const [app, setApp] = useState<AppType>('claude')
   const [name, setName] = useState<string>(APP_CONFIGS.claude.defaultName)
   const [models, setModels] = useState<Record<string, string>>({})
@@ -98,9 +98,8 @@ export function CCSwitchDialog(props: Props) {
     : `sk-${props.tokenKey}`
 
   const { data: modelsData } = useQuery({
-    queryKey: ['key-models-ccswitch', props.tokenId],
-    queryFn: ({ signal }) =>
-      discoverKeyModels(window.location.origin, key, signal),
+    queryKey: ['key-models-ccswitch', props.tokenId, serverAddress],
+    queryFn: ({ signal }) => discoverKeyModels(serverAddress, key, signal),
     enabled: props.open && Boolean(props.tokenKey),
     gcTime: 0,
     retry: false,
@@ -138,6 +137,7 @@ export function CCSwitchDialog(props: Props) {
   )
   const importUrl = validModels.model
     ? buildCCSwitchURL(
+        serverAddress,
         app,
         name.trim() || currentConfig.defaultName,
         validModels,

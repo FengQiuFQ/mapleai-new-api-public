@@ -295,6 +295,13 @@ export function MultiSelect(props: MultiSelectProps) {
     <Combobox
       multiple
       items={items}
+      filter={(value, query) => {
+        const search = query.toLocaleLowerCase()
+        return (
+          value.toLocaleLowerCase().includes(search) ||
+          (labelMap.get(value) ?? '').toLocaleLowerCase().includes(search)
+        )
+      }}
       value={props.selected}
       onValueChange={handleValueChange}
       inputValue={inputValue}

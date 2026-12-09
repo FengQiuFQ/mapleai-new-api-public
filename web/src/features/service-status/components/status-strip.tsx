@@ -35,7 +35,6 @@ import {
   getServiceHealth,
   getServiceHealthLabel,
   getStatusSegmentClass,
-  isLowCacheRate,
 } from '../lib/status'
 import type { ServiceStatusBucket } from '../types'
 
@@ -118,7 +117,7 @@ export function StatusStrip(props: StatusStripProps) {
       aria-label={t('Status history of {{group}}, oldest first', {
         group: props.group,
       })}
-      className='flex h-7 items-stretch gap-[2px]'
+      className='flex h-7 items-end gap-[2px]'
       onKeyDown={handleKeyDown}
     >
       {props.buckets.map((bucket, index) => {
@@ -153,14 +152,10 @@ export function StatusStrip(props: StatusStripProps) {
             })
           )
         }
-        if (bucket.cache_rate != null) {
+        if (bucket.p50_ttft_ms != null) {
           details.push(
-            `${t('Cache hit rate')} ${formatPercent(bucket.cache_rate * 100)}`
+            `${t('First token')} ${formatLatency(bucket.p50_ttft_ms)}`
           )
-        }
-        if (isLowCacheRate(bucket)) details.push(t('Low cache rate'))
-        if ((bucket.cache_excluded_user_count ?? 0) > 0) {
-          details.push(t('Outlier cache users filtered'))
         }
         return (
           <Tooltip
@@ -208,8 +203,14 @@ export function StatusStrip(props: StatusStripProps) {
                   }}
                   className={cn(
                     'focus-visible:ring-ring min-w-0 flex-1 rounded-[2px] transition-opacity outline-none hover:opacity-75 focus-visible:ring-2',
+                    'h-full',
                     getStatusSegmentClass(bucket)
                   )}
+                  style={
+                    availability == null
+                      ? undefined
+                      : { height: `${Math.max(20, availability)}%` }
+                  }
                 />
               }
             />
@@ -224,11 +225,6 @@ export function StatusStrip(props: StatusStripProps) {
                   {detail}
                 </span>
               ))}
-              {bucket.p50_latency_ms != null && (
-                <span className='tabular-nums'>
-                  {t('P50 latency')} {formatLatency(bucket.p50_latency_ms)}
-                </span>
-              )}
             </TooltipContent>
           </Tooltip>
         )

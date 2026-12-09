@@ -63,26 +63,18 @@ describe('getAvailability', () => {
     expect(getLatestMeasuredStats(row)).toBe(row.buckets[1])
   })
 
-  it('shows a black cache bar below 30% while missing cache stays in its availability band', () => {
-    expect(
-      getStatusSegmentClass({ ...stats(5, 5), cache_rate: 0.299 })
-    ).toContain('bg-black')
-    expect(
-      getStatusSegmentClass({ ...stats(5, 5), cache_rate: 0.3 })
-    ).not.toContain('bg-black')
-    expect(
-      getStatusSegmentClass({ ...stats(0, 0), cache_rate: null })
-    ).toContain('bg-muted')
-    expect(getStatusSegmentClass({ ...stats(0, 0), cache_rate: 0 })).toContain(
-      'bg-muted'
-    )
-    expect(
-      getStatusSegmentClass({
-        ...stats(0, 0),
-        cache_rate: 0,
-        cache_total_tokens: 10,
-      })
-    ).toContain('bg-muted')
+  it('colors history only by availability regardless of cached traffic', () => {
+    for (const cache_rate of [0, 0.299, 0.3, 1, null]) {
+      expect(getStatusSegmentClass({ ...stats(5, 5), cache_rate })).toBe(
+        'bg-success'
+      )
+      expect(getStatusSegmentClass({ ...stats(5, 0), cache_rate })).toBe(
+        'bg-destructive'
+      )
+      expect(getStatusSegmentClass({ ...stats(0, 0), cache_rate })).toContain(
+        'bg-muted'
+      )
+    }
   })
   it('keeps explicitly missing buckets neutral even with contradictory stale counters', () => {
     const missing = { ...stats(10, 10), aggregated: false, cache_rate: 0 }

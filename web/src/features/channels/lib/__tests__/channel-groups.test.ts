@@ -20,8 +20,38 @@ import { expect, test } from 'vitest'
 
 import {
   groupChannelsForDisplay,
+  getChannelGroupOptions,
   type ChannelGroupDisplay,
 } from '../channel-groups'
+
+test('channel group choices use current public labels while preserving stable routing and legacy selections', () => {
+  const publicGroups = [
+    {
+      value: 'route-a',
+      label: 'GPT Standard',
+      description: 'Shared public details',
+      platform: 'openai',
+      order: 0,
+      hidden: false,
+      selectable: true,
+    },
+  ] as const
+  expect(
+    getChannelGroupOptions(['route-a'], ['retired-route'], publicGroups)
+  ).toEqual([
+    { value: 'route-a', label: 'GPT Standard', hint: 'Shared public details' },
+    { value: 'retired-route', label: 'retired-route', hint: undefined },
+  ])
+  expect(
+    getChannelGroupOptions(
+      ['route-a'],
+      ['route-a'],
+      [{ ...publicGroups[0], label: 'GPT Renamed' }]
+    )
+  ).toEqual([
+    { value: 'route-a', label: 'GPT Renamed', hint: 'Shared public details' },
+  ])
+})
 
 const catalog: ChannelGroupDisplay[] = [
   {

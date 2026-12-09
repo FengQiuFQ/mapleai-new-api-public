@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/perf_metrics_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -23,12 +24,16 @@ type groupVisibilityObservation struct {
 
 // Unknown evidence or a missed monitoring interval interrupts a continuous
 // streak, but never reverses the currently published visibility by itself.
-func (state *groupVisibilityObservation) observe(availability string, now int64, hidden bool) bool {
+func (state *groupVisibilityObservation) observe(availability string, now int64, hidden bool, maximumGap ...int64) bool {
+	gap := int64(90)
+	if len(maximumGap) > 0 {
+		gap = maximumGap[0]
+	}
 	if availability != "available" && availability != "unavailable" {
 		state.availability, state.since, state.observedAt = "", 0, now
 		return hidden
 	}
-	if state.availability != availability || now < state.observedAt || now-state.observedAt > 90 {
+	if state.availability != availability || now < state.observedAt || now-state.observedAt > gap {
 		state.availability, state.since = availability, now
 	}
 	state.observedAt = now
@@ -55,7 +60,8 @@ func IsGroupPubliclyVisibleForTenant(siteID int, group string) bool {
 	if system_setting.GetGroupDisplay(group).Hidden {
 		return false
 	}
-	return !perf_metrics_setting.GetSetting().Enabled || !system_setting.IsGroupAutomaticallyHidden(groupVisibilityKey(siteID, group))
+	monitoring := perf_metrics_setting.GetSetting().Enabled || operation_setting.GetMonitorSetting().ActiveMonitorEnabled
+	return !monitoring || !system_setting.IsGroupAutomaticallyHidden(groupVisibilityKey(siteID, group))
 }
 
 // FilterPubliclyVisibleGroups returns a discovery projection without mutating
@@ -79,7 +85,7 @@ var groupVisibilityMonitor = struct {
 // Only transitions are persisted, under their own option key, so administrator
 // edits to group descriptions, manual hiding or prices are never overwritten.
 func RefreshGroupVisibility(ctx context.Context, now int64) (err error) {
-	if !perf_metrics_setting.GetSetting().Enabled {
+	if !perf_metrics_setting.GetSetting().Enabled && !operation_setting.GetMonitorSetting().ActiveMonitorEnabled {
 		return nil
 	}
 	groupVisibilityMonitor.Lock()
@@ -119,13 +125,29 @@ func RefreshGroupVisibility(ctx context.Context, now int64) (err error) {
 			return err
 		}
 		key := groupVisibilityKey(item.siteID, item.group)
-		active[key] = true
 		availability, err := groupTenantAvailability(ctx, item.siteID, item.group, now, 2*60)
 		if err != nil {
 			return err
 		}
+		if availability == "disabled" {
+			delete(hidden, key)
+			delete(groupVisibilityMonitor.states, key)
+			continue
+		}
+		active[key] = true
 		state := groupVisibilityMonitor.states[key]
-		if state.observe(availability, now, hidden[key]) {
+		observedAt, gap := now, int64(90)
+		if operation_setting.GetMonitorSetting().ActiveMonitorEnabled {
+			probeState, probeAt, probeErr := model.GroupProbeEvidence(ctx, item.siteID, item.group, now)
+			if probeErr != nil {
+				return probeErr
+			}
+			if probeState == availability {
+				observedAt = probeAt
+			}
+			gap = 120
+		}
+		if state.observe(availability, observedAt, hidden[key], gap) {
 			hidden[key] = true
 		} else {
 			delete(hidden, key)
@@ -154,8 +176,10 @@ func RefreshGroupVisibility(ctx context.Context, now int64) (err error) {
 
 type groupVisibilityHandler struct{}
 
-func (groupVisibilityHandler) Type() string            { return "group_visibility" }
-func (groupVisibilityHandler) Enabled() bool           { return perf_metrics_setting.GetSetting().Enabled }
+func (groupVisibilityHandler) Type() string { return "group_visibility" }
+func (groupVisibilityHandler) Enabled() bool {
+	return perf_metrics_setting.GetSetting().Enabled || operation_setting.GetMonitorSetting().ActiveMonitorEnabled
+}
 func (groupVisibilityHandler) Interval() time.Duration { return 30 * time.Second }
 func (groupVisibilityHandler) NewPayload() any         { return nil }
 func (groupVisibilityHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {

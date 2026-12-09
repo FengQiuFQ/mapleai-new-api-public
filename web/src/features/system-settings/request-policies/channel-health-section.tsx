@@ -87,11 +87,10 @@ const createChannelHealthSchema = (
       AutomaticDisableKeywords: z.string(),
       AutomaticDisableStatusCodes: z.string(),
       monitor_setting: z.object({
+        active_monitor_enabled: z.boolean(),
+        intelligence_enabled: z.boolean(),
         auto_test_channel_enabled: z.boolean(),
-        auto_test_channel_minutes: z.coerce
-          .number()
-          .int()
-          .min(1, t('Interval must be at least 1 minute')),
+        auto_test_channel_minutes: z.coerce.number(),
         channel_test_concurrency: z.coerce
           .number()
           .int(t('Enter a positive integer'))
@@ -104,6 +103,17 @@ const createChannelHealthSchema = (
       }),
     })
     .superRefine((values, ctx) => {
+      if (
+        !values.monitor_setting.active_monitor_enabled &&
+        (!Number.isInteger(values.monitor_setting.auto_test_channel_minutes) ||
+          values.monitor_setting.auto_test_channel_minutes < 1)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['monitor_setting', 'auto_test_channel_minutes'],
+          message: t('Interval must be at least 1 minute'),
+        })
+      }
       const disableParsed = parseHttpStatusCodeRules(
         values.AutomaticDisableStatusCodes
       )
@@ -131,6 +141,8 @@ function normalizeLineEndings(value: string) {
 }
 
 type NormalizedChannelHealthValues = {
+  'monitor_setting.active_monitor_enabled': boolean
+  'monitor_setting.intelligence_enabled': boolean
   ChannelDisableThreshold: string
   AutomaticDisableChannelEnabled: boolean
   AutomaticEnableChannelEnabled: boolean
@@ -160,6 +172,10 @@ const buildFormDefaults = (
   ),
   AutomaticDisableStatusCodes: defaults.AutomaticDisableStatusCodes ?? '',
   monitor_setting: {
+    active_monitor_enabled:
+      defaults['monitor_setting.active_monitor_enabled'] ?? false,
+    intelligence_enabled:
+      defaults['monitor_setting.intelligence_enabled'] ?? false,
     auto_test_channel_enabled:
       defaults['monitor_setting.auto_test_channel_enabled'],
     auto_test_channel_minutes:
@@ -175,6 +191,10 @@ const buildFormDefaults = (
 const normalizeDefaults = (
   defaults: ChannelHealthSectionProps['defaultValues']
 ): NormalizedChannelHealthValues => ({
+  'monitor_setting.active_monitor_enabled':
+    defaults['monitor_setting.active_monitor_enabled'] ?? false,
+  'monitor_setting.intelligence_enabled':
+    defaults['monitor_setting.intelligence_enabled'] ?? false,
   ChannelDisableThreshold: (defaults.ChannelDisableThreshold ?? '').trim(),
   AutomaticDisableChannelEnabled: defaults.AutomaticDisableChannelEnabled,
   AutomaticEnableChannelEnabled: defaults.AutomaticEnableChannelEnabled,
@@ -198,6 +218,10 @@ const normalizeDefaults = (
 const normalizeFormValues = (
   values: ChannelHealthFormValues
 ): NormalizedChannelHealthValues => ({
+  'monitor_setting.active_monitor_enabled':
+    values.monitor_setting.active_monitor_enabled,
+  'monitor_setting.intelligence_enabled':
+    values.monitor_setting.intelligence_enabled,
   ChannelDisableThreshold: values.ChannelDisableThreshold.trim(),
   AutomaticDisableChannelEnabled: values.AutomaticDisableChannelEnabled,
   AutomaticEnableChannelEnabled: values.AutomaticEnableChannelEnabled,
@@ -304,6 +328,7 @@ export function ChannelHealthSection({
               )}
         </p>
         {form.watch('AutomaticEnableChannelEnabled') &&
+          !form.watch('monitor_setting.active_monitor_enabled') &&
           !form.watch('monitor_setting.auto_test_channel_enabled') && (
             <p>
               {t(
@@ -324,117 +349,168 @@ export function ChannelHealthSection({
               {t('Channel health checks')}
             </h4>
             <SettingsFormGrid>
-              <SettingsControlGroup>
-                <FormField
-                  control={form.control}
-                  name='monitor_setting.auto_test_channel_enabled'
-                  render={({ field }) => (
-                    <SettingsSwitchItem>
-                      <SettingsSwitchContent>
-                        <FormLabel>{t('Scheduled channel tests')}</FormLabel>
-                        <FormDescription>
-                          {t(
-                            'Run background checks using the selected test mode'
-                          )}
-                        </FormDescription>
-                      </SettingsSwitchContent>
-                      <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                    </SettingsSwitchItem>
-                  )}
-                />
-
-                <SettingsControlChildren
-                  role='group'
-                  aria-label={t('Scheduled test options')}
-                  className='grid gap-x-5 gap-y-4 lg:grid-cols-2'
-                >
+              <FormField
+                control={form.control}
+                name='monitor_setting.active_monitor_enabled'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Active service monitoring')}</FormLabel>
+                      <FormDescription>
+                        {t(
+                          'Check every channel every 60 seconds using its test model. Results update service status and automatic group visibility.'
+                        )}
+                      </FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                  </SettingsSwitchItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name='monitor_setting.intelligence_enabled'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Hourly model identification')}</FormLabel>
+                      <FormDescription>
+                        {t(
+                          'Identify enabled GPT channels every hour using numeric fingerprints. Show the tested model, identified model and latest 30 results. Configure each channel in its channel settings.'
+                        )}
+                      </FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                        disabled={
+                          !form.watch('monitor_setting.active_monitor_enabled')
+                        }
+                      />
+                    </FormControl>
+                  </SettingsSwitchItem>
+                )}
+              />
+              {!form.watch('monitor_setting.active_monitor_enabled') && (
+                <SettingsControlGroup>
                   <FormField
                     control={form.control}
-                    name='monitor_setting.channel_test_mode'
+                    name='monitor_setting.auto_test_channel_enabled'
                     render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t('Channel test mode')}</FormLabel>
-                        <Select
-                          items={[
-                            {
-                              value: 'scheduled_all',
-                              label: t('Actively check all channels'),
-                            },
-                            {
-                              value: 'auto_ban_only',
-                              label: t(
-                                'Actively check auto-disable-enabled channels'
-                              ),
-                            },
-                            {
-                              value: 'passive_recovery',
-                              label: t('Check channels awaiting recovery only'),
-                            },
-                          ]}
-                          value={field.value}
-                          onValueChange={field.onChange}
-                        >
-                          <FormControl>
-                            <SelectTrigger className='w-full'>
-                              <SelectValue />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent alignItemWithTrigger={false}>
-                            <SelectGroup>
-                              <SelectItem value='scheduled_all'>
-                                {t('Actively check all channels')}
-                              </SelectItem>
-                              <SelectItem value='auto_ban_only'>
-                                {t(
-                                  'Actively check auto-disable-enabled channels'
-                                )}
-                              </SelectItem>
-                              <SelectItem value='passive_recovery'>
-                                {t('Check channels awaiting recovery only')}
-                              </SelectItem>
-                            </SelectGroup>
-                          </SelectContent>
-                        </Select>
-                        <FormDescription>
-                          {channelTestModeDescription}
-                        </FormDescription>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name='monitor_setting.auto_test_channel_minutes'
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t('Test interval (minutes)')}</FormLabel>
+                      <SettingsSwitchItem>
+                        <SettingsSwitchContent>
+                          <FormLabel>{t('Scheduled channel tests')}</FormLabel>
+                          <FormDescription>
+                            {t(
+                              'Run background checks using the selected test mode'
+                            )}
+                          </FormDescription>
+                        </SettingsSwitchContent>
                         <FormControl>
-                          <Input
-                            type='number'
-                            min={1}
-                            step={1}
-                            {...safeNumberFieldProps(field)}
+                          <Switch
+                            checked={field.value}
+                            onCheckedChange={field.onChange}
                           />
                         </FormControl>
-                        <FormDescription>
-                          {channelTestMode === 'passive_recovery'
-                            ? t(
-                                'How frequently the system checks auto-disabled channels for recovery'
-                              )
-                            : t('Time between scheduled channel checks')}
-                        </FormDescription>
-                        <FormMessage />
-                      </FormItem>
+                      </SettingsSwitchItem>
                     )}
                   />
-                </SettingsControlChildren>
-              </SettingsControlGroup>
+
+                  <SettingsControlChildren
+                    role='group'
+                    aria-label={t('Scheduled test options')}
+                    className='grid gap-x-5 gap-y-4 lg:grid-cols-2'
+                  >
+                    <FormField
+                      control={form.control}
+                      name='monitor_setting.channel_test_mode'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('Channel test mode')}</FormLabel>
+                          <Select
+                            items={[
+                              {
+                                value: 'scheduled_all',
+                                label: t('Actively check all channels'),
+                              },
+                              {
+                                value: 'auto_ban_only',
+                                label: t(
+                                  'Actively check auto-disable-enabled channels'
+                                ),
+                              },
+                              {
+                                value: 'passive_recovery',
+                                label: t(
+                                  'Check channels awaiting recovery only'
+                                ),
+                              },
+                            ]}
+                            value={field.value}
+                            onValueChange={field.onChange}
+                          >
+                            <FormControl>
+                              <SelectTrigger className='w-full'>
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value='scheduled_all'>
+                                  {t('Actively check all channels')}
+                                </SelectItem>
+                                <SelectItem value='auto_ban_only'>
+                                  {t(
+                                    'Actively check auto-disable-enabled channels'
+                                  )}
+                                </SelectItem>
+                                <SelectItem value='passive_recovery'>
+                                  {t('Check channels awaiting recovery only')}
+                                </SelectItem>
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FormDescription>
+                            {channelTestModeDescription}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name='monitor_setting.auto_test_channel_minutes'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('Test interval (minutes)')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              type='number'
+                              min={1}
+                              step={1}
+                              {...safeNumberFieldProps(field)}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            {channelTestMode === 'passive_recovery'
+                              ? t(
+                                  'How frequently the system checks auto-disabled channels for recovery'
+                                )
+                              : t('Time between scheduled channel checks')}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </SettingsControlChildren>
+                </SettingsControlGroup>
+              )}
 
               <FormField
                 control={form.control}

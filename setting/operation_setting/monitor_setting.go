@@ -9,6 +9,8 @@ import (
 )
 
 type MonitorSetting struct {
+	ActiveMonitorEnabled   bool    `json:"active_monitor_enabled"`
+	IntelligenceEnabled    bool    `json:"intelligence_enabled"`
 	AutoTestChannelEnabled bool    `json:"auto_test_channel_enabled"`
 	AutoTestChannelMinutes float64 `json:"auto_test_channel_minutes"`
 	ChannelTestMode        string  `json:"channel_test_mode"`

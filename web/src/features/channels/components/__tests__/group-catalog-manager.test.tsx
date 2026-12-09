@@ -324,5 +324,13 @@ test('administrator with read permission can inspect settings but editing stays 
   await openEditor(false)
   expect(screen.getByDisplayValue('Standard')).toBeDisabled()
   expect(screen.getAllByLabelText('Group description')[0]).toBeDisabled()
+  expect(screen.getByRole('switch', { name: 'Visible' })).toHaveAttribute(
+    'aria-disabled',
+    'true'
+  )
+  expect(screen.getByRole('switch', { name: 'Free Fast' })).toHaveAttribute(
+    'aria-disabled',
+    'true'
+  )
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
 })

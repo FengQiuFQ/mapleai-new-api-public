@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMemo } from 'react'
 
 import { Footer } from '@/components/layout/components/footer'
-import { resolveSiteOrigin } from '@/features/connect/lib/site-origin'
+import { resolveApiOrigin } from '@/features/connect/lib/site-origin'
 import { SORT_OPTIONS } from '@/features/pricing/constants'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { useStatus } from '@/hooks/use-status'
@@ -46,10 +46,7 @@ export function MapleHome(props: { isAuthenticated: boolean }) {
   const { systemName } = useSystemConfig()
   const pricing = usePricingData()
 
-  const origin = resolveSiteOrigin(
-    status?.server_address,
-    window.location.origin
-  )
+  const origin = resolveApiOrigin(status, window.location.origin)
   const showcase = useMemo(
     () => orderShowcaseModels(pricing.models, pricing.modelOrder),
     [pricing.models, pricing.modelOrder]

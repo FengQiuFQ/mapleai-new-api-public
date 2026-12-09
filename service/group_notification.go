@@ -18,6 +18,7 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"gorm.io/gorm"
@@ -156,10 +157,17 @@ func groupNotificationAvailability(ctx context.Context, group string, now int64)
 }
 
 func groupNotificationTenantAvailability(ctx context.Context, siteID int, group string, now int64) (string, error) {
-	return groupTenantAvailability(ctx, siteID, group, now, 15*60)
+	state, err := groupTenantAvailability(ctx, siteID, group, now, 15*60)
+	if state == "disabled" {
+		state = "unknown"
+	}
+	return state, err
 }
 
 func groupTenantAvailability(ctx context.Context, siteID int, group string, now, windowSeconds int64) (string, error) {
+	if operation_setting.GetMonitorSetting().ActiveMonitorEnabled {
+		return model.GroupProbeAvailability(ctx, siteID, group, now)
+	}
 	var enabled int64
 	query := model.DB.WithContext(ctx).Model(&model.Ability{}).Where(map[string]any{"group": group, "enabled": true})
 	if siteID > 0 {

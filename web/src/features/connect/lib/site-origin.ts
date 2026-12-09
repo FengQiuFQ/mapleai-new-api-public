@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { SystemStatus } from '@/features/auth/types'
+
 import { gatewayOrigin } from './snippet-values'
 
 const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i
@@ -33,4 +35,20 @@ export function resolveSiteOrigin(
     typeof configured === 'string' ? configured.trim().replace(/\/+$/, '') : ''
   if (!value || LOOPBACK_ORIGIN.test(value)) return gatewayOrigin(current)
   return gatewayOrigin(value)
+}
+
+/** Public inference address; console authentication keeps its own origin. */
+export function resolveApiOrigin(
+  status: SystemStatus | null | undefined,
+  current: string
+): string {
+  const configured = [
+    status?.api_address,
+    status?.data?.api_address,
+    status?.server_address,
+    status?.serverAddress,
+    status?.data?.server_address,
+    status?.data?.serverAddress,
+  ].find((value) => typeof value === 'string' && value.trim() !== '')
+  return resolveSiteOrigin(configured, current)
 }

@@ -38,7 +38,7 @@ RUN apt-get update \
     && update-ca-certificates
 
 COPY --from=builder2 /build/new-api /
-COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md SUB2API-LICENSE.txt /licenses/
+COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md SUB2API-LICENSE.txt SUB2API-GPL-3.0.txt MODEL-FINGERPRINT-LICENSES.txt /licenses/
 EXPOSE 3000
 WORKDIR /data
 ENTRYPOINT ["/new-api"]

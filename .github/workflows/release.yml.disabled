@@ -61,6 +61,8 @@ jobs:
             new-api-*
             checksums-linux.txt
             THIRD-PARTY-LICENSES.md
+            MODEL-FINGERPRINT-LICENSES.txt
+            SUB2API-GPL-3.0.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -106,6 +108,8 @@ jobs:
           files: |
             new-api-macos-*
             checksums-macos.txt
+            MODEL-FINGERPRINT-LICENSES.txt
+            SUB2API-GPL-3.0.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -153,5 +157,7 @@ jobs:
           files: |
             new-api-*.exe
             checksums-windows.txt
+            MODEL-FINGERPRINT-LICENSES.txt
+            SUB2API-GPL-3.0.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

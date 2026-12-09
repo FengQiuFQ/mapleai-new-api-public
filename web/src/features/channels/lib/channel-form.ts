@@ -301,6 +301,8 @@ export const channelFormSchema = z
       .max(86400)
       .optional(),
     // Upstream model update settings (stored in settings JSON)
+    availability_probe_enabled: z.boolean().optional(),
+    model_detection_enabled: z.boolean().optional(),
     upstream_model_update_check_enabled: z.boolean().optional(),
     upstream_model_update_auto_sync_enabled: z.boolean().optional(),
     upstream_model_update_ignored_models: z.string().optional(),
@@ -509,6 +511,8 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   explicit_cache_upstream: false,
   explicit_cache_upstream_max_ttl_seconds: 0,
   upstream_model_update_check_enabled: false,
+  availability_probe_enabled: true,
+  model_detection_enabled: true,
   upstream_model_update_auto_sync_enabled: false,
   upstream_model_update_ignored_models: '',
   advanced_custom: '',
@@ -597,6 +601,8 @@ export function transformChannelToFormDefaults(
   let explicitCacheUpstream = false
   let explicitCacheUpstreamMaxTTLSeconds = 0
   let upstreamModelUpdateCheckEnabled = false
+  let availabilityProbeEnabled = true
+  let modelDetectionEnabled = true
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
   let advancedCustom = ''
@@ -632,6 +638,8 @@ export function transformChannelToFormDefaults(
           : 0
       upstreamModelUpdateCheckEnabled =
         parsed.upstream_model_update_check_enabled === true
+      availabilityProbeEnabled = parsed.availability_probe_enabled !== false
+      modelDetectionEnabled = parsed.model_detection_enabled !== false
       upstreamModelUpdateAutoSyncEnabled =
         parsed.upstream_model_update_auto_sync_enabled === true
       upstreamModelUpdateIgnoredModels = Array.isArray(
@@ -706,6 +714,8 @@ export function transformChannelToFormDefaults(
     explicit_cache_upstream_max_ttl_seconds: explicitCacheUpstreamMaxTTLSeconds,
     allow_safety_identifier: allowSafetyIdentifier,
     upstream_model_update_check_enabled: upstreamModelUpdateCheckEnabled,
+    availability_probe_enabled: availabilityProbeEnabled,
+    model_detection_enabled: modelDetectionEnabled,
     upstream_model_update_auto_sync_enabled: upstreamModelUpdateAutoSyncEnabled,
     upstream_model_update_ignored_models: upstreamModelUpdateIgnoredModels,
     advanced_custom: advancedCustom,
@@ -779,6 +789,11 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       console.error('Failed to parse existing settings:', error)
     }
   }
+
+  settingsObj.availability_probe_enabled =
+    formData.availability_probe_enabled !== false
+  settingsObj.model_detection_enabled =
+    formData.model_detection_enabled !== false
 
   // Add vertex_key_type for Vertex AI channels (type 41)
   if (formData.type === 41) {

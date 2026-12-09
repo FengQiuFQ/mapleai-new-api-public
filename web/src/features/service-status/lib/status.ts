@@ -48,6 +48,7 @@ export function getAvailability(stats: ServiceStatusStats): number | null {
 export function getLatestMeasuredStats(
   group: ServiceStatusGroup
 ): ServiceStatusStats {
+  if (group.current) return group.current
   return (
     group.buckets.reduce<ServiceStatusGroup['buckets'][number] | undefined>(
       (latest, bucket) =>
@@ -57,25 +58,12 @@ export function getLatestMeasuredStats(
   )
 }
 
-export function isLowCacheRate(stats: ServiceStatusStats): boolean {
-  return (
-    stats.aggregated !== false &&
-    (stats.request_count > 0 || (stats.cache_total_tokens ?? 0) > 0) &&
-    stats.cache_rate != null &&
-    Number.isFinite(stats.cache_rate) &&
-    stats.cache_rate >= 0 &&
-    stats.cache_rate < 0.3
-  )
-}
-
 export function getStatusSegmentClass(stats: ServiceStatusStats): string {
   if (stats.aggregated === false) return 'bg-transparent'
   if (stats.request_count < (stats.minimum_sample ?? 1)) {
     return SERVICE_HEALTH_SEGMENT_CLASS.no_data
   }
-  return isLowCacheRate(stats)
-    ? 'bg-black dark:ring-1 dark:ring-white/30'
-    : SERVICE_HEALTH_SEGMENT_CLASS[getServiceHealth(stats)]
+  return SERVICE_HEALTH_SEGMENT_CLASS[getServiceHealth(stats)]
 }
 
 /**
@@ -84,7 +72,10 @@ export function getStatusSegmentClass(stats: ServiceStatusStats): string {
  */
 export function getServiceHealth(stats: ServiceStatusStats): ServiceHealth {
   const availability = getAvailability(stats)
-  if (availability == null || stats.request_count < (stats.minimum_sample ?? 1)) {
+  if (
+    availability == null ||
+    stats.request_count < (stats.minimum_sample ?? 1)
+  ) {
     return 'no_data'
   }
   const level = getSuccessRateLevel(availability)
