@@ -9110,6 +9110,16 @@
     "Wholesale floor multiplier": "卸料金の下限倍率",
     "Wholesale plus fixed multiplier": "卸料金に固定倍率を適用",
     "Wholesale plus percent": "卸料金に一定割合を加算",
-    "Your public identity is displayed on the verified subsite domain.": "公開用のプロフィールは、検証済みのサブサイトドメインに表示されます。"
+    "Your public identity is displayed on the verified subsite domain.": "公開用のプロフィールは、検証済みのサブサイトドメインに表示されます。",
+    "All channels in this group": "このグループの全チャネル",
+    "Choose different start and end times.": "開始と終了を異なる時刻にしてください。",
+    "End time (UTC+8)": "終了時刻（UTC+8）",
+    "Fast · Free": "Fast · 無料",
+    "Free Fast": "Fast 無料",
+    "Free Fast channels": "無料 Fast の対象チャネル",
+    "Free Fast daily: {{start}}–{{end}} (UTC+8)": "毎日 {{start}}–{{end}} は Fast 無料（UTC+8）",
+    "Leave empty to apply to all channels in this group.": "未選択の場合はグループ内の全チャネルに適用します。",
+    "Peak-time free Fast (outside hours)": "ピーク時無料 Fast（時間外）",
+    "Start time (UTC+8)": "開始時刻（UTC+8）"
   }
 }

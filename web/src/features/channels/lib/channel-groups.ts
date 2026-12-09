@@ -32,6 +32,10 @@ export type ChannelGroupDisplay = {
   order: number
   hidden: boolean
   selectable: boolean
+  free_fast_enabled?: boolean
+  free_fast_start_time?: string
+  free_fast_end_time?: string
+  free_fast_channel_ids?: number[]
   description?: string
   default_description?: string
   image_rate_independent?: boolean
@@ -42,6 +46,7 @@ export type ChannelGroupDisplay = {
 export type ChannelGroupCatalog = {
   revision: string
   groups: ChannelGroupDisplay[]
+  channels?: { id: number; name: string; group: string }[]
 }
 export type ChannelDisplayGroup = {
   provider: KeyProvider

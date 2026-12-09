@@ -9110,6 +9110,16 @@
     "Wholesale floor multiplier": "Hệ số giá sỉ tối thiểu",
     "Wholesale plus fixed multiplier": "Giá sỉ nhân hệ số cố định",
     "Wholesale plus percent": "Giá sỉ cộng phần trăm",
-    "Your public identity is displayed on the verified subsite domain.": "Hồ sơ công khai của bạn được hiển thị trên tên miền trang nhánh đã xác minh."
+    "Your public identity is displayed on the verified subsite domain.": "Hồ sơ công khai của bạn được hiển thị trên tên miền trang nhánh đã xác minh.",
+    "All channels in this group": "Tất cả kênh trong nhóm",
+    "Choose different start and end times.": "Giờ bắt đầu và kết thúc phải khác nhau.",
+    "End time (UTC+8)": "Giờ kết thúc (UTC+8)",
+    "Fast · Free": "Fast · Miễn phí",
+    "Free Fast": "Fast miễn phí",
+    "Free Fast channels": "Kênh áp dụng Fast miễn phí",
+    "Free Fast daily: {{start}}–{{end}} (UTC+8)": "Fast miễn phí hằng ngày: {{start}}–{{end}} (UTC+8)",
+    "Leave empty to apply to all channels in this group.": "Để trống để áp dụng cho mọi kênh trong nhóm.",
+    "Peak-time free Fast (outside hours)": "Fast miễn phí giờ cao điểm (ngoài giờ)",
+    "Start time (UTC+8)": "Giờ bắt đầu (UTC+8)"
   }
 }

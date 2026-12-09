@@ -86,7 +86,10 @@ import {
   transformFormDataToPayload,
   transformApiKeyToFormDefaults,
 } from '../lib'
-import { getApiKeyGroupLabel } from '../lib/api-key-group'
+import {
+  getApiKeyGroupLabel,
+  getStoredApiKeyGroupOption,
+} from '../lib/api-key-group'
 import type { ApiKey, ApiKeyFormData } from '../types'
 import { ApiKeyAdmissionFields } from './api-key-admission-fields'
 import { ApiKeyExpiryField } from './api-key-expiry-field'
@@ -218,29 +221,46 @@ export function ApiKeysMutateDialog(props: ApiKeysMutateDialogProps) {
   })
 
   const models = modelsData?.data || []
-  const groups = useMemo<ApiKeyGroupOption[]>(
-    () =>
-      Object.entries(groupsData?.data || {})
-        .map(([key, info]) => ({
-          value: key,
-          label: getApiKeyGroupLabel(key, t, info.label),
-          desc: info.desc ? translateServerText(t, info.desc) : undefined,
-          ratio: info.ratio,
-          platform: info.platform,
-          order: info.order,
-          hidden: info.hidden,
-        }))
-        .sort(
-          (a, b) =>
-            (a.order ?? 0) - (b.order ?? 0) || a.label.localeCompare(b.label)
-        ),
-    [groupsData, t]
-  )
+  const groups = useMemo<ApiKeyGroupOption[]>(() => {
+    const options: ApiKeyGroupOption[] = Object.entries(
+      groupsData?.data || {}
+    ).map(([key, info]) => ({
+      value: key,
+      label: getApiKeyGroupLabel(key, t, info.label),
+      desc: info.desc ? translateServerText(t, info.desc) : undefined,
+      ratio: info.ratio,
+      platform: info.platform,
+      order: info.order,
+      hidden: info.hidden,
+      free_fast_enabled: info.free_fast_enabled,
+      free_fast_start_time: info.free_fast_start_time,
+      free_fast_end_time: info.free_fast_end_time,
+    }))
+    if (isUpdate && currentRow) {
+      const storedOption = getStoredApiKeyGroupOption(
+        apiKeyData?.data ?? currentRow,
+        t
+      )
+      if (
+        storedOption &&
+        !options.some((group) => group.value === storedOption.value)
+      ) {
+        options.push(storedOption)
+      }
+    }
+    return options.sort(
+      (a, b) =>
+        (a.order ?? 0) - (b.order ?? 0) || a.label.localeCompare(b.label)
+    )
+  }, [groupsData, t, isUpdate, currentRow, apiKeyData])
   const canSelectAuto = groups.some(
     (group) => group.value === 'auto' && !group.hidden
   )
   const availableAutoGroupNames = useMemo(
-    () => groups.filter((group) => group.value !== 'auto').map((g) => g.value),
+    () =>
+      groups
+        .filter((group) => !group.hidden && group.value !== 'auto')
+        .map((g) => g.value),
     [groups]
   )
   const globalAutoGroups = useMemo(() => {
@@ -300,7 +320,11 @@ export function ApiKeysMutateDialog(props: ApiKeysMutateDialogProps) {
         form.reset(
           transformApiKeyToFormDefaults(
             apiKeyData.data,
-            availableAutoGroupNames,
+            // Preserve this key's snapshot when discovery hides a route.
+            [
+              ...availableAutoGroupNames,
+              ...(apiKeyData.data.auto_groups ?? []),
+            ],
             maxAutoGroups
           )
         )

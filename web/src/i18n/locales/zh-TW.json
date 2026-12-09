@@ -9110,6 +9110,16 @@
     "Wholesale floor multiplier": "批發底價倍率",
     "Wholesale plus fixed multiplier": "批發價加固定倍率",
     "Wholesale plus percent": "批發價按百分比加價",
-    "Your public identity is displayed on the verified subsite domain.": "品牌資訊將顯示在已驗證的分站域名上。"
+    "Your public identity is displayed on the verified subsite domain.": "品牌資訊將顯示在已驗證的分站域名上。",
+    "All channels in this group": "本群組的全部管道",
+    "Choose different start and end times.": "開始與結束時間須不同。",
+    "End time (UTC+8)": "結束時間（UTC+8）",
+    "Fast · Free": "Fast · 免費",
+    "Free Fast": "Fast 免費",
+    "Free Fast channels": "免費 Fast 適用管道",
+    "Free Fast daily: {{start}}–{{end}} (UTC+8)": "每日 {{start}}–{{end}} 免費 Fast（UTC+8）",
+    "Leave empty to apply to all channels in this group.": "留空表示套用至本群組的全部管道。",
+    "Peak-time free Fast (outside hours)": "尖峰時段免費 Fast（時段外）",
+    "Start time (UTC+8)": "開始時間（UTC+8）"
   }
 }

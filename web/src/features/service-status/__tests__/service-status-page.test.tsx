@@ -100,7 +100,12 @@ function mockStatus(responses: Array<ServiceStatusData | Error>) {
         data: {
           success: true,
           data: {
-            'line-b': { desc: 'Fast line', ratio: 1.5, platform: 'openai' },
+            'line-b': {
+              desc: 'Fast line',
+              ratio: 1.5,
+              platform: 'openai',
+              free_fast_enabled: true,
+            },
             'line-a': {
               desc: 'Claude route',
               ratio: 0.4,
@@ -155,6 +160,9 @@ describe('ServiceStatus page', () => {
       'line-a',
       'line-b',
     ])
+    expect(
+      document.querySelectorAll('[data-slot="free-fast-availability"]')
+    ).toHaveLength(1)
     expect(
       screen.getByRole('heading', { name: 'Claude · Anthropic', level: 3 })
     ).toBeVisible()

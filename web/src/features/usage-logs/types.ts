@@ -200,6 +200,10 @@ export type RequestPluginAdminStep = {
 }
 
 export interface LogOtherData {
+  /** Canonical service tier observed in the response. */
+  service_tier?: string
+  /** The selected channel and this request's captured time matched its free Fast policy. */
+  fast_free?: boolean
   admin_info?: {
     request_policy?: PolicyEvent[]
     request_plugins?: RequestPluginAdminStep[]

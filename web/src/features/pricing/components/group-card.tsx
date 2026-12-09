@@ -18,10 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import { GroupFreeFastBadge } from '@/components/fast-badge'
 import { GroupMultiplierBadge } from '@/components/group-badge'
+import type { FreeFastSchedule } from '@/lib/free-fast'
 import { translateServerText } from '@/lib/server-error-message'
 
-export interface GroupCardProps {
+export interface GroupCardProps extends FreeFastSchedule {
   group: string
   ratio: number
   /** English source text from the server, or the administrator's own words. */
@@ -38,6 +40,7 @@ export function GroupCard(props: GroupCardProps) {
     >
       <h2 className='text-sm font-semibold'>{props.group}</h2>
       <GroupMultiplierBadge ratio={props.ratio} />
+      <GroupFreeFastBadge {...props} />
       {props.description && (
         <p className='text-muted-foreground min-w-0 text-sm'>
           {translateServerText(t, props.description)}

@@ -137,6 +137,7 @@ func GetAppClientModels(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusForbidden, err)
 		return
 	}
+	groups = service.FilterPubliclyVisibleGroups(user.SubsiteID, groups)
 	owned := model.DB.WithContext(c.Request.Context()).Model(&model.Channel{}).Select("id").Where("status = ? AND subsite_id IN ?", common.ChannelStatusEnabled, []int{0, user.SubsiteID})
 	var abilities []model.Ability
 	if err := model.DB.WithContext(c.Request.Context()).Select([]string{"model", "group"}).Where(map[string]any{"group": groups}).Where("enabled = ? AND channel_id IN (?)", true, owned).Find(&abilities).Error; err != nil {

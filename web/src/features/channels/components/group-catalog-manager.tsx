@@ -34,6 +34,7 @@ import {
   hasPermission,
 } from '@/lib/admin-permissions'
 import { api } from '@/lib/api'
+import { getFreeFastWindow } from '@/lib/free-fast'
 import {
   KEY_PROVIDERS,
   GROUP_PLATFORM_INFO,
@@ -96,9 +97,16 @@ export function GroupCatalogManager() {
           .data
       ),
     onSuccess: (result) => {
-      client.setQueryData(['group-catalog'], result)
+      client.setQueryData(['group-catalog'], {
+        ...result,
+        data: {
+          ...result.data,
+          channels: result.data.channels ?? query.data?.data.channels,
+        },
+      })
       setDraft(null)
       void client.invalidateQueries({ queryKey: ['user-groups'] })
+      void client.invalidateQueries({ queryKey: ['pricing-group-info'] })
       toast.success(t('Group display settings saved'))
     },
     onError: (error) =>
@@ -121,7 +129,8 @@ export function GroupCatalogManager() {
       [...row.label.trim()].length <= 80 &&
       Number.isInteger(row.order) &&
       row.order >= 0 &&
-      row.order <= 100000
+      row.order <= 100000 &&
+      (!row.free_fast_enabled || getFreeFastWindow(row, Date.now()) !== null)
   )
   const term = search.trim().toLowerCase()
   const matches = (document?.groups ?? []).filter((row) =>
@@ -191,7 +200,12 @@ export function GroupCatalogManager() {
               type='button'
               disabled={!canWrite || !draft || !valid || save.isPending}
               onClick={() => {
-                if (document) save.mutate(document)
+                if (document) {
+                  save.mutate({
+                    revision: document.revision,
+                    groups: document.groups,
+                  })
+                }
               }}
             >
               {save.isPending ? t('Saving...') : t('Save changes')}
@@ -208,6 +222,7 @@ export function GroupCatalogManager() {
         {!document && !query.isError && <LoadingState />}
         {document && editedRow && (
           <GroupCatalogEditor
+            channels={document.channels}
             row={editedRow}
             disabled={!canWrite || save.isPending}
             onBack={() => setEditing(null)}

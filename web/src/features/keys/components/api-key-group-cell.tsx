@@ -21,6 +21,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { GroupFreeFastBadge } from '@/components/fast-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { GROUP_PLATFORM_INFO, getGroupPlatform } from '@/lib/group-provider'
@@ -33,6 +34,7 @@ import {
   AUTO_GROUP,
   buildGroupChangePayload,
   getApiKeyGroupLabel,
+  getStoredApiKeyGroupOption,
 } from '../lib/api-key-group'
 import type { ApiKey } from '../types'
 import {
@@ -57,7 +59,9 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
   const [isSaving, setIsSaving] = useState(false)
   const descriptionId = useId()
   const group = props.apiKey.group?.trim() || ''
-  const selectedOption = props.options.find((option) => option.value === group)
+  const selectedOption =
+    props.options.find((option) => option.value === group) ??
+    getStoredApiKeyGroupOption(props.apiKey, t)
   const label = getApiKeyGroupLabel(group, t, selectedOption?.label)
   const description = selectedOption?.desc?.trim()
   const ratio = selectedOption?.ratio
@@ -147,6 +151,9 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
           </>
         }
       />
+      {selectedOption && group !== AUTO_GROUP && (
+        <GroupFreeFastBadge {...selectedOption} />
+      )}
       {description && (
         <p
           id={descriptionId}

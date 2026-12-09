@@ -9110,6 +9110,16 @@
     "Wholesale floor multiplier": "Множитель минимальной оптовой цены",
     "Wholesale plus fixed multiplier": "Оптовая цена с фиксированным множителем",
     "Wholesale plus percent": "Оптовая цена с процентной надбавкой",
-    "Your public identity is displayed on the verified subsite domain.": "Ваш публичный профиль отображается на проверенном домене подсайта."
+    "Your public identity is displayed on the verified subsite domain.": "Ваш публичный профиль отображается на проверенном домене подсайта.",
+    "All channels in this group": "Все каналы группы",
+    "Choose different start and end times.": "Время начала и окончания должно различаться.",
+    "End time (UTC+8)": "Окончание (UTC+8)",
+    "Fast · Free": "Fast · Бесплатно",
+    "Free Fast": "Fast бесплатно",
+    "Free Fast channels": "Каналы бесплатного Fast",
+    "Free Fast daily: {{start}}–{{end}} (UTC+8)": "Fast бесплатно ежедневно: {{start}}–{{end}} (UTC+8)",
+    "Leave empty to apply to all channels in this group.": "Оставьте пустым, чтобы включить все каналы группы.",
+    "Peak-time free Fast (outside hours)": "Бесплатный Fast в пик (вне периода)",
+    "Start time (UTC+8)": "Начало (UTC+8)"
   }
 }

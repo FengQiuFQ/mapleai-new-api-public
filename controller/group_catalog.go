@@ -38,9 +38,9 @@ func (row *groupCatalogRow) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	value.mediaFields = make(map[string]bool)
-	for _, key := range []string{"image_rate_independent", "image_rate_multiplier", "video_rate_independent", "video_rate_multiplier"} {
+	for _, key := range []string{"image_rate_independent", "image_rate_multiplier", "video_rate_independent", "video_rate_multiplier", "free_fast_enabled", "free_fast_start_time", "free_fast_end_time", "free_fast_channel_ids"} {
 		if raw, ok := fields[key]; ok {
-			if (key == "image_rate_independent" || key == "video_rate_independent") && string(raw) == "null" {
+			if (key == "image_rate_independent" || key == "video_rate_independent" || key == "free_fast_enabled") && string(raw) == "null" {
 				return fmt.Errorf("media independent flag must be boolean")
 			}
 			value.mediaFields[key] = true
@@ -51,8 +51,15 @@ func (row *groupCatalogRow) UnmarshalJSON(data []byte) error {
 }
 
 type groupCatalogDocument struct {
-	Revision string            `json:"revision"`
-	Groups   []groupCatalogRow `json:"groups"`
+	Revision string                `json:"revision"`
+	Groups   []groupCatalogRow     `json:"groups"`
+	Channels []groupCatalogChannel `json:"channels,omitempty"`
+}
+
+type groupCatalogChannel struct {
+	ID    int    `json:"id" gorm:"column:id"`
+	Name  string `json:"name"`
+	Group string `json:"group"`
 }
 
 var groupCatalogWriteMutex sync.Mutex
@@ -82,7 +89,12 @@ func currentGroupCatalog() groupCatalogDocument {
 
 func GetGroupCatalog(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": currentGroupCatalog()})
+	document := currentGroupCatalog()
+	if err := model.DB.Model(&model.Channel{}).Scopes(model.MainChannelScope).Select("id", "name", "group").Order("id").Find(&document.Channels).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Could not load group display settings"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": document})
 }
 
 func UpdateGroupCatalog(c *gin.Context) {
@@ -110,6 +122,18 @@ func UpdateGroupCatalog(c *gin.Context) {
 	valid := len(request.Groups) == len(current.Groups)
 	for _, row := range request.Groups {
 		old := previous[row.Value]
+		if !row.mediaFields["free_fast_enabled"] {
+			row.FreeFastEnabled = old.FreeFastEnabled
+		}
+		if !row.mediaFields["free_fast_start_time"] {
+			row.FreeFastStartTime = old.FreeFastStartTime
+		}
+		if !row.mediaFields["free_fast_end_time"] {
+			row.FreeFastEndTime = old.FreeFastEndTime
+		}
+		if !row.mediaFields["free_fast_channel_ids"] {
+			row.FreeFastChannelIDs = old.FreeFastChannelIDs
+		}
 		if !row.mediaFields["image_rate_independent"] {
 			row.ImageRateIndependent = old.ImageRateIndependent
 		}
@@ -149,11 +173,46 @@ func UpdateGroupCatalog(c *gin.Context) {
 			valid = false
 			break
 		}
+		if err := system_setting.ValidateGroupDisplayFast(row.GroupDisplay); err != nil {
+			valid = false
+			break
+		}
 		entries[row.Value] = row.GroupDisplay
 	}
 	if !valid {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Invalid group display settings"})
 		return
+	}
+	selected := make(map[int]bool)
+	for _, entry := range entries {
+		for _, id := range entry.FreeFastChannelIDs {
+			selected[id] = true
+		}
+	}
+	if len(selected) > 0 {
+		ids := make([]int, 0, len(selected))
+		for id := range selected {
+			ids = append(ids, id)
+		}
+		var channels []groupCatalogChannel
+		if err := model.DB.Model(&model.Channel{}).Scopes(model.MainChannelScope).Select("id", "group").Where("id IN ?", ids).Find(&channels).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Could not save group display settings"})
+			return
+		}
+		memberships := make(map[int][]string, len(channels))
+		for _, channel := range channels {
+			for _, group := range strings.Split(channel.Group, ",") {
+				memberships[channel.ID] = append(memberships[channel.ID], strings.TrimSpace(group))
+			}
+		}
+		for group, entry := range entries {
+			for _, id := range entry.FreeFastChannelIDs {
+				if !slices.Contains(memberships[id], group) {
+					c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Invalid group display settings"})
+					return
+				}
+			}
+		}
 	}
 	encoded, err := common.Marshal(entries)
 	if err == nil {

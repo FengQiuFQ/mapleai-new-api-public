@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
@@ -48,7 +49,45 @@ type tokenRequest struct {
 
 type tokenResponse struct {
 	*model.Token
-	AutoGroups []string `json:"auto_groups"`
+	AutoGroups   []string           `json:"auto_groups"`
+	GroupDisplay *tokenGroupDisplay `json:"group_display,omitempty"`
+}
+
+type tokenGroupDisplay struct {
+	Label             string `json:"label"`
+	Description       string `json:"desc,omitempty"`
+	Platform          string `json:"platform,omitempty"`
+	FreeFastEnabled   bool   `json:"free_fast_enabled"`
+	FreeFastStartTime string `json:"free_fast_start_time,omitempty"`
+	FreeFastEndTime   string `json:"free_fast_end_time,omitempty"`
+}
+
+// The key's existing route can remain usable after it leaves the public catalog.
+// Project only public display fields, never the catalog's internal channel IDs.
+func buildTokenGroupDisplay(token *model.Token) *tokenGroupDisplay {
+	if token == nil || token.Group == "" || token.Group == "auto" {
+		return nil
+	}
+	display := system_setting.GetGroupDisplay(token.Group)
+	label, description := display.Label, setting.GetUsableGroupDescription(token.Group)
+	if token.SubsiteID > 0 {
+		var row model.SubsiteGroupConfig
+		if err := model.DB.Select("display_name", "description").
+			Where("subsite_id = ? AND route = ?", token.SubsiteID, token.Group).Take(&row).Error; err != nil {
+			return nil
+		}
+		label, description = row.DisplayName, row.Description
+		if label == "" {
+			label = token.Group
+		}
+	} else if display.Description != nil {
+		description = *display.Description
+	}
+	return &tokenGroupDisplay{
+		Label: label, Description: description, Platform: display.Platform,
+		FreeFastEnabled: display.FreeFastEnabled, FreeFastStartTime: display.FreeFastStartTime,
+		FreeFastEndTime: display.FreeFastEndTime,
+	}
 }
 
 func maxTokenQuota() int {
@@ -75,7 +114,7 @@ func buildMaskedTokenResponse(token *model.Token) *tokenResponse {
 	if len(autoGroups) == 0 {
 		autoGroups = nil
 	}
-	return &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups}
+	return &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups, GroupDisplay: buildTokenGroupDisplay(token)}
 }
 
 func buildMaskedTokenResponses(tokens []*model.Token) []*tokenResponse {
@@ -246,7 +285,7 @@ func GetTokenAutoGroups(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, gin.H{
-		"groups":    service.GetRequestAutoGroups(c, userGroup),
+		"groups":    service.FilterPubliclyVisibleGroups(c.GetInt("user_subsite_id"), service.GetRequestAutoGroups(c, userGroup)),
 		"max_count": setting.GetMaxTokenAutoGroups(),
 	})
 }

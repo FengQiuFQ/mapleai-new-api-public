@@ -9110,6 +9110,16 @@
     "Wholesale floor multiplier": "Multiplicateur du tarif de gros minimum",
     "Wholesale plus fixed multiplier": "Tarif de gros avec multiplicateur fixe",
     "Wholesale plus percent": "Tarif de gros majoré d’un pourcentage",
-    "Your public identity is displayed on the verified subsite domain.": "Votre identité publique est affichée sur le domaine vérifié du sous-site."
+    "Your public identity is displayed on the verified subsite domain.": "Votre identité publique est affichée sur le domaine vérifié du sous-site.",
+    "All channels in this group": "Tous les canaux de ce groupe",
+    "Choose different start and end times.": "Le début et la fin doivent être différents.",
+    "End time (UTC+8)": "Fin (UTC+8)",
+    "Fast · Free": "Fast · Gratuit",
+    "Free Fast": "Fast gratuit",
+    "Free Fast channels": "Canaux Fast gratuit",
+    "Free Fast daily: {{start}}–{{end}} (UTC+8)": "Fast gratuit chaque jour : {{start}}–{{end}} (UTC+8)",
+    "Leave empty to apply to all channels in this group.": "Laissez vide pour inclure tous les canaux du groupe.",
+    "Peak-time free Fast (outside hours)": "Fast gratuit en pointe (hors horaires)",
+    "Start time (UTC+8)": "Début (UTC+8)"
   }
 }

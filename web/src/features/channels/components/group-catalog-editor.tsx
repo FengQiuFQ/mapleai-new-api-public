@@ -19,12 +19,14 @@ For commercial licensing, please contact support@quantumnous.com
 import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { getFreeFastWindow } from '@/lib/free-fast'
 import { GROUP_PLATFORMS, GROUP_PLATFORM_INFO } from '@/lib/group-provider'
 
 import type { ChannelGroupDisplay } from '../lib/channel-groups'
@@ -34,8 +36,21 @@ export function GroupCatalogEditor(props: {
   disabled: boolean
   onBack: () => void
   onChange: (patch: Partial<ChannelGroupDisplay>) => void
+  channels?: { id: number; name: string; group: string }[]
 }) {
   const { t } = useTranslation()
+  const invalidFastWindow =
+    props.row.free_fast_enabled &&
+    getFreeFastWindow(props.row, Date.now()) === null
+  const selectedChannels = (props.row.free_fast_channel_ids ?? []).map(String)
+  const channelOptions = (props.channels ?? [])
+    .filter((channel) =>
+      channel.group.split(',').some((group) => group.trim() === props.row.value)
+    )
+    .map((channel) => ({
+      value: String(channel.id),
+      label: `${channel.name} (#${channel.id})`,
+    }))
   return (
     <div className='space-y-4'>
       <Button type='button' variant='ghost' size='sm' onClick={props.onBack}>
@@ -112,6 +127,86 @@ export function GroupCatalogEditor(props: {
             />
           </div>
         </div>
+        {props.row.value !== 'auto' && (
+          <div className='space-y-3 rounded-lg border p-3'>
+            <div className='flex items-center justify-between gap-3'>
+              <Label htmlFor='catalog-free-fast'>{t('Free Fast')}</Label>
+              <Switch
+                id='catalog-free-fast'
+                checked={props.row.free_fast_enabled === true}
+                onCheckedChange={(enabled) =>
+                  props.onChange({ free_fast_enabled: enabled })
+                }
+              />
+            </div>
+            {props.row.free_fast_enabled && (
+              <>
+                <div className='grid grid-cols-2 gap-3'>
+                  <div className='space-y-2'>
+                    <Label htmlFor='catalog-fast-start'>
+                      {t('Start time (UTC+8)')}
+                    </Label>
+                    <Input
+                      id='catalog-fast-start'
+                      type='time'
+                      required
+                      aria-invalid={invalidFastWindow || undefined}
+                      value={props.row.free_fast_start_time ?? '14:00'}
+                      onChange={(event) =>
+                        props.onChange({
+                          free_fast_start_time: event.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className='space-y-2'>
+                    <Label htmlFor='catalog-fast-end'>
+                      {t('End time (UTC+8)')}
+                    </Label>
+                    <Input
+                      id='catalog-fast-end'
+                      type='time'
+                      required
+                      aria-invalid={invalidFastWindow || undefined}
+                      value={props.row.free_fast_end_time ?? '17:00'}
+                      onChange={(event) =>
+                        props.onChange({
+                          free_fast_end_time: event.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+                {invalidFastWindow && (
+                  <p className='text-destructive text-xs' role='alert'>
+                    {t('Choose different start and end times.')}
+                  </p>
+                )}
+                <div className='space-y-2'>
+                  <Label htmlFor='catalog-fast-channels'>
+                    {t('Free Fast channels')}
+                  </Label>
+                  <MultiSelect
+                    id='catalog-fast-channels'
+                    options={channelOptions}
+                    selected={selectedChannels}
+                    onChange={(values) =>
+                      props.onChange({
+                        free_fast_channel_ids: values.map(Number),
+                      })
+                    }
+                    placeholder={t('All channels in this group')}
+                    disabled={props.disabled}
+                    maxVisibleChips={3}
+                  />
+                  <p className='text-muted-foreground text-xs'>
+                    {t('Leave empty to apply to all channels in this group.')}
+                  </p>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <div className='space-y-2'>
           <Label htmlFor='catalog-description'>{t('Group description')}</Label>
           <Textarea

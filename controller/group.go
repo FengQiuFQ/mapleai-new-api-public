@@ -28,20 +28,27 @@ func GetGroups(c *gin.Context) {
 func GetUserGroups(c *gin.Context) {
 	usableGroups := make(map[string]map[string]any)
 	if c.Request != nil {
-		if _, tenant := service.SubsiteTenantFromContext(c.Request.Context()); tenant {
+		if tenant, ok := service.SubsiteTenantFromContext(c.Request.Context()); ok {
 			rows, err := service.GetSubsiteRequestGroups(c.Request.Context(), c.GetInt("id"))
 			if err != nil {
 				common.ApiError(c, err)
 				return
 			}
 			for _, row := range rows {
+				if !service.IsGroupPubliclyVisibleForTenant(tenant.ID, row.Route) {
+					continue
+				}
+				display := system_setting.GetGroupDisplay(row.Route)
 				label := row.DisplayName
 				if label == "" {
 					label = row.Route
 				}
 				usableGroups[row.Route] = map[string]any{
 					"ratio": row.RateMultiplier, "desc": row.Description, "label": label,
-					"platform": system_setting.GetGroupDisplay(row.Route).Platform, "order": row.SortOrder,
+					"platform": display.Platform, "order": row.SortOrder,
+					"free_fast_enabled":    display.FreeFastEnabled,
+					"free_fast_start_time": display.FreeFastStartTime,
+					"free_fast_end_time":   display.FreeFastEndTime,
 				}
 			}
 			common.ApiSuccess(c, usableGroups)
@@ -55,6 +62,9 @@ func GetUserGroups(c *gin.Context) {
 	}
 	userUsableGroups := service.GetUserUsableGroups(userGroup)
 	for groupName, _ := range ratio_setting.GetGroupRatioCopy() {
+		if !service.IsGroupPubliclyVisible(groupName) {
+			continue
+		}
 		// UserUsableGroups contains the groups that the user can use
 		if desc, ok := userUsableGroups[groupName]; ok {
 			display := system_setting.GetGroupDisplay(groupName)
@@ -62,16 +72,19 @@ func GetUserGroups(c *gin.Context) {
 				desc = *display.Description
 			}
 			usableGroups[groupName] = map[string]any{
-				"ratio":    service.GetUserGroupRatio(userGroup, groupName),
-				"desc":     desc,
-				"platform": display.Platform,
-				"label":    display.Label,
-				"order":    display.Order,
-				"hidden":   display.Hidden,
+				"ratio":                service.GetUserGroupRatio(userGroup, groupName),
+				"desc":                 desc,
+				"platform":             display.Platform,
+				"label":                display.Label,
+				"order":                display.Order,
+				"hidden":               display.Hidden,
+				"free_fast_enabled":    display.FreeFastEnabled,
+				"free_fast_start_time": display.FreeFastStartTime,
+				"free_fast_end_time":   display.FreeFastEndTime,
 			}
 		}
 	}
-	if _, ok := userUsableGroups["auto"]; ok {
+	if _, ok := userUsableGroups["auto"]; ok && service.IsGroupPubliclyVisible("auto") {
 		display := system_setting.GetGroupDisplay("auto")
 		desc := setting.GetUsableGroupDescription("auto")
 		if display.Description != nil {

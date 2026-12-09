@@ -251,7 +251,7 @@ func ListModels(c *gin.Context, modelType int) {
 		})
 		return
 	}
-	ownerGroups := groups.ownerGroups
+	ownerGroups := service.FilterPubliclyVisibleGroups(c.GetInt("user_subsite_id"), groups.ownerGroups)
 	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
 	var tokenModelLimit map[string]bool
 	if modelLimitEnable {

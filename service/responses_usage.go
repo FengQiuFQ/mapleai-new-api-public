@@ -37,6 +37,7 @@ func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse, 
 	}
 	if event.Response != nil {
 		a.info.ObserveResponseModel(event.Response.Model)
+		a.info.ObserveResponseServiceTier(raw, "response.service_tier")
 	}
 	a.started = true
 	ObserveResponsesOutcome(a.info, event)

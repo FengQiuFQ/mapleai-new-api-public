@@ -168,6 +168,15 @@ export function ServiceStatus(props: ServiceStatusProps) {
                     ratio={groupInfo?.[group.group]?.ratio}
                     platform={section.platform}
                     label={groupInfo?.[group.group]?.label}
+                    free_fast_enabled={
+                      groupInfo?.[group.group]?.free_fast_enabled
+                    }
+                    free_fast_start_time={
+                      groupInfo?.[group.group]?.free_fast_start_time
+                    }
+                    free_fast_end_time={
+                      groupInfo?.[group.group]?.free_fast_end_time
+                    }
                   />
                 </li>
               ))}

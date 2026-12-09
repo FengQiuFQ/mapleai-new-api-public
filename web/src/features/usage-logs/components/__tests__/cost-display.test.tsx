@@ -115,7 +115,9 @@ describe('log cost display', () => {
 
     expect(screen.getByText('$0.025')).toBeVisible()
     expect(screen.getByRole('img', { name: 'Subscription' })).toBeVisible()
-    expect(screen.queryByRole('img', { name: 'Wallet' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('img', { name: 'Wallet' })
+    ).not.toBeInTheDocument()
   })
 
   test('keeps legacy cost visible without inventing a funding source', () => {
@@ -126,6 +128,36 @@ describe('log cost display', () => {
     expect(screen.queryByText('Subscription')).not.toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
+
+  test.each([
+    { tier: 'priority', free: true, label: 'Fast · Free' },
+    { tier: 'priority', free: false, label: 'Fast' },
+    { tier: undefined, free: true, label: 'Fast · Free' },
+  ])(
+    'shows actual $tier service next to cost (free: $free)',
+    ({ tier, free, label }) => {
+      renderCost({
+        quota: 5000,
+        other: { service_tier: tier, fast_free: free },
+      })
+
+      expect(screen.getByText('$0.01')).toBeVisible()
+      expect(screen.getByText(label)).toBeVisible()
+    }
+  )
+
+  test.each([undefined, 'default', 'auto', 'flex'])(
+    'does not infer Fast without a matching policy for tier %s',
+    (tier) => {
+      const { container } = renderCost({
+        quota: 5000,
+        other: { service_tier: tier },
+      })
+
+      expect(screen.getByText('$0.01')).toBeVisible()
+      expect(container.querySelector('[data-slot="fast-badge"]')).toBeNull()
+    }
+  )
 
   test('keeps a large amount unabridged in a single-line cost bubble', () => {
     const rendered = renderCost({

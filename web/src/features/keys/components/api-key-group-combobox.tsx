@@ -20,6 +20,7 @@ import { ChevronsUpDown } from 'lucide-react'
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { GroupFreeFastBadge } from '@/components/fast-badge'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -35,6 +36,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { useMediaQuery } from '@/hooks'
+import type { FreeFastSchedule } from '@/lib/free-fast'
 import {
   KEY_PROVIDERS,
   KEY_PROVIDER_LABELS,
@@ -52,7 +54,7 @@ import {
   GroupRatioBadge,
 } from './auto-group-visuals'
 
-export type ApiKeyGroupOption = {
+export type ApiKeyGroupOption = FreeFastSchedule & {
   value: string
   label: string
   desc?: string
@@ -199,6 +201,11 @@ export function ApiKeyGroupCombobox(props: ApiKeyGroupComboboxProps) {
                     t('Select a group')}
                 </span>
               </span>
+              {selectedOption?.free_fast_enabled && !isAutoSelected && (
+                <span className='mt-1 block'>
+                  <GroupFreeFastBadge {...selectedOption} />
+                </span>
+              )}
               {selectedDescription && (
                 <span
                   data-slot='group-description'
@@ -295,6 +302,11 @@ export function ApiKeyGroupCombobox(props: ApiKeyGroupComboboxProps) {
                               {option.label}
                             </span>
                           </span>
+                          {!isAutoOption && option.free_fast_enabled && (
+                            <span className='mt-1 block'>
+                              <GroupFreeFastBadge {...option} />
+                            </span>
+                          )}
                           {description && (
                             <span
                               data-slot='group-description'

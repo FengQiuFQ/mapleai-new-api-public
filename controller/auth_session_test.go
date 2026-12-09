@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,56 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestFreshPasswordLoginReplacesStaleCredentialsAfterRejectedAttempt(t *testing.T) {
+	user, oldIdentity := setupSecurityEnrollmentTest(t)
+	previous := common.PasswordLoginEnabled
+	common.PasswordLoginEnabled = true
+	t.Cleanup(func() { common.PasswordLoginEnabled = previous })
+	_, err := model.RevokeUserSession(user.Id, oldIdentity.SessionID, "expired-fixture")
+	require.NoError(t, err)
+	for _, password := range []string{"incorrect-password", "enrollment-password"} {
+		body, err := common.Marshal(map[string]string{"username": user.Username, "password": password})
+		require.NoError(t, err)
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/user/login", strings.NewReader(string(body)))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Request.Header.Set("Authorization", "Bearer expired-access-fixture")
+		c.Request.Header.Set("X-Auth-Session", oldIdentity.SessionID)
+		c.Request.AddCookie(&http.Cookie{Name: service.RefreshCookieName, Value: "expired-refresh-fixture"})
+		Login(c)
+		var response struct {
+			Success bool               `json:"success"`
+			Code    string             `json:"code"`
+			Data    service.AuthBundle `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		if password == "incorrect-password" {
+			assert.Equal(t, http.StatusUnauthorized, recorder.Code)
+			assert.False(t, response.Success)
+			assert.Equal(t, "AUTH_INVALID_CREDENTIALS", response.Code)
+			continue
+		}
+		require.Equal(t, http.StatusOK, recorder.Code)
+		require.True(t, response.Success, response.Code)
+		identity, err := service.ParseAccessToken(response.Data.AccessToken)
+		require.NoError(t, err)
+		assert.Equal(t, user.Id, identity.UserID)
+		assert.NotEqual(t, oldIdentity.SessionID, identity.SessionID)
+		var refreshCookie *http.Cookie
+		for _, cookie := range recorder.Result().Cookies() {
+			if cookie.Name == service.RefreshCookieName {
+				refreshCookie = cookie
+			}
+		}
+		require.NotNil(t, refreshCookie)
+		refreshed, refreshedUser, err := service.RefreshLoginSession(refreshCookie.Value, identity.SessionID, "127.0.0.1", "fresh-login-test")
+		require.NoError(t, err)
+		assert.Equal(t, user.Id, refreshedUser.Id)
+		assert.Equal(t, identity.SessionID, refreshed.Session.SID)
+	}
+}
 
 func TestAuthLogoutRejectsRefreshCookieSessionMismatch(t *testing.T) {
 	previousDB := model.DB

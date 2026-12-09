@@ -426,50 +426,28 @@ describe('recent top-ups under the redemption form', () => {
   })
 })
 
-describe('top-up history', () => {
-  it('lists an order with its number, method, amounts and status', async () => {
+describe('temporarily hidden top-up history', () => {
+  it('keeps stored orders out of the wallet and does not request them', async () => {
     mockApi({ orders: [order] })
     renderWallet()
-    const history = screen.getByRole('region', { name: 'Top-up history' })
-    const row = (await within(history).findByText('order-7')).closest('tr')
-    expect(row).not.toBeNull()
-    const cells = within(row as HTMLElement)
-    expect(cells.getByText('Stripe')).toBeVisible()
-    expect(cells.getByText('Pending')).toBeVisible()
-    expect(cells.getByText('$10')).toBeVisible()
-    expect(within(history).getByText(/Showing 1-\s*1 of 1/)).toBeVisible()
-  })
-
-  it('an account that never ordered sees one empty line and no search box', async () => {
-    mockApi()
-    renderWallet()
-    const history = screen.getByRole('region', { name: 'Top-up history' })
+    await screen.findByRole('group', { name: 'Top-up methods' })
     expect(
-      await within(history).findByText(
-        'Your transaction history will appear here'
-      )
-    ).toBeVisible()
-    expect(
-      within(history).queryByRole('textbox', {
-        name: 'Search by order number...',
-      })
+      screen.queryByRole('region', { name: 'Top-up history' })
     ).not.toBeInTheDocument()
+    expect(screen.queryByText('order-7')).not.toBeInTheDocument()
+    expect(api.get).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^\/api\/user\/topup\/self\?/)
+    )
   })
 
-  it('opening the page with show_history moves focus to the history', async () => {
+  it('accepts a payment return without revealing or focusing hidden history', async () => {
     mockApi({ orders: [order] })
     renderWallet({ initialShowHistory: true })
-    const history = screen.getByRole('region', { name: 'Top-up history' })
-    await waitFor(() => expect(history).toHaveFocus())
-  })
-
-  it('opening the page without show_history leaves focus alone', async () => {
-    mockApi({ orders: [order] })
-    renderWallet()
-    await screen.findByText('order-7')
+    await screen.findByRole('group', { name: 'Top-up methods' })
     expect(
-      screen.getByRole('region', { name: 'Top-up history' })
-    ).not.toHaveFocus()
+      screen.queryByRole('region', { name: 'Top-up history' })
+    ).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(document.body)
   })
 })
 

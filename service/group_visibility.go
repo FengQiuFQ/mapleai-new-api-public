@@ -1,0 +1,172 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/perf_metrics_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+)
+
+type groupVisibilityObservation struct {
+	availability string
+	since        int64
+	observedAt   int64
+}
+
+// Unknown evidence or a missed monitoring interval interrupts a continuous
+// streak, but never reverses the currently published visibility by itself.
+func (state *groupVisibilityObservation) observe(availability string, now int64, hidden bool) bool {
+	if availability != "available" && availability != "unavailable" {
+		state.availability, state.since, state.observedAt = "", 0, now
+		return hidden
+	}
+	if state.availability != availability || now < state.observedAt || now-state.observedAt > 90 {
+		state.availability, state.since = availability, now
+	}
+	state.observedAt = now
+	if !hidden && availability == "unavailable" && now-state.since >= 10*60 {
+		return true
+	}
+	if hidden && availability == "available" && now-state.since >= 2*60 {
+		return false
+	}
+	return hidden
+}
+
+func groupVisibilityKey(siteID int, group string) string {
+	return strconv.Itoa(siteID) + ":" + group
+}
+
+// IsGroupPubliclyVisible affects discovery only. Authorization, established
+// API keys, routing and billing continue to use their existing group policy.
+func IsGroupPubliclyVisible(group string) bool {
+	return IsGroupPubliclyVisibleForTenant(0, group)
+}
+
+func IsGroupPubliclyVisibleForTenant(siteID int, group string) bool {
+	if system_setting.GetGroupDisplay(group).Hidden {
+		return false
+	}
+	return !perf_metrics_setting.GetSetting().Enabled || !system_setting.IsGroupAutomaticallyHidden(groupVisibilityKey(siteID, group))
+}
+
+// FilterPubliclyVisibleGroups returns a discovery projection without mutating
+// the authorization or ordered routing snapshot supplied by the caller.
+func FilterPubliclyVisibleGroups(siteID int, groups []string) []string {
+	visible := make([]string, 0, len(groups))
+	for _, group := range groups {
+		if IsGroupPubliclyVisibleForTenant(siteID, group) {
+			visible = append(visible, group)
+		}
+	}
+	return visible
+}
+
+var groupVisibilityMonitor = struct {
+	sync.Mutex
+	states map[string]groupVisibilityObservation
+}{states: map[string]groupVisibilityObservation{}}
+
+// RefreshGroupVisibility reuses health counters and the existing task runner.
+// Only transitions are persisted, under their own option key, so administrator
+// edits to group descriptions, manual hiding or prices are never overwritten.
+func RefreshGroupVisibility(ctx context.Context, now int64) (err error) {
+	if !perf_metrics_setting.GetSetting().Enabled {
+		return nil
+	}
+	groupVisibilityMonitor.Lock()
+	defer groupVisibilityMonitor.Unlock()
+	defer func() {
+		if err != nil {
+			for key := range groupVisibilityMonitor.states {
+				groupVisibilityMonitor.states[key] = groupVisibilityObservation{observedAt: now}
+			}
+		}
+	}()
+	type target struct {
+		siteID int
+		group  string
+	}
+	targets := make([]target, 0)
+	for group := range ratio_setting.GetGroupRatioCopy() {
+		if group != "auto" {
+			targets = append(targets, target{group: group})
+		}
+	}
+	var tenantGroups []model.SubsiteGroupConfig
+	if err := model.DB.WithContext(ctx).Select("subsite_id", "route").Where("enabled = ?", true).Find(&tenantGroups).Error; err != nil {
+		return err
+	}
+	for _, group := range tenantGroups {
+		targets = append(targets, target{group.SubsiteID, group.Route})
+	}
+	previous := system_setting.GetAutomaticallyHiddenGroups()
+	hidden := maps.Clone(previous)
+	if hidden == nil {
+		hidden = map[string]bool{}
+	}
+	active := make(map[string]bool, len(targets))
+	for _, item := range targets {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		key := groupVisibilityKey(item.siteID, item.group)
+		active[key] = true
+		availability, err := groupTenantAvailability(ctx, item.siteID, item.group, now, 2*60)
+		if err != nil {
+			return err
+		}
+		state := groupVisibilityMonitor.states[key]
+		if state.observe(availability, now, hidden[key]) {
+			hidden[key] = true
+		} else {
+			delete(hidden, key)
+		}
+		groupVisibilityMonitor.states[key] = state
+	}
+	for key := range groupVisibilityMonitor.states {
+		if !active[key] {
+			delete(groupVisibilityMonitor.states, key)
+		}
+	}
+	for key := range hidden {
+		if !active[key] {
+			delete(hidden, key)
+		}
+	}
+	if maps.Equal(previous, hidden) {
+		return nil
+	}
+	encoded, err := common.Marshal(hidden)
+	if err != nil {
+		return err
+	}
+	return model.UpdateOptionsBulk(map[string]string{"group_catalog.auto_hidden": string(encoded)})
+}
+
+type groupVisibilityHandler struct{}
+
+func (groupVisibilityHandler) Type() string            { return "group_visibility" }
+func (groupVisibilityHandler) Enabled() bool           { return perf_metrics_setting.GetSetting().Enabled }
+func (groupVisibilityHandler) Interval() time.Duration { return 30 * time.Second }
+func (groupVisibilityHandler) NewPayload() any         { return nil }
+func (groupVisibilityHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	err := RefreshGroupVisibility(ctx, common.GetTimestamp())
+	status, message := model.SystemTaskStatusSucceeded, ""
+	if err != nil {
+		status, message = model.SystemTaskStatusFailed, "Group visibility processing failed"
+	}
+	if err := model.FinishSystemTask(task.TaskID, runnerID, status, nil, message); err != nil {
+		common.SysError(fmt.Sprintf("group visibility task completion failed: %v", err))
+	}
+}
+
+func init() { RegisterSystemTaskHandler(groupVisibilityHandler{}) }

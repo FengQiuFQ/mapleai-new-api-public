@@ -140,6 +140,15 @@ export function ModelSquare() {
               group={selectedGroup}
               ratio={getConfiguredGroupRatio(pricing.groupRatio, selectedGroup)}
               description={pricing.usableGroup[selectedGroup]}
+              free_fast_enabled={
+                pricing.groupInfo?.[selectedGroup]?.free_fast_enabled
+              }
+              free_fast_start_time={
+                pricing.groupInfo?.[selectedGroup]?.free_fast_start_time
+              }
+              free_fast_end_time={
+                pricing.groupInfo?.[selectedGroup]?.free_fast_end_time
+              }
             />
           )}
 

@@ -93,7 +93,16 @@ type KeysPageOptions = {
   keys?: ApiKey[]
   url?: string
   status?: StatusData
-  groups?: Record<string, { desc: string; ratio: number | string }>
+  groups?: Record<
+    string,
+    {
+      desc: string
+      ratio: number | string
+      free_fast_enabled?: boolean
+      free_fast_start_time?: string
+      free_fast_end_time?: string
+    }
+  >
   /** Aggregated rows of rolling 24-hour log usage, keyed by `token_id`. */
   usageRows?: Array<{ token_id: number; quota: number }>
   /** Whether the user has two-factor authentication on; defaults to on. */

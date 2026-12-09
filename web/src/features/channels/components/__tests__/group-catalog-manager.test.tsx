@@ -49,6 +49,11 @@ async function openEditor(write = true, inspect = true, sibling = false) {
       success: true,
       data: {
         revision: 'current',
+        channels: [
+          { id: 11, name: 'Main route', group: 'route-a' },
+          { id: 12, name: 'Backup route', group: 'route-a,route-b' },
+          { id: 13, name: 'Other route', group: 'route-b' },
+        ],
         groups: [
           {
             value: 'route-a',
@@ -209,6 +214,64 @@ test('administrator saves multiline descriptions with display settings and reloa
   expect(
     screen.getByRole('button', { name: 'Edit group Standard Main' })
   ).toHaveTextContent('Requests use the selected route.')
+})
+
+test('administrator configures a custom Fast window and specific channels from this group', async () => {
+  await openEditor()
+  const put = vi.spyOn(api, 'put').mockImplementation(async (_url, data) => ({
+    data: { success: true, data },
+  }))
+  fireEvent.click(screen.getByRole('switch', { name: 'Free Fast' }))
+  expect(screen.getByLabelText('Start time (UTC+8)')).toHaveValue('14:00')
+  expect(screen.getByLabelText('End time (UTC+8)')).toHaveValue('17:00')
+  fireEvent.change(screen.getByLabelText('Start time (UTC+8)'), {
+    target: { value: '22:00' },
+  })
+  fireEvent.change(screen.getByLabelText('End time (UTC+8)'), {
+    target: { value: '02:00' },
+  })
+  const selector = screen.getByRole('combobox', {
+    name: 'All channels in this group',
+  })
+  fireEvent.click(selector)
+  fireEvent.keyDown(selector, { key: 'ArrowDown' })
+  fireEvent.click(
+    await screen.findByRole('option', { name: 'Main route (#11)' })
+  )
+  expect(
+    screen.queryByRole('option', { name: 'Other route (#13)' })
+  ).not.toBeInTheDocument()
+  fireEvent.keyDown(selector, { key: 'Escape' })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/api/channel/group-catalog', {
+      revision: 'current',
+      groups: expect.arrayContaining([
+        expect.objectContaining({
+          value: 'route-a',
+          free_fast_enabled: true,
+          free_fast_start_time: '22:00',
+          free_fast_end_time: '02:00',
+          free_fast_channel_ids: [11],
+        }),
+      ]),
+    })
+  )
+})
+
+test('equal Fast boundaries explain the invalid schedule and block saving', async () => {
+  await openEditor()
+  fireEvent.click(screen.getByRole('switch', { name: 'Free Fast' }))
+  fireEvent.change(screen.getByLabelText('Start time (UTC+8)'), {
+    target: { value: '17:00' },
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Choose different start and end times.'
+  )
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('switch', { name: 'Free Fast' }))
+  expect(screen.queryByLabelText('Start time (UTC+8)')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
 })
 
 test('clearing an inherited description sends an explicit empty value and the card stays empty', async () => {

@@ -32,7 +32,6 @@ import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
 
 import { BalanceCard } from './components/balance-card'
-import { BillingHistorySection } from './components/billing-history-section'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { NativePaymentDialog } from './components/dialogs/native-payment-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
@@ -70,7 +69,7 @@ import type {
 } from './types'
 
 interface WalletProps {
-  /** Open the page on the top-up history, e.g. on return from a payment */
+  /** Legacy payment-return flag; clears transient URL params while history is hidden. */
   initialShowHistory?: boolean
   /** Part of the page to open, chosen from the sidebar */
   section?: WalletSection
@@ -108,7 +107,6 @@ export function Wallet(props: WalletProps) {
     useState<CreemProduct | null>(null)
   const [subscriptionAvailable, setSubscriptionAvailable] = useState(false)
   const topupFormRef = useRef<HTMLDivElement>(null)
-  const historyRef = useRef<HTMLElement>(null)
   const subscriptionRef = useRef<HTMLElement>(null)
   const queryClient = useQueryClient()
 
@@ -160,7 +158,6 @@ export function Wallet(props: WalletProps) {
 
   useEffect(() => {
     if (props.initialShowHistory) {
-      revealSection(historyRef.current)
       window.history.replaceState({}, '', window.location.pathname)
     }
   }, [props.initialShowHistory])
@@ -172,8 +169,6 @@ export function Wallet(props: WalletProps) {
       window.scrollTo?.({ top: 0 })
     } else if (props.section === WALLET_SECTION.REDEEM) {
       setActiveMethod('redemption')
-    } else if (props.section === WALLET_SECTION.BILLING) {
-      revealSection(historyRef.current)
     }
   }, [props.section])
 
@@ -470,7 +465,6 @@ export function Wallet(props: WalletProps) {
 
             <CryptoChainWalletSection />
 
-            <BillingHistorySection sectionRef={historyRef} />
             <InvoiceWalletSection />
 
             <SubscriptionPlansCard

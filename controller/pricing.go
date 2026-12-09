@@ -51,6 +51,21 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
+	siteID := 0
+	if c.Request != nil {
+		siteID = service.SubsiteTenantID(c.Request.Context())
+	}
+	for group := range usableGroup {
+		if !service.IsGroupPubliclyVisibleForTenant(siteID, group) {
+			delete(usableGroup, group)
+		}
+	}
+	autoGroups := make([]string, 0)
+	for _, group := range service.GetUserAutoGroup(userGroup) {
+		if _, visible := usableGroup[group]; visible {
+			autoGroups = append(autoGroups, group)
+		}
+	}
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
@@ -72,7 +87,7 @@ func GetPricing(c *gin.Context) {
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
-		"auto_groups":        service.GetUserAutoGroup(userGroup),
+		"auto_groups":        autoGroups,
 		"model_order":        service.BuildModelSquareOrder(pricing),
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
 	})

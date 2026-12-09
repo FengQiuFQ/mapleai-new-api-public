@@ -684,6 +684,7 @@ func GetUserModels(c *gin.Context) {
 			groupsToQuery = []string{group}
 		}
 	}
+	groupsToQuery = service.FilterPubliclyVisibleGroups(user.SubsiteID, groupsToQuery)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",

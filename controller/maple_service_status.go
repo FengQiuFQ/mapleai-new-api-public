@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
+	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -21,7 +22,13 @@ func GetMapleServiceStatus(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Failed to load service status"))
 		return
 	}
-	status, err := perfmetrics.QueryServiceStatusForTenant(c.Request.Context(), siteID, rangeKey, groups)
+	visible := make([]string, 0, len(groups))
+	for _, group := range groups {
+		if service.IsGroupPubliclyVisibleForTenant(siteID, group) {
+			visible = append(visible, group)
+		}
+	}
+	status, err := perfmetrics.QueryServiceStatusForTenant(c.Request.Context(), siteID, rangeKey, visible)
 	if errors.Is(err, perfmetrics.ErrInvalidServiceStatusRange) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, err)
 		return

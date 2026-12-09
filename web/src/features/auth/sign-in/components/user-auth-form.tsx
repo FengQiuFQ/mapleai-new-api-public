@@ -60,6 +60,7 @@ import {
 import { PasskeyDomainSelector } from '@/features/auth/passkey/components/passkey-domain-selector'
 import type { AuthFormProps } from '@/features/auth/types'
 import { useStatus } from '@/hooks/use-status'
+import { getAuthenticationEpoch } from '@/lib/auth-session'
 import { handleServerError } from '@/lib/handle-server-error'
 import { isPasskeySupported as detectPasskeySupport } from '@/lib/passkey'
 import { AuthOperationError } from '@/lib/secure-verification'
@@ -175,7 +176,7 @@ export function UserAuthForm({
 
     setIsLoading(true)
     try {
-      const res = await login(
+      const pendingLogin = login(
         {
           username: data.username,
           password: data.password,
@@ -183,10 +184,13 @@ export function UserAuthForm({
         },
         verificationRequest
       )
+      // login resets the previous session synchronously before its first await.
+      const loginEpoch = getAuthenticationEpoch()
+      const res = await pendingLogin
 
       if (res.success) {
         form.setValue('password', '')
-        if (await handleLoginResult(res.data, redirectTo)) {
+        if (await handleLoginResult(res.data, redirectTo, loginEpoch)) {
           toast.success(t('Welcome back!'))
         }
       } else {

@@ -9110,6 +9110,16 @@
     "Wholesale floor multiplier": "Wholesale floor multiplier",
     "Wholesale plus fixed multiplier": "Wholesale plus fixed multiplier",
     "Wholesale plus percent": "Wholesale plus percent",
-    "Your public identity is displayed on the verified subsite domain.": "Your public identity is displayed on the verified subsite domain."
+    "Your public identity is displayed on the verified subsite domain.": "Your public identity is displayed on the verified subsite domain.",
+    "All channels in this group": "All channels in this group",
+    "Choose different start and end times.": "Choose different start and end times.",
+    "End time (UTC+8)": "End time (UTC+8)",
+    "Fast · Free": "Fast · Free",
+    "Free Fast": "Free Fast",
+    "Free Fast channels": "Free Fast channels",
+    "Free Fast daily: {{start}}–{{end}} (UTC+8)": "Free Fast daily: {{start}}–{{end}} (UTC+8)",
+    "Leave empty to apply to all channels in this group.": "Leave empty to apply to all channels in this group.",
+    "Peak-time free Fast (outside hours)": "Peak-time free Fast (outside hours)",
+    "Start time (UTC+8)": "Start time (UTC+8)"
   }
 }

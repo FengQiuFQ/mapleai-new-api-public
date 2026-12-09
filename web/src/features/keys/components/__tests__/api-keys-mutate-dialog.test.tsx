@@ -93,6 +93,9 @@ function installApiFixtures(
       label?: string
       order?: number
       hidden?: boolean
+      free_fast_enabled?: boolean
+      free_fast_start_time?: string
+      free_fast_end_time?: string
     }
   > = GROUPS
 ) {
@@ -653,6 +656,147 @@ describe('API key provider selection', () => {
     'line-two': { desc: 'GPT route', ratio: 0.09, platform: 'openai' },
   }
 
+  test.each([false, true])(
+    'preserves an existing custom Auto snapshot with a hidden route, and permits removal without readding it (remove: %s)',
+    async (remove) => {
+      installApiFixtures([])
+      const { put } = await renderEditDialog(
+        buildStoredKey({
+          group: 'auto',
+          auto_groups: ['old-route', 'default'],
+          cross_group_retry: true,
+        })
+      )
+      expect(
+        screen.getByRole('button', { name: 'Remove old-route' })
+      ).toBeVisible()
+      if (remove) {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Remove old-route' })
+        )
+      }
+      const order = getControlByLabel('Auto group order')
+      fireEvent.click(within(order).getByRole('combobox'))
+      expect(
+        await screen.findByRole('option', { name: /Priority access/ })
+      ).toBeVisible()
+      expect(screen.queryByRole('option', { name: /old-route/ })).toBeNull()
+      fireEvent.keyDown(screen.getByPlaceholderText('Search...'), {
+        key: 'Escape',
+      })
+      changeInput(getControlByLabel('Name'), 'renamed Auto key')
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+      await waitFor(() =>
+        expect(put).toHaveBeenCalledWith(
+          '/api/token/',
+          expect.objectContaining({
+            id: 1,
+            name: 'renamed Auto key',
+            group: 'auto',
+            auto_groups: remove ? ['default'] : ['old-route', 'default'],
+            cross_group_retry: true,
+          })
+        )
+      )
+    }
+  )
+
+  test.each([true, false])(
+    'keeps the existing group on save when omitted from the public catalog (display metadata: %s)',
+    async (withDisplay) => {
+      installApiFixtures([])
+      const { put } = await renderEditDialog(
+        buildStoredKey({
+          group: 'old-route',
+          ...(withDisplay
+            ? {
+                group_display: {
+                  label: 'GPT',
+                  desc: 'Existing route details',
+                  platform: 'openai',
+                  free_fast_enabled: true,
+                },
+              }
+            : {}),
+        })
+      )
+      const trigger = getControlByLabel('Group')
+      expect(trigger).toHaveTextContent(withDisplay ? 'GPT' : 'old-route')
+      if (withDisplay) {
+        expect(trigger).toHaveTextContent('Existing route details')
+        expect(
+          trigger.querySelector('[data-slot="free-fast-availability"]')
+        ).toBeVisible()
+      }
+      fireEvent.click(trigger)
+      expect(
+        await screen.findByRole('option', { name: /Standard access/ })
+      ).toBeVisible()
+      expect(
+        screen.queryByRole('option', {
+          name: /Existing route details|old-route/,
+        })
+      ).toBeNull()
+      fireEvent.keyDown(screen.getByPlaceholderText('Search...'), {
+        key: 'Escape',
+      })
+      changeInput(getControlByLabel('Name'), 'renamed key')
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+      await waitFor(() =>
+        expect(put).toHaveBeenCalledWith(
+          '/api/token/',
+          expect.objectContaining({
+            id: 1,
+            name: 'renamed key',
+            group: 'old-route',
+          })
+        )
+      )
+    }
+  )
+
+  test.each(['create', 'edit'])(
+    '%s dialog shows Fast only for the configured group in the selected value and options',
+    async (mode) => {
+      installApiFixtures([], {
+        default: {
+          label: 'Main',
+          desc: 'Main route',
+          ratio: 1,
+          platform: 'openai',
+          free_fast_enabled: true,
+        },
+        standard: {
+          label: 'Standard',
+          desc: 'Standard route',
+          ratio: 1,
+          platform: 'openai',
+        },
+      })
+      if (mode === 'edit') {
+        await renderEditDialog(buildStoredKey())
+      } else {
+        await renderCreateDialog(false)
+        fireEvent.click(screen.getByRole('radio', { name: 'OpenAI' }))
+      }
+      const trigger = getControlByLabel('Group')
+      expect(
+        trigger.querySelector('[data-slot="free-fast-availability"]')
+      ).toBeVisible()
+      fireEvent.click(trigger)
+      expect(
+        (
+          await screen.findByRole('option', { name: /Main route/ })
+        ).querySelector('[data-slot="free-fast-availability"]')
+      ).toBeVisible()
+      expect(
+        screen
+          .getByRole('option', { name: /Standard route/ })
+          .querySelector('[data-slot="free-fast-availability"]')
+      ).toBeNull()
+    }
+  )
+
   test.each(['create', 'edit'])(
     '%s dialog uses the server multiline description in its group menu',
     async (mode) => {
@@ -701,33 +845,44 @@ describe('API key provider selection', () => {
     expect(getControlByLabel('Group')).toHaveTextContent('line-two')
   })
 
-  test('preserves an existing hidden Auto key and its real custom routing order', async () => {
-    installApiFixtures([], {
-      ...categorizedGroups,
-      auto: { ...categorizedGroups.auto, hidden: true },
-    })
-    const { put } = await renderEditDialog(
-      buildStoredKey({
-        group: 'auto',
-        auto_groups: ['line-two', 'renamed GPT route'],
-        cross_group_retry: true,
-      })
-    )
-    expect(getControlByLabel('Group')).toHaveTextContent('Auto')
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-
-    await waitFor(() =>
-      expect(put).toHaveBeenCalledWith(
-        '/api/token/',
-        expect.objectContaining({
-          id: 1,
+  test.each([true, false])(
+    'preserves an existing hidden Auto key and its real custom routing order (catalog entry: %s)',
+    async (withEntry) => {
+      installApiFixtures(
+        [],
+        withEntry
+          ? {
+              ...categorizedGroups,
+              auto: { ...categorizedGroups.auto, hidden: true },
+            }
+          : {
+              'renamed GPT route': categorizedGroups['renamed GPT route'],
+              'line-two': categorizedGroups['line-two'],
+            }
+      )
+      const { put } = await renderEditDialog(
+        buildStoredKey({
           group: 'auto',
           auto_groups: ['line-two', 'renamed GPT route'],
           cross_group_retry: true,
         })
       )
-    )
-  })
+      expect(getControlByLabel('Group')).toHaveTextContent('Auto')
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+      await waitFor(() =>
+        expect(put).toHaveBeenCalledWith(
+          '/api/token/',
+          expect.objectContaining({
+            id: 1,
+            group: 'auto',
+            auto_groups: ['line-two', 'renamed GPT route'],
+            cross_group_retry: true,
+          })
+        )
+      )
+    }
+  )
 
   test('disables a provider when all its groups are hidden', async () => {
     installApiFixtures([], {

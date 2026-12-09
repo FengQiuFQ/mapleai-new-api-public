@@ -18,6 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
 
+import { translateServerText } from '@/lib/server-error-message'
+
+import type { ApiKeyGroupOption } from '../components/api-key-group-combobox'
 import type { ApiKey, ApiKeyFormData } from '../types'
 
 /** Group value that lets the gateway pick a group for each request. */
@@ -41,6 +44,26 @@ export function getApiKeyGroupLabel(
   if (!group) return t('User Group')
   if (group === AUTO_GROUP) return t('Auto')
   return group
+}
+
+/** Existing keys retain their current route's display without offering it for selection. */
+export function getStoredApiKeyGroupOption(
+  apiKey: ApiKey,
+  t: TFunction
+): ApiKeyGroupOption | undefined {
+  const group = apiKey.group?.trim()
+  if (!group) return undefined
+  const display = apiKey.group_display
+  return {
+    value: group,
+    label: getApiKeyGroupLabel(group, t, display?.label),
+    desc: display?.desc ? translateServerText(t, display.desc) : undefined,
+    platform: display?.platform,
+    free_fast_enabled: display?.free_fast_enabled,
+    free_fast_start_time: display?.free_fast_start_time,
+    free_fast_end_time: display?.free_fast_end_time,
+    hidden: true,
+  }
 }
 
 /**

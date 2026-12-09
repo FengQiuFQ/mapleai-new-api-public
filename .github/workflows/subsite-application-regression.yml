@@ -1,4 +1,4 @@
-name: Subsite application database regression
+name: Application, group and login database regression
 
 on:
   push:
@@ -9,6 +9,11 @@ on:
       - 'model/option.go'
       - 'controller/subsite*.go'
       - 'service/subsite_context.go'
+      - 'controller/auth_session_test.go'
+      - 'controller/free_fast_test.go'
+      - 'controller/group*.go'
+      - 'service/group_visibility.go'
+      - 'setting/system_setting/maple_group_catalog.go'
       - '.github/workflows/subsite-application-regression.yml'
   workflow_dispatch:
 
@@ -74,13 +79,23 @@ jobs:
               exit 1
             fi
           done
+      - name: Exercise Fast visibility and fresh credential login on every database
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dialect in sqlite mysql postgres; do
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^Test(FreeFastCatalogPreservesLegacyFieldsAndHidesChannelIDs|GroupVisibility.*|FreshPasswordLoginReplacesStaleCredentialsAfterRejectedAttempt)$' ./controller > "fast-groups-auth-${dialect}.jsonl"; then
+              cat "fast-groups-auth-${dialect}.jsonl"
+              exit 1
+            fi
+          done
       - name: Require actual passing tests on every database
         if: always()
         shell: python
         run: |
           import collections, glob, json, pathlib
-          files = glob.glob('subsite-*.jsonl')
-          assert len(files) == 4, 'Model and all three HTTP runs must finish'
+          files = glob.glob('subsite-*.jsonl') + glob.glob('fast-groups-auth-*.jsonl')
+          assert len(files) == 7, 'Model and all three HTTP and group/login database runs must finish'
           for name in sorted(files):
               events = [json.loads(line) for line in pathlib.Path(name).read_text().splitlines()]
               assert not any(event.get('Action') in ('fail', 'skip') for event in events), name
@@ -88,5 +103,7 @@ jobs:
               required = ['TestSubsiteApplicationOpeningHTTPConsentAndTenantIsolation', 'TestSubsiteApplicationOpeningPolicyRequiresBoundSingleUseProof']
               if name == 'subsite-model.jsonl':
                   required = [f'{test}/{dialect}' for test in ['TestSubsiteApplicationOpeningDatabaseMatrix', 'TestSubsiteApplicationOpeningMigrationDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']]
+              if name.startswith('fast-groups-auth-'):
+                  required = ['TestFreeFastCatalogPreservesLegacyFieldsAndHidesChannelIDs', 'TestGroupVisibilityHysteresisAndPublicDiscovery', 'TestGroupVisibilityFiltersModelAndAutoDiscovery', 'TestFreshPasswordLoginReplacesStaleCredentialsAfterRejectedAttempt']
               assert all(counts[test] == 2 for test in required), (name, counts)
               print(f'{name}: {sum(counts.values())} passing test events, repeat=2, no failures or skips')

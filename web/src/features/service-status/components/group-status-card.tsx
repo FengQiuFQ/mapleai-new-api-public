@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import { GroupFreeFastBadge } from '@/components/fast-badge'
 import { GroupMultiplierBadge } from '@/components/group-badge'
 import { ProviderBadge } from '@/components/provider-badge'
 import { StatusBadge } from '@/components/status-badge'
@@ -25,6 +26,7 @@ import { Card } from '@/components/ui/card'
 import { GroupWatchButton } from '@/features/group-notifications/group-watch-button'
 import { formatLatency } from '@/features/performance-metrics/lib/format'
 import { formatPercent } from '@/lib/format'
+import type { FreeFastSchedule } from '@/lib/free-fast'
 import { GROUP_PLATFORM_INFO, type GroupPlatform } from '@/lib/group-provider'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
@@ -39,7 +41,7 @@ import {
 import type { ServiceStatusGroup } from '../types'
 import { StatusStrip } from './status-strip'
 
-interface GroupStatusCardProps {
+interface GroupStatusCardProps extends FreeFastSchedule {
   group: ServiceStatusGroup
   stepSeconds: number
   windowEnd: number
@@ -87,6 +89,7 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
               copyable={false}
             />
             {showRatio && <GroupMultiplierBadge ratio={ratio} />}
+            <GroupFreeFastBadge {...props} />
           </div>
           {showDescription && (
             <p

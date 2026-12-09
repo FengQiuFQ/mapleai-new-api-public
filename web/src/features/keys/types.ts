@@ -81,6 +81,16 @@ export const apiKeySchema = z.object({
   created_time: z.number(),
   accessed_time: z.number(),
   group: z.string().nullish().default(''),
+  group_display: z
+    .object({
+      label: z.string(),
+      desc: z.string().optional(),
+      platform: z.string().optional(),
+      free_fast_enabled: z.boolean().optional(),
+      free_fast_start_time: z.string().optional(),
+      free_fast_end_time: z.string().optional(),
+    })
+    .nullish(),
   auto_groups: z.array(z.string()).nullish().default(null),
   cross_group_retry: z
     .preprocess((v) => {

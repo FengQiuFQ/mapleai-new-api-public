@@ -22,7 +22,12 @@ import {
   type HumanVerificationRequest,
   withHumanVerification,
 } from '@/components/human-verification'
-import { api, refreshAuthentication, type RefreshOutcome } from '@/lib/api'
+import {
+  api,
+  clearAuthentication,
+  refreshAuthentication,
+  type RefreshOutcome,
+} from '@/lib/api'
 import { AuthOperationError } from '@/lib/secure-verification'
 import {
   getServerErrorMessageKey,
@@ -59,6 +64,8 @@ export async function login(
   payload: LoginPayload,
   verification?: HumanVerificationRequest
 ): Promise<LoginResponse> {
+  // An explicit credential attempt replaces local authentication before any await.
+  clearAuthentication(false)
   try {
     let passwordFields:
       | { password: string }
@@ -78,7 +85,10 @@ export async function login(
         username: payload.username,
         ...passwordFields,
       },
-      withHumanVerification({ skipAuthRefresh: true }, verification)
+      withHumanVerification(
+        { skipAuthRefresh: true, anonymous: true },
+        verification
+      )
     )
     if (payload.passwordEncryptionEnabled && !res.data?.success) {
       clearPasswordEncryptionCache()

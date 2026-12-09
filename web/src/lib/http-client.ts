@@ -38,7 +38,9 @@ declare module 'axios' {
     skipErrorHandler?: boolean
     disableDuplicate?: boolean
     skipAuthRefresh?: boolean
+    anonymous?: boolean
     authRetry?: boolean
+    authSessionSID?: string | null
     acceptAuthRotation?: boolean
     singleUseAuthorization?: boolean
   }
@@ -96,11 +98,19 @@ api.interceptors.response.use(
     const skipErrorHandler = config?.skipErrorHandler
     const status = error?.response?.status
 
-    if (status === 401) {
+    const currentSID = useAuthStore.getState().auth.session?.sid ?? null
+    // A response from an earlier session must not refresh or clear a newer login.
+    if (status === 401 && config?.authSessionSID === currentSID) {
       if (config && !config.skipAuthRefresh && !config.authRetry) {
         config.authRetry = true
         const outcome = await refreshAuthentication()
-        if (outcome.kind === 'authenticated') {
+        if (
+          outcome.kind === 'authenticated' &&
+          (config.authSessionSID === null ||
+            config.authSessionSID === outcome.bundle.session.sid) &&
+          useAuthStore.getState().auth.session?.sid ===
+            outcome.bundle.session.sid
+        ) {
           const token = useAuthStore.getState().auth.accessToken
           if (token) {
             config.headers = {
@@ -131,12 +141,6 @@ api.interceptors.response.use(
           })
         }
         redirectToSignIn()
-      } else if (!skipErrorHandler) {
-        handleServerError({
-          message: t('Session expired!'),
-          [safeServerErrorMessage]: true,
-          cause: error,
-        })
       }
     }
     if (axios.isAxiosError(error)) error.message = getServerErrorMessage(error)
@@ -145,6 +149,13 @@ api.interceptors.response.use(
 )
 
 api.interceptors.request.use(async (config) => {
+  if (config.anonymous) {
+    config.skipAuthRefresh = true
+    config.authSessionSID = null
+    config.headers.delete('Authorization')
+    config.headers.delete('X-Auth-Session')
+    return config
+  }
   if (config.singleUseAuthorization || config.headers.has('X-Security-Proof')) {
     // Refresh before spending a proof/flow, never by replaying its request.
     config.skipAuthRefresh = true
@@ -153,12 +164,15 @@ api.interceptors.request.use(async (config) => {
       for (const [name, value] of Object.entries(headers)) {
         config.headers.set(name, value)
       }
+      config.authSessionSID = useAuthStore.getState().auth.session?.sid ?? null
     } catch (error) {
       throw axios.AxiosError.from(error, undefined, config)
     }
     return config
   }
-  const accessToken = useAuthStore.getState().auth.accessToken
+  const auth = useAuthStore.getState().auth
+  config.authSessionSID = auth.session?.sid ?? null
+  const accessToken = auth.accessToken
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`
   }

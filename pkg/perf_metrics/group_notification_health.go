@@ -48,7 +48,13 @@ func QueryGroupNotificationHealth(ctx context.Context, group string, now int64) 
 }
 
 func QueryGroupNotificationTenantHealth(ctx context.Context, siteID int, group string, now int64) (int64, int64, error) {
-	cutoff := now - 15*60
+	return QueryGroupNotificationTenantHealthWindow(ctx, siteID, group, now, 15*60)
+}
+
+// QueryGroupNotificationTenantHealthWindow shares the durable/local minute
+// evidence with availability consumers which require a fresher window.
+func QueryGroupNotificationTenantHealthWindow(ctx context.Context, siteID int, group string, now, windowSeconds int64) (int64, int64, error) {
+	cutoff := now - windowSeconds
 	start := cutoff
 	if remainder := start % 60; remainder != 0 {
 		start += 60 - remainder

@@ -53,6 +53,9 @@ export function useUserGroupOptions(): ApiKeyGroupOption[] {
       platform: info.platform,
       order: info.order,
       hidden: info.hidden,
+      free_fast_enabled: info.free_fast_enabled,
+      free_fast_start_time: info.free_fast_start_time,
+      free_fast_end_time: info.free_fast_end_time,
       desc: info.desc ? translateServerText(t, info.desc) : undefined,
       ratio:
         typeof info.ratio === 'number' || typeof info.ratio === 'string'

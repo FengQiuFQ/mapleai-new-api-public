@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
+	"maps"
 	"math"
+	"slices"
+	"time"
 )
 
 type GroupDisplay struct {
@@ -14,6 +17,10 @@ type GroupDisplay struct {
 	Description          *string  `json:"description,omitempty"`
 	Order                int      `json:"order"`
 	Hidden               bool     `json:"hidden"`
+	FreeFastEnabled      bool     `json:"free_fast_enabled"`
+	FreeFastStartTime    string   `json:"free_fast_start_time"`
+	FreeFastEndTime      string   `json:"free_fast_end_time"`
+	FreeFastChannelIDs   []int    `json:"free_fast_channel_ids,omitempty"`
 	ImageRateIndependent bool     `json:"image_rate_independent"`
 	ImageRateMultiplier  *float64 `json:"image_rate_multiplier,omitempty"`
 	VideoRateIndependent bool     `json:"video_rate_independent"`
@@ -36,6 +43,9 @@ func ValidateGroupCatalogEntries(value string) error {
 	}
 	for _, display := range entries {
 		if err := ValidateGroupDisplayRates(display); err != nil {
+			return err
+		}
+		if err := ValidateGroupDisplayFast(display); err != nil {
 			return err
 		}
 	}
@@ -72,8 +82,9 @@ func ResolveGroupMediaRate(group, mediaType string, perCall bool, base float64) 
 // GroupCatalogSetting separates the public provider category from the routing
 // group, whose independent prices and retry order remain unchanged.
 type GroupCatalogSetting struct {
-	Platforms map[string]string       `json:"platforms"`
-	Entries   map[string]GroupDisplay `json:"entries"`
+	Platforms  map[string]string       `json:"platforms"`
+	Entries    map[string]GroupDisplay `json:"entries"`
+	AutoHidden map[string]bool         `json:"auto_hidden"`
 }
 
 var groupCatalogSetting = GroupCatalogSetting{Platforms: map[string]string{}, Entries: map[string]GroupDisplay{}}
@@ -86,6 +97,18 @@ func GetGroupPlatform(group string) string {
 	return GetGroupDisplay(group).Platform
 }
 
+func GetAutomaticallyHiddenGroups() map[string]bool {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return maps.Clone(groupCatalogSetting.AutoHidden)
+}
+
+func IsGroupAutomaticallyHidden(key string) bool {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return groupCatalogSetting.AutoHidden[key]
+}
+
 func GetGroupDisplay(group string) GroupDisplay {
 	common.OptionMapRWMutex.RLock()
 	defer common.OptionMapRWMutex.RUnlock()
@@ -96,5 +119,55 @@ func GetGroupDisplay(group string) GroupDisplay {
 	if entry.Label == "" {
 		entry.Label = group
 	}
+	if entry.FreeFastStartTime == "" {
+		entry.FreeFastStartTime = "14:00"
+	}
+	if entry.FreeFastEndTime == "" {
+		entry.FreeFastEndTime = "17:00"
+	}
+	entry.FreeFastChannelIDs = slices.Clone(entry.FreeFastChannelIDs)
 	return entry
+}
+
+func ValidateGroupDisplayFast(display GroupDisplay) error {
+	start, end := display.FreeFastStartTime, display.FreeFastEndTime
+	if start == "" {
+		start = "14:00"
+	}
+	if end == "" {
+		end = "17:00"
+	}
+	for _, value := range []string{start, end} {
+		parsed, err := time.Parse("15:04", value)
+		if err != nil || parsed.Format("15:04") != value {
+			return fmt.Errorf("free Fast times must use HH:mm")
+		}
+	}
+	if start == end {
+		return fmt.Errorf("free Fast start and end must differ")
+	}
+	seen := make(map[int]bool, len(display.FreeFastChannelIDs))
+	for _, id := range display.FreeFastChannelIDs {
+		if id <= 0 || seen[id] {
+			return fmt.Errorf("free Fast channel IDs must be distinct positive integers")
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+var freeFastLocation = time.FixedZone("Asia/Shanghai", 8*60*60)
+
+// GroupFreeFastActive is display metadata only; it never changes a forwarded
+// request or a price. An empty channel list includes all routes in this group.
+func GroupFreeFastActive(group string, channelID int, at time.Time) bool {
+	display := GetGroupDisplay(group)
+	if !display.FreeFastEnabled || (len(display.FreeFastChannelIDs) > 0 && !slices.Contains(display.FreeFastChannelIDs, channelID)) {
+		return false
+	}
+	clock := at.In(freeFastLocation).Format("15:04")
+	if display.FreeFastStartTime < display.FreeFastEndTime {
+		return clock >= display.FreeFastStartTime && clock < display.FreeFastEndTime
+	}
+	return clock >= display.FreeFastStartTime || clock < display.FreeFastEndTime
 }

@@ -25,6 +25,7 @@ import {
   sanitizeAuthRedirect,
 } from '@/features/auth/lib/auth-redirect'
 import { applyAuthBundle, isAuthBundle } from '@/lib/api'
+import { getAuthenticationEpoch } from '@/lib/auth-session'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { useAuthStore, type AuthBundle } from '@/stores/auth-store'
 
@@ -44,19 +45,25 @@ export function useAuthRedirect() {
     }
   }, [])
 
+  const isCurrentLogin = useCallback(
+    (expectedEpoch?: number): boolean => {
+      if (!mounted.current) return false
+      if (expectedEpoch !== undefined) {
+        return getAuthenticationEpoch() === expectedEpoch
+      }
+      return useAuthStore.getState().auth.session?.sid === sessionID
+    },
+    [sessionID]
+  )
+
   /**
    * Handle successful login
    * @param userData - Optional user data from login response
    * @param redirectTo - Redirect path after login
    */
   const handleLoginSuccess = useCallback(
-    async (bundle: AuthBundle, redirectTo?: string) => {
-      if (
-        !mounted.current ||
-        useAuthStore.getState().auth.session?.sid !== sessionID
-      ) {
-        return
-      }
+    async (bundle: AuthBundle, redirectTo?: string, expectedEpoch?: number) => {
+      if (!isCurrentLogin(expectedEpoch)) return
       applyAuthBundle(bundle)
       const savedLang = getSavedLanguage(bundle.user)
       if (savedLang && savedLang !== i18n.language) {
@@ -67,22 +74,21 @@ export function useAuthRedirect() {
         sanitizeAuthRedirect(redirectTo, window.location.origin) ?? '/dashboard'
       await navigate({ href: targetPath, replace: true })
     },
-    [navigate, sessionID]
+    [navigate, isCurrentLogin]
   )
 
   /**
    * Every primary login transport returns the same bundle-or-challenge contract.
    */
   const handleLoginResult = useCallback(
-    async (result: unknown, redirectTo?: string): Promise<boolean> => {
-      if (
-        !mounted.current ||
-        useAuthStore.getState().auth.session?.sid !== sessionID
-      ) {
-        return false
-      }
+    async (
+      result: unknown,
+      redirectTo?: string,
+      expectedEpoch?: number
+    ): Promise<boolean> => {
+      if (!isCurrentLogin(expectedEpoch)) return false
       if (isAuthBundle(result)) {
-        await handleLoginSuccess(result, redirectTo)
+        await handleLoginSuccess(result, redirectTo, expectedEpoch)
         return true
       }
       if (!isLoginChallenge(result)) {
@@ -101,7 +107,7 @@ export function useAuthRedirect() {
       await navigate({ to: '/otp', replace: true })
       return false
     },
-    [handleLoginSuccess, navigate, sessionID]
+    [handleLoginSuccess, navigate, isCurrentLogin]
   )
 
   /**

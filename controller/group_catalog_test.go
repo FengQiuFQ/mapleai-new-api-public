@@ -1,12 +1,17 @@
 package controller
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -31,9 +36,142 @@ func preserveGroupCatalog(t *testing.T) {
 	settings := config.GlobalConfig.Get("group_catalog").(*system_setting.GroupCatalogSetting)
 	original, err := common.Marshal(settings.Entries)
 	require.NoError(t, err)
+	originalHidden, err := common.Marshal(settings.AutoHidden)
+	require.NoError(t, err)
 	t.Cleanup(func() {
-		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": string(original)}))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": string(original), "group_catalog.auto_hidden": string(originalHidden)}))
 	})
+}
+
+func TestGroupVisibilityHysteresisAndPublicDiscovery(t *testing.T) {
+	setupSecurityEnrollmentTest(t)
+	db := model.DB
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	preserveGroupCatalog(t)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"default":{"platform":"openai","label":"Standard"},"vip":{"platform":"openai","label":"Other"}}`, "group_catalog.auto_hidden": `{}`}))
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}, &model.GroupNotificationHealthMetric{}, &model.SystemTask{}, &model.ServiceStatusMetric{}, &model.ServiceStatusFlushReceipt{}))
+	require.NoError(t, db.Create(&[]model.Channel{{Id: 11, Group: "default", Name: "Route A"}, {Id: 12, Group: "vip", Name: "Route B"}}).Error)
+	require.NoError(t, db.Create(&[]model.Ability{{Group: "default", Model: "shared-model", ChannelId: 11, Enabled: true}, {Group: "vip", Model: "shared-model", ChannelId: 12, Enabled: true}}).Error)
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+	ctx := context.Background()
+	anchor := time.Date(2026, 12, 9, 6, 0, 0, 0, time.UTC).Unix()
+	for elapsed := int64(0); elapsed <= 600; elapsed += 30 {
+		now := anchor + elapsed
+		require.NoError(t, model.UpsertGroupNotificationHealthMetric(ctx, &model.GroupNotificationHealthMetric{GroupName: "default", MinuteTs: now - now%60, SourceID: "visibility-test", RequestCount: 5}))
+		require.NoError(t, service.RefreshGroupVisibility(ctx, now))
+		assert.Equal(t, elapsed < 600, service.IsGroupPubliclyVisible("default"))
+		assert.True(t, service.IsGroupPubliclyVisible("vip"), "no traffic does not imply unavailability")
+	}
+	assert.True(t, service.IsUserSelectableGroup("", "default"), "discovery does not revoke existing API keys")
+	assert.False(t, service.IsGroupPubliclyVisible("default"))
+	assert.True(t, service.IsGroupPubliclyVisibleForTenant(99, "default"), "main-site failure does not hide another tenant")
+	var stored model.Option
+	require.NoError(t, db.Where(map[string]any{"key": "group_catalog.auto_hidden"}).First(&stored).Error)
+	assert.Contains(t, stored.Value, `"0:default":true`)
+	assert.False(t, system_setting.GetGroupDisplay("default").Hidden, "automatic visibility does not overwrite manual configuration")
+
+	for _, handler := range []gin.HandlerFunc{GetUserGroups, GetPricing, GetMapleServiceStatus} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/discovery", nil)
+		handler(c)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		var response map[string]common.RawMessage
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		if _, pricing := response["usable_group"]; pricing {
+			var groups map[string]string
+			require.NoError(t, common.Unmarshal(response["usable_group"], &groups))
+			assert.NotContains(t, groups, "default")
+		} else if string(response["data"])[0] == '{' {
+			var data map[string]common.RawMessage
+			require.NoError(t, common.Unmarshal(response["data"], &data))
+			if _, status := data["groups"]; status {
+				var report perfmetrics.ServiceStatus
+				require.NoError(t, common.Unmarshal(response["data"], &report))
+				for _, group := range report.Groups {
+					assert.NotEqual(t, "default", group.Group)
+				}
+			} else {
+				assert.NotContains(t, data, "default")
+			}
+		}
+	}
+
+	require.NoError(t, db.Where("group_name = ?", "default").Delete(&model.GroupNotificationHealthMetric{}).Error)
+	require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+630))
+	assert.False(t, service.IsGroupPubliclyVisible("default"), "unknown evidence does not undo persisted hiding")
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.auto_hidden": stored.Value, "group_catalog.entries": `{"default":{"hidden":true}}`}))
+	for elapsed := int64(0); elapsed <= 120; elapsed += 30 {
+		now := anchor + 660 + elapsed
+		require.NoError(t, model.UpsertGroupNotificationHealthMetric(ctx, &model.GroupNotificationHealthMetric{GroupName: "default", MinuteTs: now - now%60, SourceID: "visibility-recovery", RequestCount: 5, SuccessCount: 5}))
+		require.NoError(t, service.RefreshGroupVisibility(ctx, now))
+		assert.Equal(t, elapsed < 120, system_setting.IsGroupAutomaticallyHidden("0:default"))
+		assert.False(t, service.IsGroupPubliclyVisible("default"), "recovery preserves an administrator's manual hide")
+	}
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{}`}))
+	assert.True(t, service.IsGroupPubliclyVisible("default"))
+}
+
+func TestGroupVisibilityFiltersModelAndAutoDiscovery(t *testing.T) {
+	user, identity := setupAppClientTest(t)
+	// Initialize the production reserved-column quoting for all test dialects.
+	previousMaster, previousLogDB := common.IsMasterNode, model.LOG_DB
+	t.Cleanup(func() { common.IsMasterNode, model.LOG_DB = previousMaster, previousLogDB })
+	common.IsMasterNode = false
+	t.Setenv("LOG_SQL_DSN", "")
+	require.NoError(t, model.InitLogDB())
+	preserveGroupCatalog(t)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{}`, "group_catalog.auto_hidden": `{"0:default":true}`}))
+	previousRatios := ratio_setting.ModelRatio2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"visibility-hidden-only":1,"visibility-visible-only":1}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previousRatios)) })
+	require.NoError(t, model.DB.Create(&model.Channel{Id: 81, Status: common.ChannelStatusEnabled, Type: 1, Name: "Discovery fixture", Group: "default,vip", Models: "visibility-hidden-only,visibility-visible-only"}).Error)
+	require.NoError(t, model.DB.Create(&[]model.Ability{
+		{Group: "default", Model: "visibility-hidden-only", ChannelId: 81, Enabled: true},
+		{Group: "vip", Model: "visibility-visible-only", ChannelId: 81, Enabled: true},
+	}).Error)
+	model.InvalidatePricingCache()
+	listModels := func(c *gin.Context) {
+		snapshot := []string{"default", "vip"}
+		common.SetContextKey(c, constant.ContextKeyUserGroup, user.Group)
+		common.SetContextKey(c, constant.ContextKeyTokenGroup, c.Query("group"))
+		common.SetContextKey(c, constant.ContextKeyTokenAutoGroups, snapshot)
+		ListModels(c, constant.ChannelTypeOpenAI)
+		assert.Equal(t, snapshot, service.GetRequestAutoGroups(c, user.Group), "discovery must preserve the token routing snapshot")
+	}
+	for _, test := range []struct {
+		name    string
+		path    string
+		handler gin.HandlerFunc
+		visible bool
+	}{
+		{"app auto", "/api/app/models?group=auto", GetAppClientModels, true},
+		{"app hidden", "/api/app/models?group=default", GetAppClientModels, false},
+		{"user all", "/api/user/models", GetUserModels, true},
+		{"user auto", "/api/user/models?group=auto", GetUserModels, true},
+		{"user hidden", "/api/user/models?group=default", GetUserModels, false},
+		{"key auto", "/v1/models?group=auto", listModels, true},
+		{"key hidden", "/v1/models?group=default", listModels, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response := securityEnrollmentRequest(http.MethodGet, test.path, "", "", identity, test.handler)
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			assert.NotContains(t, response.Body.String(), "visibility-hidden-only")
+			assert.Equal(t, test.visible, strings.Contains(response.Body.String(), "visibility-visible-only"), response.Body.String())
+		})
+	}
+	response := securityEnrollmentRequest(http.MethodGet, "/api/token/auto-groups", "", "", identity, GetTokenAutoGroups)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var result struct {
+		Data struct {
+			Groups []string `json:"groups"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+	assert.Equal(t, []string{"vip"}, result.Data.Groups)
+	assert.True(t, service.IsUserSelectableGroup(user.Group, "default"), "hidden groups remain authorized for established keys")
+	assert.Equal(t, []string{"default", "vip"}, service.GetUserAutoGroup(user.Group))
 }
 
 func TestGroupDisplayMetadataKeepsRoutingAndAllowedGroups(t *testing.T) {
@@ -54,11 +192,12 @@ func TestGroupDisplayMetadataKeepsRoutingAndAllowedGroups(t *testing.T) {
 		} `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
-	require.Len(t, response.Data, 2)
-	require.Equal(t, "Standard", response.Data["default"].Label)
-	require.Equal(t, "Standard access\nPlain text details", response.Data["default"].Desc)
+	require.Len(t, response.Data, 1)
+	require.NotContains(t, response.Data, "default", "manually hidden groups are omitted from discovery")
+	require.Equal(t, "Standard", system_setting.GetGroupDisplay("default").Label)
+	require.Equal(t, "Standard access\nPlain text details", *system_setting.GetGroupDisplay("default").Description)
 	require.Equal(t, "VIP", response.Data["vip"].Desc)
-	require.True(t, response.Data["default"].Hidden)
+	require.True(t, system_setting.GetGroupDisplay("default").Hidden)
 	require.Equal(t, "anthropic", response.Data["vip"].Platform)
 	require.Equal(t, 10, response.Data["vip"].Order)
 	require.Equal(t, 1.0, response.Data["vip"].Ratio)

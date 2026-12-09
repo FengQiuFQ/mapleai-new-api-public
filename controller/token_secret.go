@@ -186,7 +186,7 @@ func RotateTokenSecret(c *gin.Context) {
 	recordTokenSecretAudit(c, changed, "rotate")
 	changed.Key = raw
 	autoGroups, _ := changed.GetAutoGroups()
-	common.ApiSuccess(c, &tokenResponse{Token: changed, AutoGroups: autoGroups})
+	common.ApiSuccess(c, &tokenResponse{Token: changed, AutoGroups: autoGroups, GroupDisplay: buildTokenGroupDisplay(changed)})
 }
 
 func recordTokenSecretAudit(c *gin.Context, token *model.Token, action string) {

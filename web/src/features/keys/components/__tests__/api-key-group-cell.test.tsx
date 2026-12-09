@@ -38,12 +38,75 @@ beforeEach(() => {
   localStorage.clear()
 })
 
+it.each([false, true])(
+  'only configured existing-key groups show the Fast notice (mobile: %s)',
+  async (mobile) => {
+    await renderKeysPage({
+      mobile,
+      groups: { ...GROUPS, vip: { ...GROUPS.vip, free_fast_enabled: true } },
+      keys: [buildKey(), buildKey({ id: 8, name: 'fast-key', group: 'vip' })],
+    })
+    const standard = await screen.findByRole(mobile ? 'article' : 'row', {
+      name: /production/,
+    })
+    const fast = await screen.findByRole(mobile ? 'article' : 'row', {
+      name: /fast-key/,
+    })
+    expect(
+      standard.querySelector('[data-slot="free-fast-availability"]')
+    ).toBeNull()
+    expect(
+      fast.querySelector('[data-slot="free-fast-availability"]')
+    ).toBeVisible()
+  }
+)
+
 afterEach(async () => {
   toast.dismiss()
   disposeKeysPages()
   localStorage.clear()
   await testI18n.changeLanguage('en')
 })
+
+it.each([false, true])(
+  'keeps an existing hidden-route key description and Fast notice without offering the route (mobile: %s)',
+  async (mobile) => {
+    const user = userEvent.setup()
+    await renderKeysPage({
+      mobile,
+      groups: GROUPS,
+      keys: [
+        buildKey({
+          group: 'old-route',
+          group_display: {
+            label: 'GPT',
+            desc: 'Existing route details',
+            platform: 'openai',
+            free_fast_enabled: true,
+          },
+        }),
+      ],
+    })
+    const row = await screen.findByRole(mobile ? 'article' : 'row', {
+      name: /production/,
+    })
+    expect(within(row).getByText('Existing route details')).toBeVisible()
+    expect(
+      row.querySelector('[data-slot="free-fast-availability"]')
+    ).toBeVisible()
+    const trigger = within(row).getByRole('button', {
+      name: 'Change group: GPT',
+    })
+    expect(trigger).not.toHaveTextContent('old-route')
+    await user.click(trigger)
+    expect(
+      await screen.findByRole('option', { name: /Standard access/ })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('option', { name: /Existing route details/ })
+    ).toBeNull()
+  }
+)
 
 it.each([false, true])(
   'shows each existing key description without opening its menu (mobile: %s)',
@@ -82,9 +145,17 @@ it.each([false, true])(
 
 it('refreshes the existing key description from the administrator group catalog', async () => {
   const groups = { default: { desc: 'Before update', ratio: 1 } }
-  const { client } = await renderKeysPage({ groups })
+  const { client } = await renderKeysPage({
+    groups,
+    keys: [
+      buildKey({
+        group_display: { label: 'Saved label', desc: 'Saved description' },
+      }),
+    ],
+  })
   const row = within(await screen.findByRole('row', { name: /production/ }))
   expect(row.getByText('Before update')).toBeVisible()
+  expect(row.queryByText('Saved description')).toBeNull()
 
   groups.default.desc = 'After update\nSame catalog, new description'
   await act(async () => {

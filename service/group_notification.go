@@ -156,6 +156,10 @@ func groupNotificationAvailability(ctx context.Context, group string, now int64)
 }
 
 func groupNotificationTenantAvailability(ctx context.Context, siteID int, group string, now int64) (string, error) {
+	return groupTenantAvailability(ctx, siteID, group, now, 15*60)
+}
+
+func groupTenantAvailability(ctx context.Context, siteID int, group string, now, windowSeconds int64) (string, error) {
 	var enabled int64
 	query := model.DB.WithContext(ctx).Model(&model.Ability{}).Where(map[string]any{"group": group, "enabled": true})
 	if siteID > 0 {
@@ -168,7 +172,7 @@ func groupNotificationTenantAvailability(ctx context.Context, siteID int, group 
 	if enabled == 0 {
 		return "unavailable", nil
 	}
-	requests, successes, err := perfmetrics.QueryGroupNotificationTenantHealth(ctx, siteID, group, now)
+	requests, successes, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, siteID, group, now, windowSeconds)
 	if err != nil {
 		return "", err
 	}
