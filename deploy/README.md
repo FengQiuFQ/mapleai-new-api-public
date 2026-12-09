@@ -1,5 +1,50 @@
 # Release and rollback
 
+## Active service monitoring
+
+The existing channel-health settings control `monitor_setting.active_monitor_enabled` and
+`monitor_setting.intelligence_enabled`. Active monitoring dispatches availability checks every
+60 seconds and local numeric fingerprint identification of GPT models every hour, using the normal
+adapter/model mapping. Availability uses the channel's test model; identification uses a GPT test
+model, or the first declared GPT model when the test model belongs to another family. Other model
+families do not receive identification requests. Manually disabled channels are skipped; automatically disabled channels
+remain eligible for recovery. Set the existing test concurrency to cover the channel inventory
+within a minute (maximum 32). Each request has a 45-second deadline; an hourly identification cycle
+has a four-minute budget per channel. The scheduled legacy test is
+suppressed while active monitoring is on; manual tests remain available.
+
+Public cards show availability and first-token latency, a refresh countdown, history columns and
+the latest 30 identification results, tested and candidate model names, confidence and sample counts.
+The local fingerprint sampler uses batches of three, stops at 90% confidence after three valid
+samples, and caps numeric requests at ten. Low-confidence numeric evidence can add three behavioral
+requests, whose similarity never replaces numeric probability. Unlisted requested model names and
+insufficient samples remain unconfirmed. It does not send credentials to an external audit service.
+Probe storage contains metadata, never prompts, answers, URLs or
+credentials; public results contain no channel IDs or provider configuration. Missing, unsupported
+or incomplete evidence is not a confirmed outage or model substitution. Active samples feed the
+existing continuous 10-minute-hide / 2-minute-recovery discovery rule for cards, APIs and model
+listing. Cache statistics remain internal and do not color the availability columns.
+
+The new probe tables migrate through the normal release shadow. Verify the first availability
+cycle and first identification cycle after enabling both options; retain the pre-release PostgreSQL
+restore point. Turning monitoring off restores the existing observed-request status path.
+
+Administrators use Channels → Edit channel → Routing → Channel monitoring to opt each channel
+into availability probing and GPT-only hourly identification independently. Both flags live in the
+existing channel settings JSON; missing flags inherit enabled behavior. The identification switch
+is shown only when a GPT model is configured, and the server enforces the same family restriction.
+The existing Group display → Visible switch controls service status, API discovery and model
+listing independently; manual hiding is never undone by an automatic recovery. Turning off all
+availability probes in a group clears its automatic-hide decision and keeps observed traffic
+statistics available.
+
+Channel internal names identify private routes for administrators. API keys, service status and
+the model catalog use the public group name and description instead. Edit a selected group
+directly in the channel's Routing section, or use Group display. Saving updates every route sharing
+that group without changing the stable routing value, existing keys, prices or rotation rules.
+The public identification section is labelled “实时降智监测”; mismatched results display “不符”.
+These labels do not change the hourly identification schedule.
+
 The root `VERSION` file is the single product-version source, beginning with `2.9.3`. Update it in the release commit and create the matching `v2.9.3`-style tag after validation. Docker builds inject this value into both the frontend and Go backend; Docker image tags and the frontend package version are independent packaging metadata. Preserve the release's full `target.sha` and `org.opencontainers.image.revision` image label to distinguish builds of the same product version. The release entrypoints retain their short-SHA fallback only for historical commits with an empty `VERSION`.
 
 `mapleai-release.sh` is the deployment gate for the existing `new-api` compose service. Install all `mapleai-*.sh` and `mapleai-postgres-config.py` together. Dependencies: Bash, Git, Docker Compose v2 with JSON config output, Python 3, SQLite CLI, GNU coreutils and tar. The entrypoint detects PostgreSQL from the running application's actual `SQL_DSN`; SQLite keeps the following existing procedure.

@@ -96,6 +96,11 @@ export function GroupCatalogEditor(props: {
                 props.onChange({ label: event.target.value })
               }
             />
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'This public name and description are shared by API keys, service status and the model catalog.'
+              )}
+            </p>
           </div>
           <div className='space-y-2'>
             <Label htmlFor='catalog-order'>{t('Display order')}</Label>
@@ -120,11 +125,17 @@ export function GroupCatalogEditor(props: {
             <Label htmlFor='catalog-visible'>{t('Visible')}</Label>
             <Switch
               id='catalog-visible'
+              disabled={props.disabled}
               checked={!props.row.hidden}
               onCheckedChange={(visible) =>
                 props.onChange({ hidden: !visible })
               }
             />
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Apply visibility to channel status, API key choices and the model catalog.'
+              )}
+            </p>
           </div>
         </div>
         {props.row.value !== 'auto' && (
@@ -133,6 +144,7 @@ export function GroupCatalogEditor(props: {
               <Label htmlFor='catalog-free-fast'>{t('Free Fast')}</Label>
               <Switch
                 id='catalog-free-fast'
+                disabled={props.disabled}
                 checked={props.row.free_fast_enabled === true}
                 onCheckedChange={(enabled) =>
                   props.onChange({ free_fast_enabled: enabled })

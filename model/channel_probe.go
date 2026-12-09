@@ -1,0 +1,280 @@
+package model
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	ChannelProbeAvailability = "availability"
+	ChannelProbeIntelligence = "intelligence"
+)
+
+var gptProbeModelPattern = regexp.MustCompile(`^(?:openai/)?(?:gpt|chatgpt|codex|o[134])(?:$|[-_.:]|[0-9])`)
+
+// Availability follows TestModel. A mixed channel's hourly identification uses
+// its GPT TestModel, or the first declared GPT model. Private aliases and other
+// model families never trigger identification requests.
+func ChannelProbeModel(channel *Channel, kind string) string {
+	name := strings.TrimSpace(pointerValue(channel.TestModel))
+	models := append([]string{name}, channel.GetModels()...)
+	for _, candidate := range models {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" {
+			continue
+		}
+		if kind == ChannelProbeIntelligence {
+			lower := strings.ToLower(candidate)
+			if !gptProbeModelPattern.MatchString(lower) || strings.Contains(lower, "gpt-image") {
+				continue
+			}
+		}
+		return candidate
+	}
+	return ""
+}
+
+func ChannelProbeEnabled(channel *Channel, kind string) bool {
+	if channel == nil || channel.Status == common.ChannelStatusManuallyDisabled {
+		return false
+	}
+	settings := channel.GetOtherSettings()
+	if kind == ChannelProbeIntelligence {
+		return (settings.ModelDetectionEnabled == nil || *settings.ModelDetectionEnabled) && ChannelProbeModel(channel, kind) != ""
+	}
+	return kind == ChannelProbeAvailability && (settings.AvailabilityProbeEnabled == nil || *settings.AvailabilityProbeEnabled)
+}
+
+// Probe records never retain response text, prompts, URLs or credentials.
+// Membership is captured at dispatch, so moving a channel cannot transfer its
+// historical observations into a different group or tenant.
+type ChannelProbeRun struct {
+	ID                 int64  `gorm:"primaryKey"`
+	ChannelID          int    `gorm:"uniqueIndex:ux_channel_probe_slot,priority:1;not null"`
+	Kind               string `gorm:"size:20;uniqueIndex:ux_channel_probe_slot,priority:2;not null;index:idx_channel_probe_query,priority:2"`
+	Slot               int64  `gorm:"uniqueIndex:ux_channel_probe_slot,priority:3;not null;index"`
+	SubsiteID          int    `gorm:"not null;index:idx_channel_probe_query,priority:1"`
+	StartedAt          int64  `gorm:"index;index:idx_channel_probe_query,priority:3"`
+	DispatchID         string `gorm:"size:36"`
+	FinishedAt         int64
+	Status             string `gorm:"size:20"`
+	Reason             string `gorm:"size:64"`
+	ModelName          string `gorm:"size:128"`
+	Fingerprint        string `gorm:"size:64"`
+	LatencyMs          int64
+	FirstTokenMs       *int64
+	PublicModelName    string `gorm:"size:128"`
+	DetectionMethod    string `gorm:"size:24"`
+	CandidateModel     string `gorm:"size:128"`
+	Confidence         *float64
+	LowConfidence      bool
+	UsedSamples        int
+	ProbeRequests      int
+	BehaviorModel      string `gorm:"size:128"`
+	BehaviorSimilarity *float64
+	ReferenceVersion   string `gorm:"size:40"`
+}
+
+type ChannelProbeGroup struct {
+	RunID     int64  `gorm:"primaryKey;autoIncrement:false"`
+	GroupName string `gorm:"size:64;primaryKey;index"`
+}
+
+func ChannelProbeMigrationModels() []any {
+	return []any{&ChannelProbeRun{}, &ChannelProbeGroup{}}
+}
+
+func ChannelProbeIdentity(channel *Channel) string {
+	value := fmt.Sprintf("%s\x00%s\x00%s\x00%s", ChannelQualityIdentity(channel), channel.Group, channel.Models, pointerValue(channel.TestModel))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(value)))
+}
+
+// The unique slot is reserved before the network call. An uncertain/crashed
+// attempt is not resubmitted by another process during the same interval.
+func ClaimChannelProbe(ctx context.Context, channel *Channel, kind string, slot, now int64, modelName string) (*ChannelProbeRun, bool, error) {
+	if !ChannelProbeEnabled(channel, kind) || (kind == ChannelProbeIntelligence && modelName != ChannelProbeModel(channel, kind)) {
+		return nil, false, nil
+	}
+	groups := ChannelProbeGroups(channel, kind)
+	if len(groups) == 0 {
+		return nil, false, nil
+	}
+	run := &ChannelProbeRun{ChannelID: channel.Id, SubsiteID: channel.SubsiteID, Kind: kind, Slot: slot, StartedAt: now, Status: "running", ModelName: modelName, Fingerprint: ChannelProbeIdentity(channel), DispatchID: common.GetUUID()}
+	claimed := false
+	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(run)
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		var stored ChannelProbeRun
+		if err := tx.Where("channel_id = ? AND kind = ? AND slot = ?", channel.Id, kind, slot).First(&stored).Error; err != nil {
+			return err
+		}
+		if stored.DispatchID != run.DispatchID {
+			return nil
+		}
+		claimed = true
+		for _, name := range groups {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ChannelProbeGroup{RunID: run.ID, GroupName: name}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return run, claimed && err == nil, err
+}
+
+// Public channels are routing groups. A shared physical route is probed once
+// for all of its groups. Monitor switches belong to the physical channel.
+func ChannelProbeGroups(channel *Channel, kind string) []string {
+	groups := make([]string, 0)
+	if !ChannelProbeEnabled(channel, kind) {
+		return groups
+	}
+	for group := range strings.SplitSeq(channel.Group, ",") {
+		group = strings.TrimSpace(group)
+		if group == "" || group == "auto" {
+			continue
+		}
+		groups = append(groups, group)
+	}
+	return groups
+}
+
+func FinishChannelProbe(ctx context.Context, run *ChannelProbeRun) error {
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var channel Channel
+		err := tx.First(&channel, run.ChannelID).Error
+		if err != nil && err != gorm.ErrRecordNotFound {
+			return err
+		}
+		if channel.Id == 0 || channel.SubsiteID != run.SubsiteID || channel.Status == common.ChannelStatusManuallyDisabled || ChannelProbeIdentity(&channel) != run.Fingerprint {
+			run.Status, run.Reason = "inconclusive", "configuration_changed"
+		}
+		return tx.Model(&ChannelProbeRun{}).Where("id = ? AND status = ?", run.ID, "running").Updates(map[string]any{
+			"status": run.Status, "reason": run.Reason, "finished_at": run.FinishedAt,
+			"latency_ms": run.LatencyMs, "first_token_ms": run.FirstTokenMs,
+			"public_model_name": run.PublicModelName, "detection_method": run.DetectionMethod,
+			"candidate_model": run.CandidateModel, "confidence": run.Confidence, "low_confidence": run.LowConfidence,
+			"used_samples": run.UsedSamples, "probe_requests": run.ProbeRequests,
+			"behavior_model": run.BehaviorModel, "behavior_similarity": run.BehaviorSimilarity, "reference_version": run.ReferenceVersion,
+		}).Error
+	})
+}
+
+type ChannelProbeSample struct {
+	ChannelProbeRun
+	GroupName string
+}
+
+// Walk bounds memory even for the 30-day report. Public serializers only see
+// aggregate DTOs built by the caller, never these internal rows.
+func WalkChannelProbeSamples(ctx context.Context, siteID int, groups []string, kind string, start, end int64, visit func(ChannelProbeSample)) error {
+	if len(groups) == 0 {
+		return nil
+	}
+	sites := []int{0}
+	if siteID > 0 {
+		sites = append(sites, siteID)
+	}
+	runs := DB.Model(&ChannelProbeRun{}).Where("subsite_id IN ? AND kind = ? AND started_at >= ? AND started_at <= ?", sites, kind, start, end)
+	memberships := DB.Model(&ChannelProbeGroup{}).Where("group_name IN ?", groups)
+	rows, err := DB.WithContext(ctx).Table("(?) AS probes", runs).
+		Select("probes.*, memberships.group_name").
+		Joins("JOIN (?) AS memberships ON memberships.run_id = probes.id", memberships).
+		Order("probes.started_at DESC, probes.id DESC").Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sample ChannelProbeSample
+		if err := DB.ScanRows(rows, &sample); err != nil {
+			return err
+		}
+		visit(sample)
+	}
+	return rows.Err()
+}
+
+func CleanupChannelProbes(ctx context.Context, cutoff int64) error {
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		old := tx.Model(&ChannelProbeRun{}).Select("id").Where("started_at < ?", cutoff)
+		if err := tx.Where("run_id IN (?)", old).Delete(&ChannelProbeGroup{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("started_at < ?", cutoff).Delete(&ChannelProbeRun{}).Error
+	})
+}
+
+func CurrentProbeChannels(ctx context.Context, siteID int, groups []string) ([]Channel, error) {
+	sites := []int{0}
+	if siteID > 0 {
+		sites = append(sites, siteID)
+	}
+	abilities := DB.Model(&Ability{}).Select("DISTINCT channel_id").Where(map[string]any{"group": groups})
+	var channels []Channel
+	err := DB.WithContext(ctx).Where("subsite_id IN ? AND status <> ?", sites, common.ChannelStatusManuallyDisabled).Where("id IN (?)", abilities).Find(&channels).Error
+	return channels, err
+}
+
+func GroupProbeAvailability(ctx context.Context, siteID int, group string, now int64) (string, error) {
+	availability, _, err := GroupProbeEvidence(ctx, siteID, group, now)
+	return availability, err
+}
+
+func GroupProbeEvidence(ctx context.Context, siteID int, group string, now int64) (string, int64, error) {
+	channels, err := CurrentProbeChannels(ctx, siteID, []string{group})
+	if err != nil {
+		return "", 0, err
+	}
+	identities := map[int]string{}
+	for i := range channels {
+		if ChannelProbeEnabled(&channels[i], ChannelProbeAvailability) {
+			identities[channels[i].Id] = ChannelProbeIdentity(&channels[i])
+		}
+	}
+	if len(identities) == 0 {
+		return "disabled", now, nil
+	}
+	latest := map[int]ChannelProbeRun{}
+	err = WalkChannelProbeSamples(ctx, siteID, []string{group}, ChannelProbeAvailability, now-165, now, func(sample ChannelProbeSample) {
+		if sample.Status == "running" || sample.FinishedAt < now-120 || latest[sample.ChannelID].ID != 0 {
+			return
+		}
+		if identities[sample.ChannelID] == sample.Fingerprint {
+			latest[sample.ChannelID] = sample.ChannelProbeRun
+		}
+	})
+	if err != nil {
+		return "", 0, err
+	}
+	failed := 0
+	var availableAt, unavailableAt int64
+	for _, channel := range channels {
+		value := latest[channel.Id]
+		if value.Status == "available" && channel.Status == common.ChannelStatusEnabled {
+			availableAt = max(availableAt, value.StartedAt)
+		}
+		if value.Status == "unavailable" {
+			failed++
+			if unavailableAt == 0 || value.StartedAt < unavailableAt {
+				unavailableAt = value.StartedAt
+			}
+		}
+	}
+	if availableAt > 0 {
+		return "available", availableAt, nil
+	}
+	if failed == len(identities) {
+		return "unavailable", unavailableAt, nil
+	}
+	return "unknown", now, nil
+}

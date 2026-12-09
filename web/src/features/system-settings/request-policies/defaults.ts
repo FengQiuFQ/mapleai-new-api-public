@@ -23,6 +23,8 @@ export type RetrySettings = {
   AutomaticRetryStatusCodes: string
 }
 export type HealthSettings = {
+  'monitor_setting.active_monitor_enabled': boolean
+  'monitor_setting.intelligence_enabled': boolean
   ChannelDisableThreshold: string
   AutomaticDisableChannelEnabled: boolean
   AutomaticEnableChannelEnabled: boolean
@@ -41,6 +43,8 @@ export type RequestPolicySettings = RetrySettings &
   Pick<ChannelAffinitySettings, keyof ChannelAffinitySettings>
 
 export const defaultRequestPolicySettings: RequestPolicySettings = {
+  'monitor_setting.active_monitor_enabled': false,
+  'monitor_setting.intelligence_enabled': false,
   RetryTimes: 0,
   AutomaticRetryStatusCodes:
     '100-199,300-399,401-407,409-499,500-503,505-523,525-599',

@@ -48,7 +48,7 @@ jobs:
           mkdir -p out
           version="$PRODUCT_VERSION"
           CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X github.com/QuantumNous/new-api/common.Version=$version" -o out/new-api-linux-amd64 .
-          cp LICENSE NOTICE THIRD-PARTY-LICENSES.md SUB2API-LICENSE.txt out/
+          cp LICENSE NOTICE THIRD-PARTY-LICENSES.md SUB2API-LICENSE.txt MODEL-FINGERPRINT-LICENSES.txt SUB2API-GPL-3.0.txt out/
           cp VERSION out/
           printf '%s\n' "$GITHUB_SHA" > out/SOURCE_REVISION
           (cd out && sha256sum new-api-linux-amd64 > SHA256SUMS)

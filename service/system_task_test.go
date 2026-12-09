@@ -31,10 +31,11 @@ func withSystemTaskRegistry(t *testing.T, handlers ...SystemTaskHandler) {
 }
 
 type stubScheduledHandler struct {
-	taskType string
-	enabled  bool
-	interval time.Duration
-	onRun    func(ctx context.Context, task *model.SystemTask, runnerID string)
+	taskType  string
+	enabled   bool
+	interval  time.Duration
+	onRun     func(ctx context.Context, task *model.SystemTask, runnerID string)
+	fromStart bool
 }
 
 type stubSystemTaskRunResult struct {
@@ -54,6 +55,23 @@ func (h *stubScheduledHandler) Run(ctx context.Context, task *model.SystemTask, 
 func (h *stubScheduledHandler) Enabled() bool           { return h.enabled }
 func (h *stubScheduledHandler) Interval() time.Duration { return h.interval }
 func (h *stubScheduledHandler) NewPayload() any         { return nil }
+func (h *stubScheduledHandler) ScheduleFromStart() bool { return h.fromStart }
+
+func TestSystemTaskSchedulerProbeCadenceDoesNotAddExecutionTime(t *testing.T) {
+	truncate(t)
+	handler := &stubScheduledHandler{taskType: "probe_cadence", enabled: true, interval: time.Minute, fromStart: true}
+	withSystemTaskRegistry(t, handler)
+	runSystemTaskScheduler()
+	latest, err := model.GetLatestSystemTask(handler.taskType)
+	require.NoError(t, err)
+	_, claimed, err := model.ClaimSystemTask(latest.ID, handler.taskType, "probe-runner", common.GetTimestamp()+60)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.NoError(t, model.FinishSystemTask(latest.TaskID, "probe-runner", model.SystemTaskStatusSucceeded, nil, ""))
+	require.NoError(t, model.DB.Model(&model.SystemTask{}).Where("id = ?", latest.ID).Update("created_at", common.GetTimestamp()-61).Error)
+	runSystemTaskScheduler()
+	require.EqualValues(t, 2, countSystemTasks(t, handler.taskType), "a just-finished task is due once its dispatch interval elapsed")
+}
 
 func countSystemTasks(t *testing.T, taskType string) int64 {
 	t.Helper()

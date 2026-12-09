@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { Activity, Layers, RefreshCw } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
@@ -29,6 +29,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { GroupNotificationSettings } from '@/features/group-notifications/group-watch-button'
 import { useActorScope } from '@/hooks/use-actor-scope'
+import { useCountdown } from '@/hooks/use-countdown'
 import { api, type getUserGroups } from '@/lib/api'
 import dayjs from '@/lib/dayjs'
 import {
@@ -74,8 +75,23 @@ export function ServiceStatus(props: ServiceStatusProps) {
         ).data
       ),
     meta: { errorToast: false },
+    refetchInterval: REFRESH_INTERVAL_MS,
   })
   const data = statusQuery.data
+  const { secondsLeft, start } = useCountdown({ initialSeconds: 60 })
+  useEffect(() => {
+    if (statusQuery.dataUpdatedAt > 0) {
+      start(
+        Math.max(
+          1,
+          Math.ceil(
+            (REFRESH_INTERVAL_MS - (Date.now() - statusQuery.dataUpdatedAt)) /
+              1000
+          )
+        )
+      )
+    }
+  }, [statusQuery.dataUpdatedAt, start])
   const groupInfo = groupsQuery.data?.data
   const sections = useMemo(() => {
     const groups = orderGroupsForDisplay(data?.groups ?? [])
@@ -128,16 +144,17 @@ export function ServiceStatus(props: ServiceStatusProps) {
   } else {
     content = (
       <div className='space-y-7'>
-        {data.overall.request_count === 0 && (
-          <p
-            role='status'
-            className='text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-3 text-sm'
-          >
-            <Activity aria-hidden='true' className='size-4 shrink-0' />
-            <span>{t('No traffic in this period yet')}</span> ·{' '}
-            <span>{t('No data is different from an outage.')}</span>
-          </p>
-        )}
+        {data.overall.request_count === 0 &&
+          data.coverage_kind !== 'active_probes' && (
+            <p
+              role='status'
+              className='text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-3 text-sm'
+            >
+              <Activity aria-hidden='true' className='size-4 shrink-0' />
+              <span>{t('No traffic in this period yet')}</span> ·{' '}
+              <span>{t('No data is different from an outage.')}</span>
+            </p>
+          )}
         {sections.map((section) => (
           <section
             key={section.platform}
@@ -168,6 +185,11 @@ export function ServiceStatus(props: ServiceStatusProps) {
                     ratio={groupInfo?.[group.group]?.ratio}
                     platform={section.platform}
                     label={groupInfo?.[group.group]?.label}
+                    activeProbes={
+                      data.coverage_kind === 'active_probes' &&
+                      group.active_probe_enabled !== false
+                    }
+                    countdownSeconds={secondsLeft}
                     free_fast_enabled={
                       groupInfo?.[group.group]?.free_fast_enabled
                     }
@@ -206,7 +228,9 @@ export function ServiceStatus(props: ServiceStatusProps) {
               </TabsList>
             </Tabs>
             <p className='text-muted-foreground text-xs'>
-              {t('Measured on live requests')}
+              {data?.coverage_kind === 'active_probes'
+                ? t('Active checks every 60 seconds')
+                : t('Measured on live requests')}
             </p>
           </div>
           <div className='flex flex-wrap items-center gap-4'>
@@ -239,9 +263,11 @@ export function ServiceStatus(props: ServiceStatusProps) {
         <div className='w-full'>
           <div className='text-muted-foreground mb-5 flex flex-wrap items-center justify-between gap-2 text-xs'>
             <p>
-              {t(
-                'Availability and latency of the model groups your account can use, measured on live requests.'
-              )}
+              {data?.coverage_kind === 'active_probes'
+                ? t('Availability and first-token latency from active checks.')
+                : t(
+                    'Availability and latency of the model groups your account can use, measured on live requests.'
+                  )}
             </p>
             {statusQuery.dataUpdatedAt > 0 && (
               <p className='tabular-nums'>

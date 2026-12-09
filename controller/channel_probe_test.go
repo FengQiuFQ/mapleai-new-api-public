@@ -1,0 +1,245 @@
+package controller
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/stretchr/testify/require"
+)
+
+func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *testing.T) {
+	setupSecurityEnrollmentTest(t)
+	preserveGroupCatalog(t)
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	settings := operation_setting.GetMonitorSetting()
+	previous := *settings
+	settings.ActiveMonitorEnabled = true
+	t.Cleanup(func() { *settings = previous })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{}`, "group_catalog.auto_hidden": `{}`}))
+	db := model.DB
+	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}, &model.SystemTask{}}, model.ChannelProbeMigrationModels()...) {
+		require.NoError(t, db.AutoMigrate(entity))
+	}
+	channel := model.Channel{Type: constant.ChannelTypeOpenAI, Key: "visibility-fixture", Name: "Availability", Group: "default", Models: "fixture-model", Status: common.ChannelStatusEnabled}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "fixture-model", ChannelId: channel.Id, Enabled: true}).Error)
+	ctx := context.Background()
+	anchor := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC).Unix()
+	write := func(at int64, status string) {
+		run, claimed, err := model.ClaimChannelProbe(ctx, &channel, model.ChannelProbeAvailability, at-at%60, at, channel.Models)
+		require.NoError(t, err)
+		require.True(t, claimed)
+		run.Status, run.FinishedAt = status, at
+		require.NoError(t, model.FinishChannelProbe(ctx, run))
+	}
+	for elapsed := int64(0); elapsed <= 600; elapsed += 30 {
+		if elapsed%60 == 0 {
+			write(anchor+elapsed, "unavailable")
+		}
+		require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+elapsed))
+		require.Equal(t, elapsed < 600, service.IsGroupPubliclyVisible("default"))
+	}
+	require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+720))
+	require.False(t, service.IsGroupPubliclyVisible("default"), "a gap preserves hiding and interrupts a recovery streak")
+	for elapsed := int64(0); elapsed <= 120; elapsed += 30 {
+		if elapsed%60 == 0 {
+			write(anchor+750+elapsed, "available")
+		}
+		require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+750+elapsed))
+		require.Equal(t, elapsed < 120, system_setting.IsGroupAutomaticallyHidden("0:default"))
+	}
+	require.True(t, service.IsGroupPubliclyVisible("default"))
+}
+
+func TestChannelProbeResponseRequiresSuccessfulTerminalAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, answer string
+		complete           bool
+	}{
+		{"chat", `{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}`, "OK", true},
+		{"chat stream", "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n", "OK", true},
+		{"responses", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n", "OK", true},
+		{"claude", "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\ndata: {\"type\":\"message_stop\"}\n", "OK", true},
+		{"gemini", `{"candidates":[{"content":{"parts":[{"text":"hidden reasoning","thought":true},{"text":"OK"}]},"finishReason":"STOP"}]}`, "OK", true},
+		{"truncated", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n", "partial", false},
+		{"disconnected", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n", "partial", false},
+		{"failed", `{"status":"failed","output":[]}`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			answer, complete := channelProbeAnswer([]byte(tc.body))
+			require.Equal(t, tc.answer, answer)
+			require.Equal(t, tc.complete, complete)
+		})
+	}
+}
+
+func TestChannelProbeResponseLimitCancelsWhileStreaming(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	recorder := &channelProbeResponseRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+	_, err := recorder.WriteString(strings.Repeat("x", 128<<10))
+	require.NoError(t, err)
+	_, err = recorder.Write([]byte("overflow"))
+	require.Error(t, err)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	require.Equal(t, 128<<10, recorder.Body.Len())
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	recorder = &channelProbeResponseRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel, limit: 4 << 20}
+	_, err = recorder.WriteString(strings.Repeat("x", 256<<10))
+	require.NoError(t, err, "a valid numeric SSE sample can exceed the tiny availability-probe cap")
+	_, err = recorder.WriteString(strings.Repeat("x", 4<<20))
+	require.Error(t, err)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	require.Equal(t, 256<<10, recorder.Body.Len())
+}
+
+func TestChannelProbeUsesNativeProtocolAndConfiguredTestModel(t *testing.T) {
+	for _, tc := range []struct {
+		channelType int
+		name        string
+		endpoint    constant.EndpointType
+		text        bool
+	}{
+		{constant.ChannelTypeOpenAI, "gpt-5.2-codex", constant.EndpointTypeOpenAIResponse, true},
+		{constant.ChannelTypeAnthropic, "claude-sonnet", constant.EndpointTypeAnthropic, true},
+		{constant.ChannelTypeGemini, "gemini-pro", constant.EndpointTypeGemini, true},
+		{constant.ChannelTypeOpenAI, "gpt-image-1", constant.EndpointTypeImageGeneration, false},
+	} {
+		channel := &model.Channel{Type: tc.channelType, Models: "unused", TestModel: &tc.name}
+		name, endpoint, text := channelProbeTarget(channel, model.ChannelProbeAvailability)
+		require.Equal(t, tc.name, name)
+		require.Equal(t, string(tc.endpoint), endpoint)
+		require.Equal(t, tc.text, text)
+	}
+	req := &dto.OpenAIResponsesRequest{Model: "fixture"}
+	applyChannelProbeRequest(req, &channelProbeRequest{Prompt: "fixture question", MaxTokens: 8192})
+	require.Contains(t, string(req.Input), "fixture question")
+	require.EqualValues(t, 8192, *req.MaxOutputTokens)
+}
+
+func TestChannelProbePreservesConfiguredResponseTimeThreshold(t *testing.T) {
+	previous := common.AutomaticDisableChannelEnabled
+	t.Cleanup(func() { common.AutomaticDisableChannelEnabled = previous })
+	common.AutomaticDisableChannelEnabled = true
+	require.Nil(t, channelTestResponseTimeError(10000, 0))
+	require.Nil(t, channelTestResponseTimeError(1000, 1000))
+	err := channelTestResponseTimeError(1001, 1000)
+	require.NotNil(t, err)
+	require.Equal(t, types.ErrorCodeChannelResponseTimeExceeded, err.GetErrorCode())
+	common.AutomaticDisableChannelEnabled = false
+	require.Nil(t, channelTestResponseTimeError(1001, 1000))
+}
+
+func TestChannelProbeAdminControlsSeparateDetectionFromPublicVisibility(t *testing.T) {
+	setupSecurityEnrollmentTest(t)
+	preserveGroupCatalog(t)
+	settings := operation_setting.GetMonitorSetting()
+	previous := *settings
+	settings.ActiveMonitorEnabled = true
+	t.Cleanup(func() { *settings = previous })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"group_catalog.entries":     `{"hidden":{"hidden":true},"unchecked":{}}`,
+		"group_catalog.auto_hidden": `{"0:hidden":true,"0:unchecked":true}`,
+	}))
+	channel := &model.Channel{Group: "hidden,unchecked", Status: common.ChannelStatusEnabled, Models: "gpt-4o", OtherSettings: `{"model_detection_enabled":false}`}
+	require.Equal(t, []string{"hidden", "unchecked"}, model.ChannelProbeGroups(channel, model.ChannelProbeAvailability))
+	require.Empty(t, model.ChannelProbeGroups(channel, model.ChannelProbeIntelligence))
+	require.False(t, service.IsGroupPubliclyVisible("hidden"), "manual hiding takes precedence even when probes are off")
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"group_catalog.entries": `{"hidden":{"hidden":false},"unchecked":{}}`,
+	}))
+	require.NoError(t, service.RefreshGroupVisibility(context.Background(), 6000))
+	require.True(t, service.IsGroupPubliclyVisible("hidden"), "disabled probing does not keep stale automatic hiding")
+	state, _, err := model.GroupProbeEvidence(context.Background(), 0, "hidden", 6000)
+	require.NoError(t, err)
+	require.Equal(t, "disabled", state)
+}
+
+func TestChannelProbeSendsRealAdapterRequestsWithMappingAndMeasuresFirstToken(t *testing.T) {
+	user, _ := setupSecurityEnrollmentTest(t)
+	previousTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = previousTimeout })
+	previousRatios := ratio_setting.ModelRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previousRatios)) })
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"gpt-4o-mini":0.1}`))
+	service.InitHttpClient()
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}))
+	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	for _, tc := range []struct {
+		endpoint string
+		chunks   int
+	}{
+		{string(constant.EndpointTypeOpenAI), 1},
+		{string(constant.EndpointTypeOpenAIResponse), 1},
+		{string(constant.EndpointTypeOpenAI), 2500},
+	} {
+		endpoint := tc.endpoint
+		t.Run(fmt.Sprintf("%s/%d", endpoint, tc.chunks), func(t *testing.T) {
+			requests := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := common.DecodeJson(r.Body, &body); err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				require.Equal(t, "fixture-mapped-model", body["model"])
+				require.Equal(t, "Bearer probe-fixture-key", r.Header.Get("Authorization"))
+				requests <- r.URL.Path
+				w.Header().Set("Content-Type", "text/event-stream")
+				if endpoint == string(constant.EndpointTypeOpenAI) {
+					for range tc.chunks {
+						fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"}}]}\n\n")
+					}
+					fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\ndata: [DONE]\n\n")
+				} else {
+					fmt.Fprint(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\",\"output_index\":0,\"content_index\":0}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fixture\",\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"id\":\"msg_fixture\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}],\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}\n\n")
+				}
+				w.(http.Flusher).Flush()
+			}))
+			defer server.Close()
+			mapping := `{"gpt-4o-mini":"fixture-mapped-model"}`
+			channel := &model.Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "Probe fixture", Key: "probe-fixture-key", BaseURL: &server.URL, Group: "default", Models: "gpt-4o-mini", ModelMapping: &mapping}
+			require.NoError(t, model.DB.Create(channel).Error)
+			result := testChannelWithProbe(context.Background(), channel, user.Id, "gpt-4o-mini", endpoint, true, &channelProbeRequest{Prompt: "Reply with only OK.", MaxTokens: 8192})
+			require.NoError(t, result.localErr)
+			require.Nil(t, result.newAPIError)
+			answer, complete := channelProbeAnswer(result.response)
+			require.True(t, complete)
+			require.Equal(t, strings.Repeat("OK", tc.chunks), answer)
+			if tc.chunks > 1 {
+				require.Greater(t, len(result.response), 128<<10, "long fingerprint streams must survive both recording and bounded readback")
+			}
+			require.NotNil(t, result.firstTokenMs)
+			require.GreaterOrEqual(t, *result.firstTokenMs, int64(0))
+			select {
+			case path := <-requests:
+				if endpoint == string(constant.EndpointTypeOpenAI) {
+					require.Equal(t, "/v1/chat/completions", path)
+				} else {
+					require.Equal(t, "/v1/responses", path)
+				}
+			default:
+				t.Fatal("probe did not reach the real local HTTP server")
+			}
+		})
+	}
+}

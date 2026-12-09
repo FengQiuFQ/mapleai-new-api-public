@@ -54,6 +54,23 @@ export type ChannelDisplayGroup = {
   enabled: number
 }
 
+// Routing values stay stable when administrators change user-facing names.
+// Preserve selected legacy groups even if they have left the current catalog.
+export function getChannelGroupOptions(
+  available: readonly string[],
+  selected: readonly string[],
+  catalog: readonly ChannelGroupDisplay[]
+) {
+  const displays = new Map(catalog.map((group) => [group.value, group]))
+  return [...new Set([...available, ...selected])].map((value) => ({
+    value,
+    label: displays.get(value)?.label || value,
+    hint:
+      displays.get(value)?.description ??
+      displays.get(value)?.default_description,
+  }))
+}
+
 export function groupChannelsForDisplay(
   channels: readonly Pick<Channel, 'id' | 'group' | 'status'>[],
   catalog: readonly ChannelGroupDisplay[]

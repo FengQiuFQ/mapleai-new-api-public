@@ -1,0 +1,103 @@
+name: Active channel monitor regression
+
+on:
+  pull_request:
+    paths:
+      - 'model/channel_probe*.go'
+      - 'controller/channel_probe*.go'
+      - 'controller/channel-test.go'
+      - 'controller/system_task_handlers.go'
+      - 'model/main.go'
+      - 'model/request_policy.go'
+      - 'service/group_visibility.go'
+      - 'service/system_task.go'
+      - 'pkg/modelfingerprint/**'
+      - 'controller/group_catalog.go'
+      - 'setting/system_setting/maple_group_catalog.go'
+      - 'pkg/perf_metrics/channel_probe*.go'
+      - 'pkg/perf_metrics/maple_service_status.go'
+      - 'pkg/perf_metrics/service_status_report.go'
+      - 'relaykit/dto/channel_settings.go'
+      - 'setting/operation_setting/monitor_setting.go'
+      - '.github/workflows/channel-monitor-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: channel-monitor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  databases:
+    if: github.repository == 'FengQiuFQ/mapleai-new-api-public'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOWORK: 'off'
+      TEST_MYSQL_DSN: 'root:monitor_fixture@tcp(127.0.0.1:3306)/monitor_test?charset=utf8mb4&parseTime=True&loc=Local'
+      TEST_POSTGRES_DSN: 'postgres://postgres:monitor_fixture@127.0.0.1:5432/monitor_test?sslmode=disable'
+    services:
+      mysql:
+        image: mysql:8.0.46
+        env:
+          MYSQL_ROOT_PASSWORD: monitor_fixture
+          MYSQL_DATABASE: monitor_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pmonitor_fixture"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+      postgres:
+        image: postgres:16.16
+        env:
+          POSTGRES_PASSWORD: monitor_fixture
+          POSTGRES_DB: monitor_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d monitor_test"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            relaykit/go.sum
+            tokenkit/go.sum
+            pluginkit/go.sum
+      - name: Prepare frontend embed
+        run: mkdir -p web/dist && touch web/dist/index.html
+      - name: Check migrations, slot deduplication and real probe visibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! go test -json -count=2 -timeout=8m -run '^TestChannelProbeDatabaseMatrix$' ./model > monitor-model.jsonl; then
+            cat monitor-model.jsonl
+            exit 1
+          fi
+          for dialect in sqlite mysql postgres; do
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic$' ./controller > "monitor-http-${dialect}.jsonl"; then
+              cat "monitor-http-${dialect}.jsonl"
+              exit 1
+            fi
+          done
+      - name: Check model fingerprint reference parity and sampling bounds
+        run: go test -count=1 -timeout=8m ./pkg/modelfingerprint
+      - name: Require two actual passes on every database
+        if: always()
+        shell: python
+        run: |
+          import collections, glob, json, pathlib
+          files = glob.glob('monitor-*.jsonl')
+          assert len(files) == 4, 'Every model and HTTP database run must finish'
+          for name in sorted(files):
+              events = [json.loads(line) for line in pathlib.Path(name).read_text().splitlines()]
+              assert not any(event.get('Action') in ('fail', 'skip') for event in events), name
+              counts = collections.Counter(event['Test'] for event in events if event.get('Action') == 'pass' and event.get('Test'))
+              required = ['TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic']
+              if name == 'monitor-model.jsonl':
+                  required = [f'TestChannelProbeDatabaseMatrix/{dialect}' for dialect in ['sqlite', 'mysql', 'postgres']]
+              assert all(counts[test] == 2 for test in required), (name, counts)
+              print(f'{name}: {sum(counts.values())} passing events, repeat=2, no failures or skips')

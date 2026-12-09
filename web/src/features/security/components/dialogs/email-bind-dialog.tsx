@@ -123,6 +123,11 @@ export function EmailBindDialog(props: EmailBindDialogProps) {
     const now = Date.now() / 1000
     resend.start(Math.max(1, Math.ceil(next.resend_at - now)))
     deadline.start(Math.max(1, Math.ceil(next.expires_at - now)))
+    toast.success(t('Verification code sent! Please check your email.'), {
+      description: t(
+        'If you do not see the email, please check your spam folder.'
+      ),
+    })
   }
   const submit = async (values: EmailBindingValues) => {
     if (!flow) {
@@ -174,7 +179,6 @@ export function EmailBindDialog(props: EmailBindDialogProps) {
     )
     if (result) {
       applyFlow(result)
-      toast.success(t('Verification code sent! Please check your email.'))
     }
   }
   const restart = () => {

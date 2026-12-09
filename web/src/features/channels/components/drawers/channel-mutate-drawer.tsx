@@ -102,7 +102,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { SecureVerificationDialog } from '@/features/auth/secure-verification'
@@ -210,6 +209,8 @@ import {
   nextTaskPluginBaseUrl,
 } from '../../lib/task-plugin-base-url'
 import type { Channel } from '../../types'
+import { ChannelGroupFields } from '../channel-group-fields'
+import { ChannelMonitorFields } from '../channel-monitor-fields'
 import { ChannelPluginExtensions } from '../channel-plugin-extensions'
 import { ChannelQuickOptions } from '../channel-quick-options'
 import { ChannelTypeLogo } from '../channel-type-badge'
@@ -358,6 +359,8 @@ const SENSITIVE_FORM_FIELDS = [
   'explicit_cache_upstream',
   'explicit_cache_upstream_max_ttl_seconds',
   'upstream_model_update_check_enabled',
+  'availability_probe_enabled',
+  'model_detection_enabled',
   'upstream_model_update_auto_sync_enabled',
   'upstream_model_update_ignored_models',
   'plugin_config',
@@ -643,7 +646,6 @@ export function ChannelMutateDrawer({
   const multiKeyMode = formValues.multi_key_mode
   const multiKeyType = formValues.multi_key_type
   const keyMode = formValues.key_mode
-  const currentGroups = formValues.group
   const currentType = formValues.type
   const baseUrlPlaceholder = [CHANNEL_TYPE_VLLM, CHANNEL_TYPE_SGLANG].includes(
     currentType
@@ -802,16 +804,6 @@ export function ChannelMutateDrawer({
     () => prefillGroupsData?.data || [],
     [prefillGroupsData]
   )
-
-  // Transform groups to multi-select options
-  const groupOptions = useMemo(() => {
-    if (!groupsData?.data) return []
-    const allGroups = new Set([...groupsData.data, ...(currentGroups || [])])
-    return [...allGroups].map((group) => ({
-      value: group,
-      label: group,
-    }))
-  }, [groupsData, currentGroups])
 
   // Parse current models as array
   const currentModelsArray = useMemo(
@@ -2742,10 +2734,15 @@ export function ChannelMutateDrawer({
             name='name'
             render={({ field }) => (
               <FormItem>
-                <FormLabel required>{t('Name')}</FormLabel>
+                <FormLabel required>{t('Internal channel name')}</FormLabel>
                 <FormControl>
                   <Input placeholder={t(FIELD_PLACEHOLDERS.NAME)} {...field} />
                 </FormControl>
+                <FormDescription>
+                  {t(
+                    'Internal route name for administrators. User-facing names are configured in public channel groups.'
+                  )}
+                </FormDescription>
                 <FormMessage />
               </FormItem>
             )}
@@ -3701,35 +3698,11 @@ export function ChannelMutateDrawer({
             </div>
           </div>
 
-          <div className='border-border/60 rounded-lg border p-4'>
-            <FormField
-              control={form.control}
-              name='group'
-              render={({ field }) => (
-                <FormItem className='space-y-3'>
-                  <div className='space-y-1'>
-                    <FormLabel required>{t('Groups')}</FormLabel>
-                    <FormDescription>
-                      {t(FIELD_DESCRIPTIONS.GROUP)}
-                    </FormDescription>
-                  </div>
-                  <FormControl>
-                    {isLoadingGroups ? (
-                      <Skeleton className='h-10 w-full' />
-                    ) : (
-                      <MultiSelect
-                        options={groupOptions}
-                        selected={field.value}
-                        onChange={field.onChange}
-                        placeholder={t(FIELD_PLACEHOLDERS.GROUP)}
-                      />
-                    )}
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
+          <ChannelGroupFields
+            groups={groupsData?.data ?? []}
+            loading={isLoadingGroups}
+            open={open && !showProviderPicker}
+          />
         </div>
       </ChannelModelsSection>
     </div>
@@ -5018,6 +4991,7 @@ export function ChannelMutateDrawer({
             ) : null}
             {redirectPanelActive ? redirectPanelNotice : modelMappingFields}
             {routingFields}
+            <ChannelMonitorFields disabled={sensitiveLocked || isSubmitting} />
           </>
         }
         request={

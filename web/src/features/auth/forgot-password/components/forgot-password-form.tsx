@@ -81,7 +81,11 @@ export function ForgotPasswordForm({
       if (res?.success) {
         form.reset()
         startCountdown()
-        toast.success(t('Reset email sent, please check your inbox'))
+        toast.success(t('Reset email sent, please check your inbox'), {
+          description: t(
+            'If you do not see the email, please check your spam folder.'
+          ),
+        })
       } else {
         verification.handleFailure(res)
         handleServerError(

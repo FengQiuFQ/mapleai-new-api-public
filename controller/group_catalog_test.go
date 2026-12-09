@@ -259,6 +259,13 @@ func TestGroupCatalogSavePersistsDisplayWithoutChangingPrices(t *testing.T) {
 	require.Contains(t, stored.Value, "Public display")
 	require.Equal(t, "Public display", system_setting.GetGroupDisplay(document.Groups[0].Value).Label)
 	require.Equal(t, &description, system_setting.GetGroupDisplay(document.Groups[0].Value).Description)
+	// Existing API keys read the current public projection, not the internal
+	// physical channel name or a label captured when the key was created.
+	key := &model.Token{Group: document.Groups[0].Value}
+	public := buildMaskedTokenResponse(key).GroupDisplay
+	require.Equal(t, "Public display", public.Label)
+	require.Equal(t, description, public.Description)
+	require.Equal(t, document.Groups[0].Value, key.Group)
 	require.NotEqual(t, document.Revision, currentGroupCatalog().Revision)
 	require.JSONEq(t, beforePrices, ratio_setting.GroupRatio2JSONString())
 	require.JSONEq(t, beforeUsable, setting.UserUsableGroups2JSONString())

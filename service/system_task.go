@@ -382,7 +382,11 @@ func runSystemTaskSchedulerContext(ctx context.Context) {
 			if latest.Status == model.SystemTaskStatusPending || latest.Status == model.SystemTaskStatusRunning {
 				continue // an active row already exists
 			}
-			if now-latest.UpdatedAt < int64(scheduled.Interval().Seconds()) {
+			lastScheduledAt := latest.UpdatedAt
+			if schedule, ok := scheduled.(interface{ ScheduleFromStart() bool }); ok && schedule.ScheduleFromStart() {
+				lastScheduledAt = latest.CreatedAt
+			}
+			if now-lastScheduledAt < int64(scheduled.Interval().Seconds()) {
 				continue // not due yet
 			}
 		}

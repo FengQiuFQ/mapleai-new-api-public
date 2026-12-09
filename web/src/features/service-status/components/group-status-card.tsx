@@ -25,6 +25,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Card } from '@/components/ui/card'
 import { GroupWatchButton } from '@/features/group-notifications/group-watch-button'
 import { formatLatency } from '@/features/performance-metrics/lib/format'
+import dayjs from '@/lib/dayjs'
 import { formatPercent } from '@/lib/format'
 import type { FreeFastSchedule } from '@/lib/free-fast'
 import { GROUP_PLATFORM_INFO, type GroupPlatform } from '@/lib/group-provider'
@@ -35,10 +36,10 @@ import {
   getServiceHealth,
   getServiceHealthLabel,
   getLatestMeasuredStats,
-  isLowCacheRate,
   SERVICE_HEALTH_BADGE_VARIANT,
 } from '../lib/status'
 import type { ServiceStatusGroup } from '../types'
+import { QualityHistory } from './quality-history'
 import { StatusStrip } from './status-strip'
 
 interface GroupStatusCardProps extends FreeFastSchedule {
@@ -50,6 +51,8 @@ interface GroupStatusCardProps extends FreeFastSchedule {
   ratio?: number | string
   platform: GroupPlatform
   label?: string
+  countdownSeconds?: number
+  activeProbes?: boolean
 }
 
 export function GroupStatusCard(props: GroupStatusCardProps) {
@@ -115,47 +118,53 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
         </div>
       </div>
 
-      <dl className='grid grid-cols-3 gap-3 py-6'>
-        <GroupMetric
-          label={t('Cache hit rate')}
-          value={
-            latest.cache_rate == null
-              ? '—'
-              : formatPercent(latest.cache_rate * 100)
-          }
-          lowCache={isLowCacheRate(latest)}
-        />
+      <dl className='grid grid-cols-2 gap-3 py-6'>
         <GroupMetric
           label={t('Availability')}
           value={availability == null ? '—' : formatPercent(availability)}
           criticalAvailability={availability != null && availability < 30}
         />
         <GroupMetric
-          label={t('P50 first token')}
+          label={t('First token')}
           value={formatLatency(latest.p50_ttft_ms ?? Number.NaN)}
         />
       </dl>
 
-      <p className='text-muted-foreground mb-3 flex flex-wrap justify-between gap-1 text-[11px]'>
-        <span>
-          {t('Latest time window')} ·{' '}
-          {t('{{count}} latency samples', {
-            count: latest.latency_sample_count ?? 0,
-          })}
-        </span>
-        <span>
-          {t('P50 latency')}{' '}
-          {formatLatency(latest.p50_latency_ms ?? Number.NaN)}
-        </span>
-      </p>
+      {props.activeProbes ? (
+        <p className='text-muted-foreground mb-3 text-[11px] tabular-nums'>
+          {t('Latest check')} ·{' '}
+          {props.group.last_probe_at
+            ? dayjs.unix(props.group.last_probe_at).format('HH:mm:ss')
+            : '—'}
+        </p>
+      ) : (
+        <p className='text-muted-foreground mb-3 flex flex-wrap justify-between gap-1 text-[11px]'>
+          <span>
+            {t(props.activeProbes ? 'Latest check' : 'Latest time window')} ·{' '}
+            {t('{{count}} latency samples', {
+              count: latest.latency_sample_count ?? 0,
+            })}
+          </span>
+        </p>
+      )}
 
       <div className='mt-auto border-t pt-4'>
         <div className='text-muted-foreground mb-2 flex items-center justify-between gap-2 text-xs'>
           <span>
-            {t('{{count}} time windows', { count: props.group.buckets.length })}
+            {props.activeProbes
+              ? t('Recent {{count}} records', {
+                  count: props.group.buckets.length,
+                })
+              : t('{{count}} time windows', {
+                  count: props.group.buckets.length,
+                })}
           </span>
           <span className='tabular-nums'>
-            {t('{{count}} requests', { count: props.group.request_count })}
+            {props.activeProbes
+              ? t('Refresh in {{seconds}}s', {
+                  seconds: props.countdownSeconds ?? 60,
+                })
+              : t('{{count}} requests', { count: props.group.request_count })}
           </span>
         </div>
         <StatusStrip
@@ -172,6 +181,10 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
           <span>{t('Now')}</span>
         </div>
       </div>
+      <QualityHistory
+        enabled={props.group.quality_enabled}
+        events={props.group.quality_history}
+      />
     </Card>
   )
 }
@@ -179,14 +192,13 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
 function GroupMetric(props: {
   label: string
   value: string
-  lowCache?: boolean
   criticalAvailability?: boolean
 }) {
   return (
     <div className='min-w-0'>
       <dt className='text-muted-foreground truncate text-xs'>{props.label}</dt>
       <dd
-        className={`mt-2 truncate text-xl font-semibold tracking-tight tabular-nums ${props.lowCache ? 'text-black dark:text-white' : ''} ${props.criticalAvailability ? 'inline-flex rounded-md bg-gray-950 px-1.5 text-white ring-1 ring-gray-950/15 dark:bg-black dark:text-rose-400 dark:ring-rose-500/50' : ''}`}
+        className={`mt-2 truncate text-xl font-semibold tracking-tight tabular-nums ${props.criticalAvailability ? 'inline-flex rounded-md bg-gray-950 px-1.5 text-white ring-1 ring-gray-950/15 dark:bg-black dark:text-rose-400 dark:ring-rose-500/50' : ''}`}
       >
         {props.value}
       </dd>

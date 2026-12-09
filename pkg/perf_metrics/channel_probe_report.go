@@ -1,0 +1,209 @@
+package perfmetrics
+
+import (
+	"context"
+	"time"
+
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+)
+
+type ServiceQualityEvent struct {
+	EventID            string   `json:"event_id"`
+	CheckedAt          int64    `json:"checked_at"`
+	Status             string   `json:"status"`
+	Reason             string   `json:"reason,omitempty"`
+	TestedModel        string   `json:"tested_model,omitempty"`
+	CandidateModel     string   `json:"candidate_model,omitempty"`
+	Method             string   `json:"method,omitempty"`
+	Confidence         *float64 `json:"confidence,omitempty"`
+	LowConfidence      bool     `json:"low_confidence"`
+	UsedSamples        int      `json:"used_samples"`
+	BehaviorModel      string   `json:"behavior_model,omitempty"`
+	BehaviorSimilarity *float64 `json:"behavior_similarity,omitempty"`
+}
+
+// Cache facts continue to describe customer traffic. Availability and latency
+// describe independent probes; a tiny probe prompt cannot measure cache use.
+func probeStatusStats(samples model.ServiceStatusMetric, traffic ServiceStatusStats) ServiceStatusStats {
+	stats := statusStatsFromSamples([]model.ServiceStatusMetric{samples})
+	stats.MinimumSample = 1
+	stats.CacheRate = traffic.CacheRate
+	stats.CacheReadTokens, stats.CacheTotalTokens = traffic.CacheReadTokens, traffic.CacheTotalTokens
+	stats.CacheFilteredReadTokens, stats.CacheFilteredTotalTokens = traffic.CacheFilteredReadTokens, traffic.CacheFilteredTotalTokens
+	stats.CacheUserCount, stats.CacheExcludedUserCount = traffic.CacheUserCount, traffic.CacheExcludedUserCount
+	return stats
+}
+
+func probeSampleMetric(run model.ChannelProbeRun) model.ServiceStatusMetric {
+	value := model.ServiceStatusMetric{}
+	if run.Status != "available" && run.Status != "unavailable" {
+		return value
+	}
+	value.RequestCount = 1
+	if run.Status == "available" {
+		value.SuccessCount, value.LatencyCount, value.LatencySumMs = 1, 1, run.LatencyMs
+		value.LatencyHistogram = sampleHistogram(run.LatencyMs)
+		if run.FirstTokenMs != nil && *run.FirstTokenMs >= 0 {
+			value.TtftCount, value.TtftSumMs = 1, *run.FirstTokenMs
+			value.TtftHistogram = sampleHistogram(*run.FirstTokenMs)
+		}
+	}
+	return value
+}
+
+func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, now time.Time, result ServiceStatus) (ServiceStatus, error) {
+	type bucketKey struct {
+		group string
+		at    int64
+	}
+	buckets := map[bucketKey]model.ServiceStatusMetric{}
+	current := map[string]model.ServiceStatusMetric{}
+	latest := map[string]int64{}
+	seen := map[string]map[int]bool{}
+	channels, err := model.CurrentProbeChannels(ctx, siteID, groups)
+	if err != nil {
+		return ServiceStatus{}, err
+	}
+	identities := map[int]string{}
+	availabilityGroups, identificationGroups := map[string]bool{}, map[string]bool{}
+	for i := range channels {
+		identities[channels[i].Id] = model.ChannelProbeIdentity(&channels[i])
+		for _, group := range model.ChannelProbeGroups(&channels[i], model.ChannelProbeAvailability) {
+			availabilityGroups[group] = true
+		}
+		for _, group := range model.ChannelProbeGroups(&channels[i], model.ChannelProbeIntelligence) {
+			identificationGroups[group] = true
+		}
+	}
+	var coverageStart, dataThrough int64
+	err = model.WalkChannelProbeSamples(ctx, siteID, groups, model.ChannelProbeAvailability, result.WindowStart, now.Unix(), func(sample model.ChannelProbeSample) {
+		if !availabilityGroups[sample.GroupName] {
+			return
+		}
+		if sample.Status == "running" {
+			return
+		}
+		at := sample.StartedAt - sample.StartedAt%result.StepSeconds
+		key := bucketKey{sample.GroupName, at}
+		value := buckets[key]
+		metric := probeSampleMetric(sample.ChannelProbeRun)
+		model.MergeServiceStatusMetric(&value, metric)
+		buckets[key] = value
+		if coverageStart == 0 || sample.StartedAt < coverageStart {
+			coverageStart = sample.StartedAt
+		}
+		dataThrough = max(dataThrough, sample.FinishedAt)
+		latest[sample.GroupName] = max(latest[sample.GroupName], sample.FinishedAt)
+		if sample.FinishedAt < now.Unix()-120 {
+			return
+		}
+		if identities[sample.ChannelID] != sample.Fingerprint {
+			return
+		}
+		if seen[sample.GroupName] == nil {
+			seen[sample.GroupName] = map[int]bool{}
+		}
+		if seen[sample.GroupName][sample.ChannelID] {
+			return
+		}
+		seen[sample.GroupName][sample.ChannelID] = true
+		value = current[sample.GroupName]
+		model.MergeServiceStatusMetric(&value, metric)
+		current[sample.GroupName] = value
+	})
+	if err != nil {
+		return ServiceStatus{}, err
+	}
+	result.CoverageKind, result.ProbeIntervalSeconds = "active_probes", 60
+	result.QualityIntervalSeconds = 3600
+	result.CoverageStart, result.DataThrough = nil, nil
+	if coverageStart > 0 {
+		result.CoverageStart = &coverageStart
+	}
+	if dataThrough > 0 {
+		result.DataThrough = &dataThrough
+	}
+	var overall model.ServiceStatusMetric
+	qualityEnabled := operation_setting.GetMonitorSetting().IntelligenceEnabled
+	byName := map[string]*ServiceStatusGroup{}
+	for i := range result.Groups {
+		group := &result.Groups[i]
+		group.QualityEnabled, group.QualityStatus = qualityEnabled && identificationGroups[group.Group], "unknown"
+		group.QualityHistory = nil
+		group.ActiveProbeEnabled = availabilityGroups[group.Group]
+		byName[group.Group] = group
+		if !availabilityGroups[group.Group] {
+			continue
+		}
+		var total model.ServiceStatusMetric
+		traffic := group.ServiceStatusStats
+		latestTraffic := traffic
+		if len(group.Buckets) > 0 {
+			latestTraffic = group.Buckets[len(group.Buckets)-1].ServiceStatusStats
+		}
+		for j := range group.Buckets {
+			bucket := &group.Buckets[j]
+			sample := buckets[bucketKey{group.Group, bucket.Start}]
+			bucket.ServiceStatusStats = probeStatusStats(sample, bucket.ServiceStatusStats)
+			bucket.Aggregated = sample.RequestCount > 0
+			model.MergeServiceStatusMetric(&total, sample)
+		}
+		group.ServiceStatusStats = probeStatusStats(total, traffic)
+		model.MergeServiceStatusMetric(&overall, total)
+		currentStats := probeStatusStats(current[group.Group], latestTraffic)
+		group.Current = &currentStats
+		if at := latest[group.Group]; at > 0 {
+			group.LastProbeAt = &at
+		}
+	}
+	result.Overall = probeStatusStats(overall, result.Overall)
+	if !qualityEnabled {
+		return result, nil
+	}
+	checked, degraded := map[string]int{}, map[string]int{}
+	qualitySeen := map[string]map[int]bool{}
+	err = model.WalkChannelProbeSamples(ctx, siteID, groups, model.ChannelProbeIntelligence, now.Unix()-31*24*3600, now.Unix(), func(sample model.ChannelProbeSample) {
+		group := byName[sample.GroupName]
+		if group == nil || !group.QualityEnabled || sample.Status == "running" || sample.Status == "unsupported" {
+			return
+		}
+		if len(group.QualityHistory) < 30 {
+			group.QualityHistory = append(group.QualityHistory, ServiceQualityEvent{
+				EventID: sample.DispatchID, CheckedAt: sample.StartedAt, Status: sample.Status, Reason: sample.Reason,
+				TestedModel: sample.PublicModelName, CandidateModel: sample.CandidateModel,
+				Method: sample.DetectionMethod, Confidence: sample.Confidence, LowConfidence: sample.LowConfidence,
+				UsedSamples: sample.UsedSamples, BehaviorModel: sample.BehaviorModel, BehaviorSimilarity: sample.BehaviorSimilarity,
+			})
+		}
+		if sample.StartedAt < now.Unix()-3900 {
+			return
+		}
+		if identities[sample.ChannelID] != sample.Fingerprint {
+			return
+		}
+		if qualitySeen[sample.GroupName] == nil {
+			qualitySeen[sample.GroupName] = map[int]bool{}
+		}
+		if qualitySeen[sample.GroupName][sample.ChannelID] {
+			return
+		}
+		qualitySeen[sample.GroupName][sample.ChannelID] = true
+		if sample.Status == "healthy" || sample.Status == "degraded" {
+			checked[sample.GroupName]++
+		}
+		if sample.Status == "degraded" {
+			degraded[sample.GroupName]++
+		}
+	})
+	for name, count := range checked {
+		if count == 0 {
+			continue
+		}
+		byName[name].QualityStatus = "healthy"
+		if degraded[name]*2 >= count {
+			byName[name].QualityStatus = "suspect"
+		}
+	}
+	return result, err
+}

@@ -56,15 +56,38 @@ export interface ServiceStatusBucket extends ServiceStatusStats {
 
 export interface ServiceStatusGroup extends ServiceStatusStats {
   group: string
+  current?: ServiceStatusStats
+  last_probe_at?: number
+  active_probe_enabled?: boolean
+  quality_enabled?: boolean
+  quality_status?: 'healthy' | 'suspect' | 'unknown'
+  quality_history?: ServiceQualityEvent[]
   /** Oldest first; always covers the whole window. */
   buckets: ServiceStatusBucket[]
+}
+
+export interface ServiceQualityEvent {
+  event_id: string
+  checked_at: number
+  status: 'healthy' | 'degraded' | 'inconclusive'
+  reason?: string
+  tested_model?: string
+  candidate_model?: string
+  method?: 'numeric' | 'behavioral'
+  confidence?: number | null
+  low_confidence?: boolean
+  used_samples?: number
+  behavior_model?: string
+  behavior_similarity?: number | null
 }
 
 export interface ServiceStatusData {
   anchor?: number
   coverage_start?: number | null
   data_through?: number | null
-  coverage_kind?: 'observed_samples'
+  coverage_kind?: 'observed_samples' | 'active_probes'
+  probe_interval_seconds?: number
+  quality_interval_seconds?: number
   range: ServiceStatusRange
   step_seconds: number
   bucket_seconds: number

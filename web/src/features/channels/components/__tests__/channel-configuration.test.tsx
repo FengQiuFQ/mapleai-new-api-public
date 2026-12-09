@@ -195,6 +195,24 @@ beforeEach(() => {
     if (url === '/api/group/') {
       return { data: { success: true, data: ['default', 'premium'] } }
     }
+    if (url === '/api/channel/group-catalog') {
+      return {
+        data: {
+          success: true,
+          data: {
+            revision: 'fixture',
+            groups: ['default', 'premium'].map((value) => ({
+              value,
+              label: value,
+              platform: 'openai',
+              order: 0,
+              hidden: false,
+              selectable: true,
+            })),
+          },
+        },
+      }
+    }
     if (url === '/api/prefill_group') {
       return { data: { success: true, data: [] } }
     }
@@ -443,12 +461,12 @@ test('selecting a plugin opens a prefilled channel and creates its explicit bind
     })
   ).toBeVisible()
   expect(
-    screen.queryByRole('textbox', { name: /^Name\s*\*$/ })
+    screen.queryByRole('textbox', { name: /^Internal channel name\s*\*$/ })
   ).not.toBeInTheDocument()
   await user.click(await screen.findByRole('option', { name: /Video A/ }))
-  expect(screen.getByRole('textbox', { name: /^Name\s*\*$/ })).toHaveValue(
-    'Video A'
-  )
+  expect(
+    screen.getByRole('textbox', { name: /^Internal channel name\s*\*$/ })
+  ).toHaveValue('Video A')
   expect(screen.getByDisplayValue('https://a.example')).toBeVisible()
   expect(screen.queryByLabelText('Task plugin *')).not.toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('API Key *'), {
@@ -488,7 +506,7 @@ test('changing plugins preserves credentials and custom settings while applying 
   fireEvent.change(screen.getByLabelText('API Key *'), {
     target: { value: 'keep-secret' },
   })
-  fireEvent.change(screen.getByLabelText('Name *'), {
+  fireEvent.change(screen.getByLabelText('Internal channel name *'), {
     target: { value: 'My channel' },
   })
   await user.click(screen.getByRole('tab', { name: /Routing & Mapping/ }))
@@ -501,7 +519,9 @@ test('changing plugins preserves credentials and custom settings while applying 
   )
   await user.click(screen.getByRole('tab', { name: /Connection & Models/ }))
   expect(screen.getByLabelText('API Key *')).toHaveValue('keep-secret')
-  expect(screen.getByLabelText('Name *')).toHaveValue('My channel')
+  expect(screen.getByLabelText('Internal channel name *')).toHaveValue(
+    'My channel'
+  )
   expect(screen.getByDisplayValue('https://b.example')).toBeVisible()
   fireEvent.change(screen.getByDisplayValue('https://b.example'), {
     target: { value: 'https://custom.example' },
@@ -747,7 +767,7 @@ test.each(['create', 'edit'])(
       await user.click(
         screen.getByRole('option', { name: 'OpenAI Built-in #1' })
       )
-      fireEvent.change(screen.getByLabelText('Name *'), {
+      fireEvent.change(screen.getByLabelText('Internal channel name *'), {
         target: { value: 'Combined channel' },
       })
       fireEvent.change(screen.getByLabelText('API Key *'), {
@@ -946,14 +966,16 @@ test('retrying extension metadata preserves the editable built-in draft and sele
   expect(
     screen.queryByRole('group', { name: 'Plugin extensions' })
   ).not.toBeInTheDocument()
-  fireEvent.change(screen.getByLabelText('Name *'), {
+  fireEvent.change(screen.getByLabelText('Internal channel name *'), {
     target: { value: 'Keep this draft' },
   })
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   expect(
     await screen.findByRole('group', { name: 'Plugin extensions' })
   ).toBeVisible()
-  expect(screen.getByLabelText('Name *')).toHaveValue('Keep this draft')
+  expect(screen.getByLabelText('Internal channel name *')).toHaveValue(
+    'Keep this draft'
+  )
   expect(screen.getByLabelText(/Base URL/)).toHaveValue('https://saved.example')
   expect(screen.getByRole('button', { name: 'custom-model' })).toBeVisible()
   expect(
@@ -976,7 +998,7 @@ test('loading a replacement plugin preserves an already selected legacy creation
   const user = userEvent.setup()
   render(<ConfigurationHarness />)
   await user.click(screen.getByRole('option', { name: 'Sora Built-in #55' }))
-  fireEvent.change(screen.getByLabelText('Name *'), {
+  fireEvent.change(screen.getByLabelText('Internal channel name *'), {
     target: { value: 'Legacy draft' },
   })
   fireEvent.change(screen.getByLabelText('API Key *'), {
@@ -1001,7 +1023,9 @@ test('loading a replacement plugin preserves an already selected legacy creation
   const legacy = screen.getByRole('option', { name: 'Sora Built-in #55' })
   expect(legacy).toHaveAttribute('aria-current', 'true')
   await user.click(legacy)
-  expect(screen.getByLabelText('Name *')).toHaveValue('Legacy draft')
+  expect(screen.getByLabelText('Internal channel name *')).toHaveValue(
+    'Legacy draft'
+  )
   expect(screen.getByLabelText('API Key *')).toHaveValue('draft-key')
   expect(screen.getByLabelText(/Base URL/)).toHaveValue('https://draft.example')
   expect(screen.getByRole('button', { name: 'draft-model' })).toBeVisible()
@@ -1103,7 +1127,9 @@ test('a failed creation keeps its draft and prevents duplicate submission while 
     expect(screen.getByRole('button', { name: 'Create Channel' })).toBeEnabled()
   )
   expect(screen.getByLabelText('API Key *')).toHaveValue('keep-secret')
-  expect(screen.getByLabelText('Name *')).toHaveValue('Video A')
+  expect(screen.getByLabelText('Internal channel name *')).toHaveValue(
+    'Video A'
+  )
 })
 
 test('model discovery discards a response for old credentials and retains manually selected models', async () => {
@@ -1431,7 +1457,7 @@ test('editing opens the shared configuration and omits an unchanged key on updat
   expect(
     screen.getByRole('tab', { name: /Connection & Models/ })
   ).toHaveAccessibleName(/Ready/)
-  fireEvent.change(screen.getByLabelText('Name *'), {
+  fireEvent.change(screen.getByLabelText('Internal channel name *'), {
     target: { value: 'Renamed channel' },
   })
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))
@@ -1474,7 +1500,7 @@ test('editing legacy channels retains the full provider list and saves the origi
   await user.click(legacy)
   expect(screen.getByText('custom-model')).toBeVisible()
   expect(screen.getByDisplayValue('https://saved.example')).toBeVisible()
-  fireEvent.change(screen.getByLabelText('Name *'), {
+  fireEvent.change(screen.getByLabelText('Internal channel name *'), {
     target: { value: 'Renamed legacy channel' },
   })
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))
@@ -1538,7 +1564,7 @@ test('an unavailable plugin keeps its identifier and binding when other fields a
     .mockResolvedValue({ data: { success: true } })
   render(<ConfigurationHarness currentRow={editingChannel} />)
   expect(await screen.findByText('removed-plugin')).toBeVisible()
-  fireEvent.change(screen.getByLabelText('Name *'), {
+  fireEvent.change(screen.getByLabelText('Internal channel name *'), {
     target: { value: 'Updated name' },
   })
   await userEvent.click(screen.getByRole('button', { name: 'Update Channel' }))
@@ -1564,7 +1590,9 @@ test('a failed detail request blocks updating until retry loads the saved channe
   )
   expect(screen.getByRole('button', { name: 'Update Channel' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Change provider' })).toBeDisabled()
-  expect(screen.queryByLabelText('Name *')).not.toBeInTheDocument()
+  expect(
+    screen.queryByLabelText('Internal channel name *')
+  ).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   expect(await screen.findByDisplayValue('Existing channel')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Update Channel' })).toBeEnabled()
@@ -2353,7 +2381,7 @@ test('a failed update retains the draft through a background detail refetch', as
   const user = userEvent.setup()
   render(<ConfigurationHarness currentRow={editingChannel} />)
   await screen.findByDisplayValue('Existing channel')
-  fireEvent.change(screen.getByLabelText('Name *'), {
+  fireEvent.change(screen.getByLabelText('Internal channel name *'), {
     target: { value: 'Unsaved name' },
   })
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))

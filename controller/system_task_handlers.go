@@ -18,6 +18,8 @@ import (
 // as one task row. Call this before service.StartSystemTaskRunner.
 func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
+	service.RegisterSystemTaskHandler(channelProbeHandler{kind: model.ChannelProbeAvailability})
+	service.RegisterSystemTaskHandler(channelProbeHandler{kind: model.ChannelProbeIntelligence})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
@@ -55,7 +57,8 @@ type channelTestHandler struct{}
 func (channelTestHandler) Type() string { return model.SystemTaskTypeChannelTest }
 
 func (channelTestHandler) Enabled() bool {
-	return operation_setting.GetMonitorSetting().AutoTestChannelEnabled
+	settings := operation_setting.GetMonitorSetting()
+	return settings.AutoTestChannelEnabled && !settings.ActiveMonitorEnabled
 }
 
 func (channelTestHandler) Interval() time.Duration {

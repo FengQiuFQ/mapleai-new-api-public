@@ -38,9 +38,12 @@ import (
 )
 
 type testResult struct {
-	context     *gin.Context
-	localErr    error
-	newAPIError *types.NewAPIError
+	context      *gin.Context
+	localErr     error
+	newAPIError  *types.NewAPIError
+	response     []byte
+	firstTokenMs *int64
+	httpStatus   int
 }
 
 func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) string {
@@ -101,6 +104,10 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 }
 
 func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
+	return testChannelWithProbe(ctx, channel, testUserID, testModel, endpointType, isStream, nil)
+}
+
+func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, probe *channelProbeRequest) testResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -126,7 +133,20 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		}
 	}
 	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
+	var output http.ResponseWriter = w
+	probeResponseLimit := 128 << 10
+	if probe != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		if probe.MaxTokens > 1024 {
+			// Long fingerprint samples carry many SSE envelopes in addition to
+			// answer text. Keep those bounded without truncating valid samples.
+			probeResponseLimit = 4 << 20
+		}
+		output = &channelProbeResponseRecorder{ResponseRecorder: w, cancel: cancel, limit: probeResponseLimit}
+	}
+	c, _ := gin.CreateTestContext(output)
 
 	testModel = strings.TrimSpace(testModel)
 	if testModel == "" {
@@ -210,6 +230,9 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	c.Set("channel", channel.Type)
 	c.Set("base_url", channel.GetBaseURL())
 	group, _ := model.GetUserGroup(testUserID, false)
+	if probe != nil {
+		group = strings.TrimSpace(strings.Split(channel.Group, ",")[0])
+	}
 	c.Set("group", group)
 
 	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, testModel)
@@ -272,6 +295,9 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	}
 
 	request := buildTestRequest(testModel, endpointType, channel, isStream)
+	if probe != nil {
+		applyChannelProbeRequest(request, probe)
+	}
 
 	info, err := relaycommon.GenRelayInfo(c, relayFormat, request, nil)
 
@@ -337,7 +363,9 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	//// 创建一个用于日志的 info 副本，移除 ApiKey
 	//logInfo := info
 	//logInfo.ApiKey = ""
-	common.SysLog(common.LogText("testing channel %d with model %s , info %+v ", channel.Id, testModel, info.ToString()))
+	if probe == nil {
+		common.SysLog(common.LogText("testing channel %d with model %s , info %+v ", channel.Id, testModel, info.ToString()))
+	}
 
 	priceData, err := helper.ModelPriceHelper(c, info, 0, request.GetTokenCountMeta())
 	if err != nil {
@@ -505,6 +533,7 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 				context:     c,
 				localErr:    err,
 				newAPIError: types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError),
+				httpStatus:  httpResp.StatusCode,
 			}
 		}
 	}
@@ -525,7 +554,16 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		}
 	}
 	result := w.Result()
-	respBody, err := readTestResponseBody(result.Body, isStream)
+	var respBody []byte
+	if probe == nil {
+		respBody, err = readTestResponseBody(result.Body, isStream)
+	} else {
+		respBody, err = io.ReadAll(io.LimitReader(result.Body, int64(probeResponseLimit)+1))
+		_ = result.Body.Close()
+		if len(respBody) > probeResponseLimit {
+			err = errors.New("probe response exceeded limit")
+		}
+	}
 	if err != nil {
 		return testResult{
 			context:     c,
@@ -560,12 +598,21 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		Group:            info.UsingGroup,
 		Other:            other,
 	})
-	common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
+	if probe == nil {
+		common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
+	}
 	service.MapleResetChannelCircuit(channel.Id)
+	var firstTokenMs *int64
+	if isStream && info.FirstResponseTime.After(info.StartTime) {
+		value := info.FirstResponseTime.Sub(info.StartTime).Milliseconds()
+		firstTokenMs = &value
+	}
 	return testResult{
-		context:     c,
-		localErr:    nil,
-		newAPIError: nil,
+		context:      c,
+		localErr:     nil,
+		newAPIError:  nil,
+		response:     respBody,
+		firstTokenMs: firstTokenMs,
 	}
 }
 
@@ -962,6 +1009,17 @@ type channelTestSummary struct {
 	Enabled   int `json:"enabled"`
 }
 
+func channelTestResponseTimeError(milliseconds, threshold int64) *types.NewAPIError {
+	if !common.AutomaticDisableChannelEnabled || threshold <= 0 || milliseconds <= threshold {
+		return nil
+	}
+	err := errors.New(i18n.Translate("", i18n.MsgChannelResponseTimeExceeded, map[string]any{
+		"Seconds":   fmt.Sprintf("%.2f", float64(milliseconds)/1000),
+		"Threshold": fmt.Sprintf("%.2f", float64(threshold)/1000),
+	}))
+	return types.NewOpenAIError(err, types.ErrorCodeChannelResponseTimeExceeded, http.StatusRequestTimeout)
+}
+
 func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, testUserID int, allowDisable bool, disableThreshold int64) channelTestSummary {
 	summary := channelTestSummary{}
 	isChannelEnabled := channel.Status == common.ChannelStatusEnabled
@@ -980,15 +1038,9 @@ func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, test
 		shouldBanChannel = service.ShouldDisableChannel(result.newAPIError)
 	}
 
-	if common.AutomaticDisableChannelEnabled && !shouldBanChannel {
-		if milliseconds > disableThreshold {
-			// The reason is stored with the channel and sent in the disable
-			// notice; no request states a language here.
-			err := errors.New(i18n.Translate("", i18n.MsgChannelResponseTimeExceeded, map[string]any{
-				"Seconds":   fmt.Sprintf("%.2f", float64(milliseconds)/1000.0),
-				"Threshold": fmt.Sprintf("%.2f", float64(disableThreshold)/1000.0),
-			}))
-			newAPIError = types.NewOpenAIError(err, types.ErrorCodeChannelResponseTimeExceeded, http.StatusRequestTimeout)
+	if !shouldBanChannel {
+		if responseTimeError := channelTestResponseTimeError(milliseconds, disableThreshold); responseTimeError != nil {
+			newAPIError = responseTimeError
 			shouldBanChannel = true
 		}
 	}
