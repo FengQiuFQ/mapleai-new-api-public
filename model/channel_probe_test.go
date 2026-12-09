@@ -104,6 +104,7 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, claimed, "one durable claim must correspond to at most one HTTP call")
 			first.Status, first.FinishedAt, first.LatencyMs = "available", 6002, 250
+			first.PublicModelName = longName
 			confidence := 0.0
 			first.DetectionMethod, first.CandidateModel, first.Confidence = "numeric", "gpt-4o", &confidence
 			first.LowConfidence, first.UsedSamples, first.ProbeRequests = true, 3, 6
@@ -127,6 +128,7 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			var savedRun ChannelProbeRun
 			require.NoError(t, db.First(&savedRun, first.ID).Error)
 			require.Equal(t, longName, savedRun.ModelName)
+			require.Equal(t, longName, savedRun.PublicModelName)
 			require.Equal(t, first.CandidateModel, savedRun.CandidateModel)
 			require.NotNil(t, savedRun.Confidence)
 			require.Zero(t, *savedRun.Confidence)

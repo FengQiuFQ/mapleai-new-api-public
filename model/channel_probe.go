@@ -70,7 +70,7 @@ type ChannelProbeRun struct {
 	Fingerprint        string `gorm:"size:64"`
 	LatencyMs          int64
 	FirstTokenMs       *int64
-	PublicModelName    string `gorm:"size:128"`
+	PublicModelName    string `gorm:"size:255"`
 	DetectionMethod    string `gorm:"size:24"`
 	CandidateModel     string `gorm:"size:128"`
 	Confidence         *float64
