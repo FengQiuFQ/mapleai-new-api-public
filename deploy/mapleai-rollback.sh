@@ -6,6 +6,11 @@ umask 077
 
 release_error() { printf '%s\n' "$1" >&2; return 1; }
 
+release_postgres_requested() {
+  [[ -z ${MAPLEAI_POSTGRES_CONTAINER:-} ]] || return 0
+  docker inspect new-api 2>/dev/null | python3 -c 'import json,sys; env=dict(v.split("=",1) for v in json.load(sys.stdin)[0]["Config"]["Env"]); sys.exit(0 if env.get("SQL_DSN", "").startswith(("postgres://", "postgresql://")) else 1)' 2>/dev/null
+}
+
 release_init() {
   APP=$(realpath -e "${MAPLEAI_APP:-/opt/new-api}" 2>/dev/null) || { release_error 'Deployment directory is unavailable.'; return 1; }
   STATE=${MAPLEAI_STATE:-/opt/new-api-deploy/releases}
@@ -84,6 +89,7 @@ release_restore() {
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  if release_postgres_requested; then exec bash "$(dirname -- "${BASH_SOURCE[0]}")/mapleai-postgres-rollback.sh" "$@"; fi
   [[ $# == 1 ]] || { release_error 'Usage: mapleai-rollback.sh RELEASE_ID'; exit 1; }
   release_init
   trap release_unlock EXIT

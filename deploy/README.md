@@ -1,6 +1,6 @@
-# SQLite release and rollback
+# Release and rollback
 
-`mapleai-release.sh` is the deployment gate for the existing `new-api` compose service. Install it and `mapleai-rollback.sh` together. Dependencies: Bash, Git, Docker Compose v2 with JSON config output, Python 3, SQLite CLI, GNU coreutils and tar. This entrypoint deliberately covers the current single SQLite database only.
+`mapleai-release.sh` is the deployment gate for the existing `new-api` compose service. Install all `mapleai-*.sh` and `mapleai-postgres-config.py` together. Dependencies: Bash, Git, Docker Compose v2 with JSON config output, Python 3, SQLite CLI, GNU coreutils and tar. The entrypoint detects PostgreSQL from the running application's actual `SQL_DSN`; SQLite keeps the following existing procedure.
 
 The default application, source and private release-state directories match the existing server layout. Set `MAPLEAI_APP`, `MAPLEAI_SRC` and `MAPLEAI_STATE` only when installing into another known layout. The existing data bind mount must map the application data directory to `/data`, with `one-api.db` as the SQLite database. Existing production must already be running; this script does not initialize or replace a missing production database.
 
@@ -31,3 +31,46 @@ bash deploy/tests/release-test.sh
 ```
 
 The source guard test uses real local Git commits and reachable refs to check the actual guard function, substituting its fixture minimum without changing the production baseline. The deployment fixture invokes the real shell entrypoints with fake Docker/Git operations and real SQLite backup API behavior. It covers a committed WAL, first shadow failure with production unchanged, post-migration health failure with database/image/environment restoration, explicit manual rollback, wrong-target/tampered-backup/symlink rejection, installation-key mismatch and an unconfirmed stop. It does not certify a production deployment or a real application migration.
+
+## PostgreSQL after the initial database cutover
+
+The initial SQLite-to-PostgreSQL conversion is a separate stopped-writer operation. These scripts require an already running PostgreSQL deployment and never convert it to SQLite for a shadow check. Normal release and rollback keep the same entrypoints:
+
+```bash
+/opt/new-api-deploy/mapleai-release.sh EXACT_FULL_MAIN_SHA [TARGET_COMPOSE_JSON]
+/opt/new-api-deploy/mapleai-rollback.sh RELEASE_ID
+# Online backup with an actual isolated-database restore check; suitable for
+# an existing scheduler. This command does not create a schedule or release.
+/opt/new-api-deploy/mapleai-postgres-backup.sh
+```
+
+The PostgreSQL path requires an exact 40-character commit reachable from `origin/main`. Read-only metadata is loaded from `/opt/new-api-postgres/deploy.env` (override only with `MAPLEAI_POSTGRES_CONFIG`). The file must be owned by the invoking user, mode 600, and contain only these fields, with no quotes or passwords:
+
+```dotenv
+MAPLEAI_POSTGRES_CONTAINER=mapleai-postgres
+MAPLEAI_POSTGRES_DATABASE=mapleai
+MAPLEAI_POSTGRES_ADMIN_USER=mapleai_admin
+MAPLEAI_POSTGRES_APP_USER=mapleai_app
+MAPLEAI_POSTGRES_HOST=mapleai-postgres
+MAPLEAI_POSTGRES_NETWORK=new-api_default
+```
+
+PostgreSQL 16 tools run inside that container as OS user `postgres` through its Unix socket, using the configured administrator with `--no-password`. No password is passed on the command line. PostgreSQL must publish no host ports. Its production database must belong to the dedicated application role; that role must have no superuser, database-creation, role-creation, replication or role-membership privileges. Revoke `PUBLIC CONNECT` on that database and allow no other login roles to connect except this application role and the configured administrator. The scripts check these requirements and the actual application's database, host, port and role before backup. Changes to `SQL_DSN`, separate log databases, stable `SESSION_SECRET`, `CRYPTO_SECRET` or `TOTP_ENCRYPTION_KEY` are rejected by this routine release path. Passwords and effective environment remain only in private mode-600 deployment records.
+
+For a release, the online `pg_dump --format custom --create` includes database contents, ownership and ACL metadata. It is restored into a newly created database under a unique temporary role with no production access. The new application image starts only on a temporary `--internal` network shared with PostgreSQL, using this clone's credentials. It cannot send email, webhooks or upstream requests through a production network. No production database is mounted or used as its shadow. A successful health check validates application startup/migration against the clone.
+
+Before activation, the script stops only `new-api`, verifies the stop, sets the application role `NOLOGIN`, and terminates remaining sessions on its production database. The administrator then makes the final complete dump and proves that exact dump can restore into a fresh isolated database. Only after checksums and the rollback point are durable does the script publish the immutable new image and frozen environment, restore `LOGIN` and start `new-api`. Automatic and manual rollback fence writers again and restore the saved database with `pg_restore --clean --create`, then restore the old image, environment and optional `.env`. If restoration fails the application role stays fenced, rather than serving a partial restore. The Tunnel and PostgreSQL services remain running throughout.
+
+PostgreSQL release records use `before.pgdump`; online backup records use `backup.pgdump` and receive a `verified` marker only after successful restoration. Backups are transactional snapshots taken without stopping the app, have their own private records and checksums, and do not alter the current-release pointer. Retention and off-host storage belong to the existing operator backup policy. A release rollback discards writes made after the selected cutover snapshot; use its release identifier deliberately. Never publish these records or container logs containing secrets.
+
+Run the real PostgreSQL regression against a dedicated synthetic PostgreSQL 16.16 container with no published ports:
+
+```bash
+docker run -d --name mapleai-release-postgres-fixture \
+  -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16.16
+MAPLEAI_TEST_PG_CONTAINER=mapleai-release-postgres-fixture \
+  bash deploy/tests/postgres-release-test.sh
+docker rm -f mapleai-release-postgres-fixture
+```
+
+Wait for `pg_isready` before running the tests. The workflow `postgres-release-regression.yml` supplies this isolated service and runs both SQLite and PostgreSQL fixtures. The PostgreSQL engine, role fencing, temporary internal networks, dump and restore are real; Git/image builds and the application process are controlled fixtures. It covers schema/data/sequence/ACL restoration, a shadow with no production privileges, final snapshot fencing, health-failure rollback, manual rollback and tamper rejection, an unconfirmed stop, stable-key rejection, and an online backup restored without stopping production. Actual application migrations are separately validated by the release shadow and the database compatibility CI.

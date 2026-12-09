@@ -12,6 +12,7 @@ release_check_source() {
 }
 
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
+if release_postgres_requested; then exec bash "$SCRIPT_DIR/mapleai-postgres-release.sh" "$@"; fi
 
 [[ $# -le 2 ]] || { release_error 'Usage: mapleai-release.sh [main|FULL_COMMIT_SHA] [TARGET_COMPOSE_JSON]'; exit 1; }
 REF=${1:-main}

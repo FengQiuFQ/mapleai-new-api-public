@@ -1,0 +1,35 @@
+name: PostgreSQL release regression
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/mapleai-*'
+      - 'deploy/tests/*release*'
+      - '.github/workflows/postgres-release-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16.16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=2s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - name: Preserve SQLite release and source guards
+        run: bash deploy/tests/release-test.sh
+      - name: Name the isolated fixture database
+        run: docker rename ${{ job.services.postgres.id }} mapleai-release-postgres-fixture
+      - name: PostgreSQL 16.16 real dump, restore, isolation and rollback
+        env:
+          MAPLEAI_TEST_PG_CONTAINER: mapleai-release-postgres-fixture
+        run: bash deploy/tests/postgres-release-test.sh
