@@ -48,7 +48,11 @@ export function ApiKeyVerificationSetting() {
         disabled={!state || operation.busy || query.isFetching}
       >
         <SelectTrigger id={id} className='w-full'>
-          <SelectValue />
+          <SelectValue>
+            {state?.mode === 'on' && t('Always verify')}
+            {state?.mode === 'off' && t('Do not verify key creation')}
+            {(!state || state.mode === 'auto') && t('Automatic')}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value='auto'>{t('Automatic')}</SelectItem>

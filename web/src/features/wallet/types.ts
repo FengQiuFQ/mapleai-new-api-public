@@ -51,6 +51,7 @@ export interface NativePaymentOrder {
     expires_at: number
   }
   ticket?: string
+  checkout_url?: string
   action?: 'redirect' | 'browser_submit'
   action_expires_at?: number
 }

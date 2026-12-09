@@ -305,7 +305,12 @@ func SendEmailVerification(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
 		return
 	}
-	code := common.GenerateVerificationCode(6)
+	code, err := common.GenerateRegistrationVerificationCode()
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("registration verification code generation failed"))
+		c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+		return
+	}
 	proofKey := common.VerificationKey(email, service.SubsiteTenantID(c.Request.Context()))
 	if err := common.RegisterVerificationCodeWithKey(proofKey, code, common.EmailVerificationPurpose); err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("registration verification store is unavailable"))

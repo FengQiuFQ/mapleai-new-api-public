@@ -39,7 +39,7 @@ const (
 
 // 默认配置
 var paymentSetting = PaymentSetting{
-	AmountOptions:  []int{10, 30, 60, 100, 200, 500},
+	AmountOptions:  []int{10, 30, 60, 100, 200, 480},
 	AmountDiscount: map[int]float64{},
 	// 没有保存过签名方式的站点按 MD5 运行，升级后行为不变。
 	EpaySignType: EpaySignTypeMD5,

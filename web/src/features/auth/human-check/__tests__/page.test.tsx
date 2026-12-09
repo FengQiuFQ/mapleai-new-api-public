@@ -87,37 +87,45 @@ afterEach(() => {
 })
 
 describe('embedded app human verification', () => {
-  it('runs background Turnstile without website chrome and reports only a real interaction request once', async () => {
-    render(<AppHumanCheckPage search={`${query}&presentation=background`} />)
-    await screen.findByLabelText('Turnstile challenge')
-    expect(provider.turnstile?.appearance).toBe('interaction-only')
-    expect(screen.queryByRole('img')).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading')).not.toBeInTheDocument()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(postMessage).not.toHaveBeenCalled()
+  it.each(['login', 'checkin'])(
+    'runs background Turnstile for %s and reports only a real interaction request once',
+    async (scope) => {
+      render(
+        <AppHumanCheckPage
+          search={`?scope=${scope}&nonce=${nonce}&presentation=background`}
+        />
+      )
+      await screen.findByLabelText('Turnstile challenge')
+      expect(provider.turnstile?.action).toBe(scope)
+      expect(provider.turnstile?.appearance).toBe('interaction-only')
+      expect(screen.queryByRole('img')).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(postMessage).not.toHaveBeenCalled()
 
-    act(() => provider.turnstile?.onBeforeInteractive?.())
-    act(() => provider.turnstile?.onBeforeInteractive?.())
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify({
-        type: 'maple.human.interaction',
+      act(() => provider.turnstile?.onBeforeInteractive?.())
+      act(() => provider.turnstile?.onBeforeInteractive?.())
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({
+          type: 'maple.human.interaction',
+          version: 1,
+          nonce,
+          scope,
+        })
+      )
+      act(() => provider.turnstile?.onVerify('background-token'))
+      expect(JSON.parse(postMessage.mock.calls[1][0])).toEqual({
+        type: 'maple.human.verified',
         version: 1,
         nonce,
-        scope: 'login',
+        scope,
+        turnstile_token: 'background-token',
+        cap_token: '',
       })
-    )
-    act(() => provider.turnstile?.onVerify('background-token'))
-    expect(JSON.parse(postMessage.mock.calls[1][0])).toEqual({
-      type: 'maple.human.verified',
-      version: 1,
-      nonce,
-      scope: 'login',
-      turnstile_token: 'background-token',
-      cap_token: '',
-    })
-    act(() => provider.turnstile?.onBeforeInteractive?.())
-    expect(postMessage).toHaveBeenCalledTimes(2)
-  })
+      act(() => provider.turnstile?.onBeforeInteractive?.())
+      expect(postMessage).toHaveBeenCalledTimes(2)
+    }
+  )
 
   it('keeps the default presentation unchanged and does not request a native container', async () => {
     render(<AppHumanCheckPage search={query} />)
@@ -234,7 +242,7 @@ describe('embedded app human verification', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
-  it.each(['email', 'register'])(
+  it.each(['email', 'register', 'checkin'])(
     'solves a fresh Cap challenge only for %s',
     async (scope) => {
       fetchStatus.mockResolvedValue(

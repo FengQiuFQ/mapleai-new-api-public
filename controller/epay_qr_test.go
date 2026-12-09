@@ -180,23 +180,20 @@ func TestEpayQRRedirectIsLocalUntilExplicitPendingOrderPost(t *testing.T) {
 				return writer
 			}
 			continued := post(result.Data.Ticket, 0, "https://app.example")
-			assert.Equal(t, http.StatusSeeOther, continued.Code)
-			target, targetErr := url.Parse(continued.Header().Get("Location"))
-			require.NoError(t, targetErr)
+			target, postedFields := epayBrowserPostFormForTest(t, continued)
 			assert.Equal(t, "https", target.Scheme)
 			assert.Equal(t, "fixture.example", target.Host)
 			assert.Equal(t, "/api/pay/submit", target.Path)
-			assert.Equal(t, "2.00", target.Query().Get("money"))
-			assert.Equal(t, method, target.Query().Get("type"))
-			assert.Equal(t, tradeNo, target.Query().Get("out_trade_no"))
+			assert.Equal(t, "2.00", postedFields.Get("money"))
+			assert.Equal(t, method, postedFields.Get("type"))
+			assert.Equal(t, tradeNo, postedFields.Get("out_trade_no"))
 			values := map[string]string{}
-			for key := range target.Query() {
-				values[key] = target.Query().Get(key)
+			for key := range postedFields {
+				values[key] = postedFields.Get(key)
 			}
 			verified, verifyErr := platform.Verify(values)
 			require.NoError(t, verifyErr)
 			assert.True(t, verified.VerifyStatus)
-			assert.Empty(t, continued.Body.String())
 			assert.Equal(t, "no-store", continued.Header().Get("Cache-Control"))
 			assert.Equal(t, "no-referrer", continued.Header().Get("Referrer-Policy"))
 			previousPartner := operation_setting.EpayId

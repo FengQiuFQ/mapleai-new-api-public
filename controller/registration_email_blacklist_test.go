@@ -64,7 +64,7 @@ func TestEmailBlacklistRegistrationAndMailDeliveryShareThePolicy(t *testing.T) {
 	}{{"ab+new@googlemail.com", false}, {"a.b+blocked@outlook.com", false}, {"a.b+other@outlook.com", true}} {
 		t.Run(test.email, func(t *testing.T) {
 			username := fmt.Sprintf("blacklist-reg-%d", index)
-			const code = "8c291a"
+			const code = "012345"
 			common.RegisterVerificationCodeWithKey(test.email, code, common.EmailVerificationPurpose)
 			t.Cleanup(func() { common.DeleteKey(test.email, common.EmailVerificationPurpose) })
 			body, err := common.Marshal(map[string]string{"username": username, "password": "CorrectHorse-2026!", "email": test.email, "verification_code": code})

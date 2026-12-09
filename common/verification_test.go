@@ -1,7 +1,9 @@
 package common
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,29 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRegistrationVerificationCodePreservesSixASCIIDigitsAndLeadingZeros(t *testing.T) {
+	previous := rand.Reader
+	t.Cleanup(func() { rand.Reader = previous })
+	for _, test := range []struct {
+		entropy byte
+		code    string
+	}{{0, "000000"}, {1, "065793"}} {
+		rand.Reader = bytes.NewReader(bytes.Repeat([]byte{test.entropy}, 16))
+		code, err := GenerateRegistrationVerificationCode()
+		require.NoError(t, err)
+		assert.Equal(t, test.code, code)
+	}
+}
+
+func TestRegistrationVerificationCodeDoesNotIssueCodeWhenEntropyFails(t *testing.T) {
+	previous := rand.Reader
+	rand.Reader = bytes.NewReader(nil)
+	t.Cleanup(func() { rand.Reader = previous })
+	code, err := GenerateRegistrationVerificationCode()
+	require.Error(t, err)
+	assert.Empty(t, code)
+}
 
 func TestVerificationProofAttemptsSingleUseAndReplacement(t *testing.T) {
 	for _, backend := range []string{"memory", "redis"} {

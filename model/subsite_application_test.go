@@ -224,7 +224,70 @@ func TestSubsiteApplicationOpeningDatabaseMatrix(t *testing.T) {
 				}
 			})
 
-			t.Run("wallet ceiling blocks refund without closing or marking refunded", func(t *testing.T) {
+			for _, ownerState := range []string{"soft-deleted", "missing", "wallet-full"} {
+				for _, closeSite := range []bool{true, false} {
+					t.Run(fmt.Sprintf("owner=%s close=%v preserves pending refund without blocking revocation", ownerState, closeSite), func(t *testing.T) {
+						db, admin, user := openingFixture(t, dialect)
+						policy, err := GetSubsiteApplicationPolicy(t.Context())
+						require.NoError(t, err)
+						policy.AutoApprove = closeSite
+						policy, err = UpdateSubsiteApplicationPolicy(t.Context(), admin.Id, policy)
+						require.NoError(t, err)
+						app, err := SubmitSubsiteApplication(t.Context(), user.Id, "Site", "Plan", policy.Revision, openingQuota(t, 188))
+						require.NoError(t, err)
+						switch ownerState {
+						case "soft-deleted":
+							require.NoError(t, db.Delete(&user).Error)
+						case "missing":
+							require.NoError(t, db.Unscoped().Delete(&user).Error)
+						case "wallet-full":
+							require.NoError(t, db.Model(&user).Update("quota", common.MaxWalletQuota).Error)
+						}
+						if closeSite {
+							site, err := GetSubsiteByOwner(user.Id)
+							require.NoError(t, err)
+							domain := SubsiteDomain{SubsiteID: site.ID, Domain: "opening.example", Status: SubsiteActive}
+							require.NoError(t, db.Create(&domain).Error)
+							site, err = SetSubsiteLifecycle(t.Context(), site.ID, admin.Id, site.Revision, SubsiteClosed, "Close")
+							require.NoError(t, err)
+							assert.Equal(t, SubsiteClosed, site.Status)
+							require.NoError(t, db.First(&domain, domain.ID).Error)
+							assert.Equal(t, "disabled", domain.Status)
+							_, err = SetSubsiteLifecycle(t.Context(), site.ID, admin.Id, site.Revision, SubsiteClosed, "Repeat")
+							assert.ErrorIs(t, err, ErrSubsiteConflict)
+						} else {
+							_, err = ReviewSubsiteApplication(t.Context(), admin.Id, app.ID, false, "Reject")
+							require.NoError(t, err)
+							_, err = ReviewSubsiteApplication(t.Context(), admin.Id, app.ID, false, "Repeat")
+							assert.ErrorIs(t, err, ErrSubsiteConflict)
+							if ownerState != "missing" {
+								require.NoError(t, db.Unscoped().Model(&user).Update("deleted_at", nil).Error)
+								status, err := GetSubsiteApplicationStatus(t.Context(), user.Id)
+								require.NoError(t, err)
+								assert.False(t, status.CanApply)
+								_, err = SubmitSubsiteApplication(t.Context(), user.Id, "New site", "New plan", policy.Revision, openingQuota(t, 188))
+								assert.ErrorIs(t, err, ErrSubsiteConflict)
+							}
+						}
+						require.NoError(t, db.First(app, app.ID).Error)
+						assert.Equal(t, openingQuota(t, 188), app.FeeQuota)
+						assert.Nil(t, app.FeeRefundedAt)
+						var auditCount int64
+						require.NoError(t, db.Model(&SubsiteAuditLog{}).Where("action = ? AND target_id = ?", "subsite.application.fee_refund_pending", fmt.Sprint(app.ID)).Count(&auditCount).Error)
+						assert.EqualValues(t, 1, auditCount)
+						if ownerState != "missing" {
+							require.NoError(t, db.Unscoped().First(&user, user.Id).Error)
+							want := openingQuota(t, 12)
+							if ownerState == "wallet-full" {
+								want = common.MaxWalletQuota
+							}
+							assert.Equal(t, want, user.Quota)
+						}
+					})
+				}
+			}
+
+			t.Run("refund audit failure rolls back close and wallet", func(t *testing.T) {
 				db, admin, user := openingFixture(t, dialect)
 				policy, err := GetSubsiteApplicationPolicy(t.Context())
 				require.NoError(t, err)
@@ -232,13 +295,20 @@ func TestSubsiteApplicationOpeningDatabaseMatrix(t *testing.T) {
 				require.NoError(t, err)
 				site, err := GetSubsiteByOwner(user.Id)
 				require.NoError(t, err)
-				require.NoError(t, db.Model(&user).Update("quota", common.MaxWalletQuota).Error)
+				require.NoError(t, db.Callback().Create().Before("gorm:create").Register("opening:refund_audit_failure", func(tx *gorm.DB) {
+					if tx.Statement.Table == "subsite_audit_logs" {
+						tx.AddError(errors.New("refund audit fixture failure"))
+					}
+				}))
 				_, err = SetSubsiteLifecycle(t.Context(), site.ID, admin.Id, site.Revision, SubsiteClosed, "Close")
-				assert.ErrorIs(t, err, ErrWalletQuotaLimitExceeded)
+				require.ErrorContains(t, err, "refund audit fixture failure")
+				require.NoError(t, db.Callback().Create().Remove("opening:refund_audit_failure"))
 				require.NoError(t, db.First(app, app.ID).Error)
 				assert.Nil(t, app.FeeRefundedAt)
 				require.NoError(t, db.First(site, site.ID).Error)
 				assert.Equal(t, SubsiteActive, site.Status)
+				require.NoError(t, db.First(&user, user.Id).Error)
+				assert.Equal(t, openingQuota(t, 12), user.Quota)
 			})
 		})
 	}

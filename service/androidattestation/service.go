@@ -163,7 +163,9 @@ func randomOpaque() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(data[:]), nil
 }
 
-func IsScope(scope string) bool { return scope == "login" || scope == "register" || scope == "email" }
+func IsScope(scope string) bool {
+	return scope == "login" || scope == "register" || scope == "email" || scope == "checkin"
+}
 
 type Service struct {
 	store  tokenStore

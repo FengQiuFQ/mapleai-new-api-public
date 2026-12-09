@@ -29,6 +29,55 @@ import zhCN from '../locales/zh.json'
 
 const resources = { en, zhCN, zhTW, fr, ru, ja, vi }
 
+test('key limits and subsite controls have localized copy in every interface language', async () => {
+  const instance = createInstance()
+  await instance.init({
+    resources,
+    fallbackLng: false,
+    keySeparator: false,
+    nsSeparator: false,
+  })
+  for (const [language, resource] of Object.entries(resources)) {
+    await instance.changeLanguage(language)
+    for (const key of [
+      'Concurrent requests',
+      'Queued requests',
+      'Queue timeout (seconds)',
+      '5-hour spending limit ({{currency}})',
+      '24-hour spending limit ({{currency}})',
+      '7-day spending limit ({{currency}})',
+      'Custom key (optional)',
+      'Leave empty for a securely generated key. Custom keys apply to one key only.',
+      'My subsite',
+      'Subsite management',
+      'Create subsite',
+      'Distribution groups',
+      'Brand settings',
+      'Subsite policy',
+      'Commission freeze days',
+      'Wholesale floor multiplier',
+      'User rate multiplier',
+      'Automatically disabled',
+      'Allow owner settings',
+      'TXT ownership proof',
+    ]) {
+      expect(
+        Object.hasOwn(resource.translation, key),
+        `${language}: ${key}`
+      ).toBe(true)
+      expect(instance.exists(key), `${language}: ${key}`).toBe(true)
+      const translated = instance.t(key, { currency: 'USD' })
+      expect(translated).not.toBe('')
+      expect(translated).not.toContain('{{currency}}')
+      if (language !== 'en') {
+        expect(translated, `${language}: ${key}`).not.toBe(
+          key.replace('{{currency}}', 'USD')
+        )
+      }
+    }
+  }
+})
+
 test('provider and channel copy resolves from every supported language resource', async () => {
   const instance = createInstance()
   await instance.init({

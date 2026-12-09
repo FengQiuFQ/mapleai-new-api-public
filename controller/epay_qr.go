@@ -35,6 +35,7 @@ type epayQROrder struct {
 	QRCode          string            `json:"qr_code,omitempty"`
 	USDT            *epayUSDTTransfer `json:"usdt,omitempty"`
 	Ticket          string            `json:"ticket,omitempty"`
+	CheckoutURL     string            `json:"checkout_url,omitempty"`
 	Action          string            `json:"action,omitempty"`
 	ActionExpiresAt int64             `json:"action_expires_at,omitempty"`
 	redirectURL     string

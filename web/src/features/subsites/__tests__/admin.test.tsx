@@ -149,3 +149,64 @@ it('saves opening rules with bound security proof and the policy revision withou
     }),
   })
 })
+
+it('refreshes conflicting opening rules for review and only retries after another administrator submission', async () => {
+  vi.stubGlobal('crypto', webcrypto)
+  let revision = 2
+  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data: String(url).includes('application-policy')
+        ? {
+            self_apply_enabled: true,
+            auto_approve: true,
+            min_total_recharged: 500,
+            balance_fee: revision === 2 ? 188 : 120,
+            revision,
+          }
+        : [],
+    },
+  }))
+  const request = vi.spyOn(api, 'request').mockImplementation(async () => {
+    if (revision === 2) {
+      revision = 3
+      throw {
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: {
+            message: 'Subsite opening rules changed. Refresh and try again.',
+          },
+        },
+      }
+    }
+    return { data: { success: true, data: true } }
+  })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <AdminSubsites />
+    </QueryClientProvider>
+  )
+  fireEvent.click(screen.getByRole('tab', { name: 'Opening rules' }))
+  const fee = await screen.findByLabelText('Opening fee (USD credits)')
+  fireEvent.change(fee, { target: { value: '99' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => {
+    expect(screen.getByLabelText('Opening fee (USD credits)')).toHaveValue(120)
+  })
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Opening fee (USD credits)'), {
+    target: { value: '110' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  expect(JSON.parse(String(request.mock.calls[1][0].data))).toMatchObject({
+    revision: 3,
+    balance_fee: 110,
+  })
+})

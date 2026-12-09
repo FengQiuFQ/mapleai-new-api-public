@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"bytes"
 	"errors"
+	"html/template"
 	"net"
 	"net/http"
 	"net/url"
@@ -32,6 +34,8 @@ type epayViewClaims struct {
 
 const epayRedirectTTL = 5 * time.Minute
 const epayPaymentViewTTL = 15 * time.Minute
+
+var epayBrowserSubmitPage = template.Must(template.New("epay-browser-submit").Parse(`<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title></title></head><body><form id="payment-submit" method="post" action="{{.Target}}">{{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">{{end}}{{end}}</form><script nonce="{{.Nonce}}">HTMLFormElement.prototype.submit.call(document.getElementById('payment-submit'));</script></body></html>`))
 
 type epayRedirectEntry struct {
 	OrderID, Kind, URL, SiteOrigin, GatewayOrigin, PartnerID, PaymentMethod string
@@ -150,6 +154,7 @@ func publishEpayPayment(c *gin.Context, order epayQROrder, creationErr error) {
 	}
 	// The old client POSTs data to url. Both the form destination and its
 	// fields are now ours; the ticket grants only this order's view/action.
+	order.CheckoutURL = paymentSiteOrigin(c) + "/app/payment#ticket=" + url.QueryEscape(ticket) + "&launch=1"
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "success", "url": paymentSiteOrigin(c) + "/app/payment", "data": order})
 }
 
@@ -265,6 +270,35 @@ func ContinueEpayPayment(c *gin.Context) {
 	entry, err := epayRedirectForView(c, claims)
 	if err != nil || entry.PaymentMethod != order.PaymentMethod || order.Status != common.TopUpStatusPending {
 		c.Status(http.StatusGone)
+		return
+	}
+	if entry.BrowserSubmit {
+		target, err := url.Parse(entry.URL)
+		if err != nil {
+			c.Status(http.StatusGone)
+			return
+		}
+		fields := target.Query()
+		target.RawQuery = ""
+		nonce, err := common.GenerateRandomKey(32)
+		if err != nil {
+			c.Status(http.StatusInternalServerError)
+			return
+		}
+		var page bytes.Buffer
+		if epayBrowserSubmitPage.Execute(&page, struct {
+			Target string
+			Fields url.Values
+			Nonce  string
+		}{target.String(), fields, nonce}) != nil {
+			c.Status(http.StatusInternalServerError)
+			return
+		}
+		// Only the payer's explicit navigation receives the signed form. Use
+		// POST, matching the original cashier; a 303 would change it to GET.
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; form-action https:; base-uri 'none'; frame-ancestors 'none'")
+		c.Data(http.StatusOK, "text/html; charset=utf-8", page.Bytes())
 		return
 	}
 	// No response body (including HTML redirect fallback) carries the target.

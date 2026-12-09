@@ -74,6 +74,7 @@ export function SubsiteOpeningPolicy(props: { actions: Actions }) {
           key={query.data.revision}
           policy={query.data}
           actions={props.actions}
+          onRefresh={() => query.refetch()}
         />
       )}
     </ResourceState>
@@ -83,6 +84,7 @@ export function SubsiteOpeningPolicy(props: { actions: Actions }) {
 function PolicyForm(props: {
   policy: SubsiteApplicationPolicy
   actions: Actions
+  onRefresh: () => Promise<unknown>
 }) {
   const { t } = useTranslation()
   const form = useForm<z.infer<typeof policySchema>>({
@@ -95,7 +97,7 @@ function PolicyForm(props: {
     },
   })
   const submit = form.handleSubmit(async (values) => {
-    await props.actions.run({
+    const saved = await props.actions.run({
       method: 'put',
       path: '/admin/subsites/application-policy',
       body: {
@@ -111,6 +113,7 @@ function PolicyForm(props: {
         revision: props.policy.revision,
       },
     })
+    if (!saved) await props.onRefresh()
   })
   return (
     <Card className='mt-4 max-w-3xl'>

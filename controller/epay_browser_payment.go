@@ -36,7 +36,11 @@ func requestEpayPayment(ctx context.Context, client *epay.Client, args *epay.Pur
 	endpoint.RawPath = ""
 	browserClient := *client
 	browserClient.BaseUrl = &endpoint
-	target, fields, err := browserClient.Purchase(args)
+	browserArgs := *args
+	// Native form serialization canonicalizes line breaks to CRLF. Sign the
+	// same bytes without changing the administrator's subscription title.
+	browserArgs.Name = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(args.Name, "\r\n", "\n"), "\r", "\n"), "\n", "\r\n")
+	target, fields, err := browserClient.Purchase(&browserArgs)
 	if err != nil {
 		return epayPaymentInstruction{}, errors.New("request_signing_failed")
 	}

@@ -417,6 +417,47 @@ func TestAndroidAttestationProofLifecycle(t *testing.T) {
 	assert.ErrorIs(t, s.Take(ctx, binding, "login", proof.Token, now), ErrFailed, "policy changes invalidate issued proof")
 }
 
+func TestAndroidAttestationCheckinScope(t *testing.T) {
+	configureAttestationTest(t)
+	ctx, now := context.Background(), time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	binding := Binding{Host: "mapleai.dev", IP: "192.0.2.1"}
+	for _, test := range []struct {
+		name, issued, consumed string
+		accepted               bool
+	}{
+		{"checkin succeeds once", "checkin", "checkin", true},
+		{"login does not unlock checkin", "login", "checkin", false},
+		{"checkin does not unlock login", "checkin", "login", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := &Service{store: newMemoryStore(10)}
+			s.verify = func(_ context.Context, _ []string, _ string, _ []byte, message []byte, _ Policy, _ time.Time) error {
+				assert.Contains(t, string(message), "\n"+test.issued+"\n")
+				return nil
+			}
+			nonce, err := randomOpaque()
+			require.NoError(t, err)
+			challenge, err := s.Challenge(ctx, binding, ChallengeRequest{Version: 1, Scope: test.issued, ClientNonce: nonce}, now)
+			require.NoError(t, err)
+			assert.Equal(t, now.Add(60*time.Second).Unix(), challenge.ExpiresAt)
+			input := VerifyRequest{Version: 1, ChallengeID: challenge.ChallengeID, Scope: test.issued, ClientNonce: nonce}
+			proof, err := s.Verify(ctx, binding, input, now)
+			require.NoError(t, err)
+			assert.Equal(t, test.issued, proof.Scope)
+			assert.Equal(t, now.Add(60*time.Second).Unix(), proof.ExpiresAt)
+			_, err = s.Verify(ctx, binding, input, now)
+			assert.ErrorIs(t, err, ErrFailed, "the checkin challenge has one verification attempt")
+			err = s.Take(ctx, binding, test.consumed, proof.Token, now)
+			if test.accepted {
+				require.NoError(t, err)
+			} else {
+				assert.ErrorIs(t, err, ErrFailed)
+			}
+			assert.ErrorIs(t, s.Take(ctx, binding, test.issued, proof.Token, now), ErrFailed, "consumption or a scope mismatch both destroy the proof")
+		})
+	}
+}
+
 func TestAndroidAttestationPolicyAndFailedVerification(t *testing.T) {
 	configureAttestationTest(t)
 	ctx, now := context.Background(), time.Now()

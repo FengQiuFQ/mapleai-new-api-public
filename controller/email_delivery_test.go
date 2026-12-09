@@ -340,6 +340,7 @@ func TestPasswordResetUsesStoredEmailAndSingleUseToken(t *testing.T) {
 	assert.Equal(t, []string{victim.Email}, delivered[0].To)
 	matches := tokenRe.FindStringSubmatch(html.UnescapeString(delivered[0].HTML))
 	require.Len(t, matches, 3)
+	assert.Len(t, matches[2], 32, "password reset keeps its full hexadecimal token")
 	assert.Equal(t, url.QueryEscape("victim+tag@example.com"), matches[1])
 	token := matches[2]
 

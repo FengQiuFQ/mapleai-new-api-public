@@ -269,7 +269,8 @@ func Register(c *gin.Context) {
 			common.ApiErrorT(c, "Email verification is enabled, please enter email address and verification code")
 			return
 		}
-		if !common.VerifyCodeWithKey(common.VerificationKey(user.Email, service.SubsiteTenantID(c.Request.Context())), user.VerificationCode, common.EmailVerificationPurpose) {
+		validCode := len(user.VerificationCode) == 6 && strings.IndexFunc(user.VerificationCode, func(digit rune) bool { return digit < '0' || digit > '9' }) < 0
+		if !validCode || !common.VerifyCodeWithKey(common.VerificationKey(user.Email, service.SubsiteTenantID(c.Request.Context())), user.VerificationCode, common.EmailVerificationPurpose) {
 			common.ApiErrorT(c, "Verification code is incorrect or has expired")
 			return
 		}

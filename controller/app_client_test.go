@@ -1,6 +1,9 @@
 package controller
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,12 +12,15 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/androidattestation"
+	"github.com/QuantumNous/new-api/service/humancheck"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -42,31 +48,134 @@ func TestAndroidAttestationHTTPContractAndBounds(t *testing.T) {
 		assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
 		return response
 	}
-	response := post("/challenge", `{"version":1,"scope":"email","client_nonce":"`+strings.Repeat("A", 43)+`"}`)
-	require.Equal(t, http.StatusOK, response.Code)
-	var result struct {
-		Success bool                                 `json:"success"`
-		Data    androidattestation.ChallengeResponse `json:"data"`
+	for _, scope := range []string{"email", "checkin"} {
+		response := post("/challenge", `{"version":1,"scope":"`+scope+`","client_nonce":"`+strings.Repeat("A", 43)+`"}`)
+		require.Equal(t, http.StatusOK, response.Code)
+		var result struct {
+			Success bool                                 `json:"success"`
+			Data    androidattestation.ChallengeResponse `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+		assert.True(t, result.Success)
+		assert.Equal(t, 1, result.Data.Version)
+		assert.Equal(t, scope, result.Data.Scope)
+		assert.Len(t, result.Data.ChallengeID, 43)
+		assert.Len(t, result.Data.Challenge, 43)
+		assert.InDelta(t, time.Now().Add(time.Minute).Unix(), result.Data.ExpiresAt, 2)
 	}
-	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
-	assert.True(t, result.Success)
-	assert.Equal(t, 1, result.Data.Version)
-	assert.Equal(t, "email", result.Data.Scope)
-	assert.Len(t, result.Data.ChallengeID, 43)
-	assert.Len(t, result.Data.Challenge, 43)
-	assert.InDelta(t, time.Now().Add(time.Minute).Unix(), result.Data.ExpiresAt, 2)
 	for _, invalid := range []string{`{}`, `{"version":1,"scope":"login","client_nonce":"bad"}`, `{}` + `{}`, `{"padding":"` + strings.Repeat("x", 1024) + `"}`} {
 		response := post("/challenge", invalid)
 		assert.Equal(t, http.StatusBadRequest, response.Code)
 		assert.Contains(t, response.Body.String(), "ATTESTATION_FAILED")
 	}
-	response = post("/verify", `{"signature":"`+strings.Repeat("x", 64<<10)+`"}`)
+	response := post("/verify", `{"signature":"`+strings.Repeat("x", 64<<10)+`"}`)
 	assert.Equal(t, http.StatusBadRequest, response.Code)
 	assert.NotContains(t, response.Body.String(), strings.Repeat("x", 32))
 	t.Setenv("MAPLE_ANDROID_ATTESTATION_ENABLED", "false")
 	response = post("/challenge", `{"version":1,"scope":"email","client_nonce":"`+strings.Repeat("A", 43)+`"}`)
 	assert.Equal(t, http.StatusServiceUnavailable, response.Code)
 	assert.Contains(t, response.Body.String(), "ATTESTATION_UNAVAILABLE")
+}
+
+func TestAppClientCheckinRequiresScopedVerificationAndAwardsOnce(t *testing.T) {
+	user, identity := setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Checkin{}))
+	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	previousCheckin := *operation_setting.GetCheckinSetting()
+	*operation_setting.GetCheckinSetting() = operation_setting.CheckinSetting{Enabled: true, MinQuota: 7, MaxQuota: 7}
+	previousTurnstile := common.TurnstileCheckEnabled
+	common.TurnstileCheckEnabled = false
+	t.Setenv("CAP_FORCE_DISABLE", "false")
+	for _, name := range []string{"cap", "tencent_captcha", "aliyun_captcha"} {
+		settings := config.GlobalConfig.Get(name)
+		previous, err := config.ConfigToMap(settings)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, config.UpdateConfigFromMap(settings, previous)) })
+		values := map[string]string{"enabled": "false"}
+		if name == "cap" {
+			values = map[string]string{"enabled": "true", "challenge_count": "10", "difficulty": "2", "token_ttl_seconds": "60"}
+		}
+		require.NoError(t, config.UpdateConfigFromMap(settings, values))
+	}
+	t.Cleanup(func() {
+		*operation_setting.GetCheckinSetting() = previousCheckin
+		common.TurnstileCheckEnabled = previousTurnstile
+	})
+	accessToken, _, err := service.IssueAccessToken(identity)
+	require.NoError(t, err)
+	router := gin.New()
+	require.NoError(t, router.SetTrustedProxies(nil))
+	self := router.Group("/api/user", middleware.UserAuth())
+	self.GET("/checkin", GetCheckinStatus)
+	self.POST("/checkin", middleware.TurnstileCheck("checkin"), middleware.CapCheck("checkin"), DoCheckin)
+	request := func(method, path, token string, authenticated bool, extra map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "https://mapleai.dev"+path, nil)
+		req.RemoteAddr = "192.0.2.11:4433"
+		if authenticated {
+			req.Header.Set("Authorization", "Bearer "+accessToken)
+		}
+		if token != "" {
+			req.Header.Set(middleware.CapTokenHeader, token)
+		}
+		for name, value := range extra {
+			req.Header.Set(name, value)
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		return response
+	}
+	issue := func(scope string) string {
+		verifier := humancheck.DefaultCap()
+		body, err := verifier.Challenge(scope, time.Now())
+		require.NoError(t, err)
+		encoded, err := common.Marshal(body)
+		require.NoError(t, err)
+		var challenge struct {
+			Challenge struct{ C, S, D int } `json:"challenge"`
+			Token     string                `json:"token"`
+		}
+		require.NoError(t, common.Unmarshal(encoded, &challenge))
+		solutions := make([]int, challenge.Challenge.C)
+		for i := range solutions {
+			salt, target := humancheck.CapPuzzle(challenge.Token, i+1, challenge.Challenge.S, challenge.Challenge.D)
+			for nonce := 0; ; nonce++ {
+				digest := sha256.Sum256([]byte(fmt.Sprintf("%s%d", salt, nonce)))
+				if strings.HasPrefix(hex.EncodeToString(digest[:]), target) {
+					solutions[i] = nonce
+					break
+				}
+			}
+		}
+		encoded, err = common.Marshal(map[string]any{"token": challenge.Token, "solutions": solutions})
+		require.NoError(t, err)
+		proof, err := verifier.Redeem(context.Background(), scope, encoded, time.Now())
+		require.NoError(t, err)
+		return proof.Token
+	}
+	proof := issue("checkin")
+	response := request(http.MethodPost, "/api/user/checkin", proof, false, nil)
+	assert.Equal(t, http.StatusUnauthorized, response.Code, "human proof never authenticates an account")
+	response = request(http.MethodPost, "/api/user/checkin", "", true, nil)
+	assert.Contains(t, response.Body.String(), middleware.HumanCheckRequired)
+	response = request(http.MethodPost, "/api/user/checkin", issue("login"), true, nil)
+	assert.Contains(t, response.Body.String(), middleware.HumanCheckFailed)
+	response = request(http.MethodPost, "/api/user/checkin", proof, true, map[string]string{androidattestation.TokenHeader: strings.Repeat("A", 43)})
+	assert.Contains(t, response.Body.String(), middleware.HumanCheckFailed, "TEE and provider tokens are mutually exclusive")
+	response = request(http.MethodPost, "/api/user/checkin", proof, true, nil)
+	assert.Contains(t, response.Body.String(), `"success":true`)
+	assert.Contains(t, response.Body.String(), `"quota_awarded":7`)
+	response = request(http.MethodPost, "/api/user/checkin", proof, true, nil)
+	assert.Contains(t, response.Body.String(), middleware.HumanCheckFailed, "a consumed proof cannot repeat the mutation")
+	response = request(http.MethodPost, "/api/user/checkin", issue("checkin"), true, nil)
+	assert.Contains(t, response.Body.String(), `"success":false`, "a fresh proof cannot award a second daily checkin")
+	response = request(http.MethodGet, "/api/user/checkin", "", true, nil)
+	assert.Contains(t, response.Body.String(), `"success":true`, "status reads do not need a human proof")
+	var count int64
+	require.NoError(t, model.DB.Model(&model.Checkin{}).Where("user_id = ?", user.Id).Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+	var updated model.User
+	require.NoError(t, model.DB.First(&updated, user.Id).Error)
+	assert.Equal(t, user.Quota+7, updated.Quota)
 }
 
 func setupAppClientTest(t *testing.T) (*model.User, service.AuthIdentity) {

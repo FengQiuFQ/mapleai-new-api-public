@@ -42,12 +42,12 @@ func TestRegistrationVerificationConsumesProofBeforeWriteAndDoesNotRestoreFailed
 					}
 				}))
 			}
-			common.RegisterVerificationCodeWithKey("register@example.com", "8c291a", common.EmailVerificationPurpose)
+			common.RegisterVerificationCodeWithKey("register@example.com", "012345", common.EmailVerificationPurpose)
 			response := httptest.NewRecorder()
 			ctx, _ := gin.CreateTestContext(response)
-			ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(`{"username":"email-register","password":"CorrectHorse-2026!","email":"register@example.com","verification_code":"8c291a"}`))
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(`{"username":"email-register","password":"CorrectHorse-2026!","email":"register@example.com","verification_code":"012345"}`))
 			Register(ctx)
-			assert.False(t, common.VerifyCodeWithKey("register@example.com", "8c291a", common.EmailVerificationPurpose))
+			assert.False(t, common.VerifyCodeWithKey("register@example.com", "012345", common.EmailVerificationPurpose))
 			if failWrite {
 				assert.Contains(t, response.Body.String(), `"success":false`)
 				var count int64
@@ -60,19 +60,48 @@ func TestRegistrationVerificationConsumesProofBeforeWriteAndDoesNotRestoreFailed
 	}
 }
 
+func TestRegistrationVerificationRejectsNonSixASCIIDigitProofs(t *testing.T) {
+	setupSecurityEnrollmentTest(t)
+	previousRegister, previousPassword, previousEmail := common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled
+	common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = true, true, true
+	t.Cleanup(func() {
+		common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = previousRegister, previousPassword, previousEmail
+	})
+	for _, test := range []struct {
+		name string
+		code string
+	}{{"hex-code", "8c291a"}, {"short-code", "12345"}, {"long-code", "1234567"}, {"signed-code", "+12345"}, {"wide-code", "１２３４５６"}} {
+		t.Run(test.name, func(t *testing.T) {
+			email := test.name + "@example.com"
+			require.NoError(t, common.RegisterVerificationCodeWithKey(email, test.code, common.EmailVerificationPurpose))
+			t.Cleanup(func() { common.DeleteKey(email, common.EmailVerificationPurpose) })
+			body, err := common.Marshal(map[string]string{"username": test.name, "password": "CorrectHorse-2026!", "email": email, "verification_code": test.code})
+			require.NoError(t, err)
+			response := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(response)
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(string(body)))
+			Register(ctx)
+			assert.Contains(t, response.Body.String(), `"success":false`)
+			var count int64
+			require.NoError(t, model.DB.Model(&model.User{}).Where("username = ?", test.name).Count(&count).Error)
+			assert.Zero(t, count)
+		})
+	}
+}
+
 func TestRegistrationVerificationDeliveryFailureOnlyRevokesMatchingCode(t *testing.T) {
 	setupSecurityEnrollmentTest(t)
 	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.com"})
 	const email = "new-registration@example.com"
 	t.Cleanup(func() { common.DeleteKey(email, common.EmailVerificationPurpose) })
-	for _, replacement := range []string{"", "abcdef"} {
+	for _, replacement := range []string{"", "654321"} {
 		capturedCode := ""
 		http.DefaultTransport = emailHTTPTransport(func(request *http.Request) (*http.Response, error) {
 			var payload struct {
 				HTML string `json:"html"`
 			}
 			require.NoError(t, common.DecodeJson(request.Body, &payload))
-			match := regexp.MustCompile(`(?s)class="mail-digits"[^>]*>([0-9a-f]{6})</div>`).FindStringSubmatch(payload.HTML)
+			match := regexp.MustCompile(`(?s)class="mail-digits"[^>]*>([0-9]{6})</div>`).FindStringSubmatch(payload.HTML)
 			require.Len(t, match, 2)
 			capturedCode = match[1]
 			assert.Contains(t, payload.HTML, "max-width:560px")
@@ -107,8 +136,16 @@ func TestRegistrationVerificationDoesNotDiscloseExistingMailbox(t *testing.T) {
 	require.NoError(t, model.DB.Model(user).Update("email", user.Email).Error)
 	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.com"})
 	calls := 0
+	capturedCode := ""
 	http.DefaultTransport = emailHTTPTransport(func(request *http.Request) (*http.Response, error) {
 		calls++
+		var payload struct {
+			HTML string `json:"html"`
+		}
+		require.NoError(t, common.DecodeJson(request.Body, &payload))
+		match := regexp.MustCompile(`(?s)class="mail-digits"[^>]*>([0-9]{6})</div>`).FindStringSubmatch(payload.HTML)
+		require.Len(t, match, 2)
+		capturedCode = match[1]
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":"local-mail"}`))}, nil
 	})
 	send := func(email string) *httptest.ResponseRecorder {
@@ -125,6 +162,8 @@ func TestRegistrationVerificationDoesNotDiscloseExistingMailbox(t *testing.T) {
 	assert.Equal(t, http.StatusOK, existing.Code)
 	assert.Equal(t, existing.Code, newMailbox.Code)
 	assert.Equal(t, existing.Body.String(), newMailbox.Body.String())
+	assert.True(t, common.ConsumeCodeWithKey("new@example.com", capturedCode, common.EmailVerificationPurpose))
+	assert.False(t, common.ConsumeCodeWithKey("new@example.com", capturedCode, common.EmailVerificationPurpose))
 	common.DeleteKey("new@example.com", common.EmailVerificationPurpose)
 }
 
@@ -166,9 +205,9 @@ func TestRegistrationInvitationIsIndependentAndCheckedBeforeEmailProofConsumptio
 	})
 	generated, err := model.GenerateRegistrationInvitations("registration fixture", 1, 0, user.Id)
 	require.NoError(t, err)
-	common.RegisterVerificationCodeWithKey("invited@example.com", "8c291a", common.EmailVerificationPurpose)
+	common.RegisterVerificationCodeWithKey("invited@example.com", "012345", common.EmailVerificationPurpose)
 	register := func(code string) *httptest.ResponseRecorder {
-		body, err := common.Marshal(map[string]string{"username": "invited-user", "password": "ChosenPassword-2026!", "email": "invited@example.com", "verification_code": "8c291a", "aff_code": "unrelated-referral", "invitation_code": code})
+		body, err := common.Marshal(map[string]string{"username": "invited-user", "password": "ChosenPassword-2026!", "email": "invited@example.com", "verification_code": "012345", "aff_code": "unrelated-referral", "invitation_code": code})
 		require.NoError(t, err)
 		response := httptest.NewRecorder()
 		ctx, _ := gin.CreateTestContext(response)
@@ -177,7 +216,7 @@ func TestRegistrationInvitationIsIndependentAndCheckedBeforeEmailProofConsumptio
 		return response
 	}
 	assert.Contains(t, register("").Body.String(), `"success":false`)
-	assert.True(t, common.VerifyCodeWithKey("invited@example.com", "8c291a", common.EmailVerificationPurpose))
+	assert.True(t, common.VerifyCodeWithKey("invited@example.com", "012345", common.EmailVerificationPurpose))
 	assert.Contains(t, register(generated[0].Code).Body.String(), `"success":true`)
 	var invitation model.RegistrationInvitation
 	require.NoError(t, model.DB.First(&invitation, generated[0].Invitation.Id).Error)

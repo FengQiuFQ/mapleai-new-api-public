@@ -52,13 +52,13 @@ func ReviewSubsiteApplication(ctx context.Context, actorID, applicationID int, a
 		if app.Status != SubsitePending {
 			return ErrSubsiteConflict
 		}
-		var owner User
-		if err := lockForUpdate(tx).Where("id = ? AND subsite_id = 0 AND role = ? AND status = ?", app.UserID, common.RoleCommonUser, common.UserStatusEnabled).First(&owner).Error; err != nil {
-			return ErrSubsiteForbidden
-		}
 		status := "rejected"
 		now := time.Now().UTC()
 		if approve {
+			var owner User
+			if err := lockForUpdate(tx).Where("id = ? AND subsite_id = 0 AND role = ? AND status = ?", app.UserID, common.RoleCommonUser, common.UserStatusEnabled).First(&owner).Error; err != nil {
+				return ErrSubsiteForbidden
+			}
 			status = "approved"
 			initial, err := newSubsiteForOwner(app.UserID, app.SiteName, actorID)
 			if err != nil {

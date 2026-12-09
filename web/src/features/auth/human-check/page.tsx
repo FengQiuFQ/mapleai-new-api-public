@@ -28,7 +28,7 @@ declare global {
   }
 }
 
-type Scope = 'login' | 'register' | 'email'
+type Scope = 'login' | 'register' | 'email' | 'checkin'
 type MessageType = 'verified' | 'expired' | 'error'
 interface RequestContext {
   scope: Scope
@@ -51,7 +51,7 @@ function requestContext(search: string): RequestContext | null {
     params.getAll('nonce').length !== 1 ||
     params.getAll('presentation').length > 1 ||
     (presentation !== null && presentation !== 'background') ||
-    !['login', 'register', 'email'].includes(scope || '') ||
+    !['login', 'register', 'email', 'checkin'].includes(scope || '') ||
     !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(nonce)
   ) {
     return null

@@ -19,7 +19,51 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
 )
+
+func epayBrowserPostFormForTest(t *testing.T, response *httptest.ResponseRecorder) (*url.URL, url.Values) {
+	t.Helper()
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Empty(t, response.Header().Get("Location"))
+	assert.Contains(t, response.Header().Get("Content-Type"), "text/html")
+	doc, err := html.Parse(strings.NewReader(response.Body.String()))
+	require.NoError(t, err)
+	var target *url.URL
+	fields := url.Values{}
+	var nonce string
+	scripts := 0
+	for node := range doc.Descendants() {
+		if node.Type != html.ElementNode {
+			continue
+		}
+		attrs := map[string]string{}
+		for _, attr := range node.Attr {
+			attrs[attr.Key] = attr.Val
+		}
+		switch node.Data {
+		case "form":
+			require.Nil(t, target)
+			assert.Equal(t, "post", attrs["method"])
+			target, err = url.Parse(attrs["action"])
+			require.NoError(t, err)
+		case "input":
+			assert.Equal(t, "hidden", attrs["type"])
+			fields.Add(attrs["name"], attrs["value"])
+		case "script":
+			scripts++
+			assert.Empty(t, attrs["src"])
+			nonce = attrs["nonce"]
+		}
+	}
+	require.NotNil(t, target)
+	assert.Equal(t, 1, scripts)
+	assert.Empty(t, target.RawQuery)
+	require.NotEmpty(t, nonce)
+	assert.Contains(t, response.Header().Get("Content-Security-Policy"), "script-src 'nonce-"+nonce+"'")
+	assert.NotContains(t, response.Header().Get("Content-Security-Policy"), "unsafe-inline")
+	return target, fields
+}
 
 func TestEpayQRBrowserSubmitSignsWithoutCallingGateway(t *testing.T) {
 	merchantPrivate, merchantPublic := newEpayRSAKeyPairForTest(t)
@@ -71,6 +115,46 @@ func TestEpayQRBrowserSubmitSignsWithoutCallingGateway(t *testing.T) {
 	}
 }
 
+func TestEpayQRBrowserSubmitSignsNativeFormLineEndings(t *testing.T) {
+	merchantPrivate, merchantPublic := newEpayRSAKeyPairForTest(t)
+	_, platformPublic := newEpayRSAKeyPairForTest(t)
+	callback, err := url.Parse("https://app.example/notify")
+	require.NoError(t, err)
+	for _, signType := range []string{epay.SignTypeMD5, epay.SignTypeRSA} {
+		t.Run(signType, func(t *testing.T) {
+			client, err := epay.NewClient(&epay.Config{PartnerID: "fixture-merchant", Key: "fixture-secret", SignType: signType, MerchantPrivateKey: merchantPrivate, PlatformPublicKey: platformPublic}, "https://fixture.example")
+			require.NoError(t, err)
+			args := &epay.PurchaseArgs{Type: "alipay", ServiceTradeNo: "fixture-newlines", Name: "Pro\nAnnual\rMonthly\r\nPlan", Money: "100.00", Device: epay.PC, NotifyUrl: callback, ReturnUrl: callback}
+			instruction, err := requestEpayPayment(context.Background(), client, args, "192.0.2.1")
+			require.NoError(t, err)
+			assert.Equal(t, "Pro\nAnnual\rMonthly\r\nPlan", args.Name, "do not mutate the stored subscription title")
+			target, err := url.Parse(instruction.redirectURL)
+			require.NoError(t, err)
+			fields := target.Query()
+			assert.Equal(t, "Pro\r\nAnnual\r\nMonthly\r\nPlan", fields.Get("name"))
+			// A native URL-encoded form serializes every line break as CRLF.
+			// Verify the signature against those submitted bytes, not the DOM.
+			serialized := url.Values{}
+			for key, values := range fields {
+				for _, value := range values {
+					lines := strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n")
+					serialized.Add(key, strings.Join(strings.Split(lines, "\n"), "\r\n"))
+				}
+			}
+			posted, err := url.ParseQuery(serialized.Encode())
+			require.NoError(t, err)
+			params := map[string]string{}
+			for key := range posted {
+				params[key] = posted.Get(key)
+			}
+			verify := &epay.Client{Config: &epay.Config{SignType: signType, Key: "fixture-secret", PlatformPublicKey: merchantPublic}}
+			result, err := verify.Verify(params)
+			require.NoError(t, err)
+			assert.True(t, result.VerifyStatus)
+		})
+	}
+}
+
 func TestEpayQRBrowserSubmitRemainsPrivateUntilExplicitNavigation(t *testing.T) {
 	db := setupEpayQRDatabaseTest(t)
 	user := model.User{Username: "browser-submit-owner", Group: "default", Status: common.UserStatusEnabled}
@@ -82,7 +166,7 @@ func TestEpayQRBrowserSubmitRemainsPrivateUntilExplicitNavigation(t *testing.T) 
 		t.Run(method, func(t *testing.T) {
 			tradeNo := "browser-" + method
 			require.NoError(t, db.Create(&model.TopUp{UserId: user.Id, TradeNo: tradeNo, PaymentMethod: method, PaymentProvider: model.PaymentProviderEpay, Money: 100, Status: common.TopUpStatusPending}).Error)
-			instruction, err := requestEpayPayment(context.Background(), GetEpayClient(), &epay.PurchaseArgs{Type: method, ServiceTradeNo: tradeNo, Name: "Top up", Money: "100.00", Device: epay.PC, NotifyUrl: callback, ReturnUrl: callback}, "192.0.2.1")
+			instruction, err := requestEpayPayment(context.Background(), GetEpayClient(), &epay.PurchaseArgs{Type: method, ServiceTradeNo: tradeNo, Name: `Top up "+/<></script><script>alert(1)</script>`, Money: "100.00", Device: epay.PC, NotifyUrl: callback, ReturnUrl: callback}, "192.0.2.1")
 			require.NoError(t, err)
 			published := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(published)
@@ -96,6 +180,13 @@ func TestEpayQRBrowserSubmitRemainsPrivateUntilExplicitNavigation(t *testing.T) 
 			require.NoError(t, common.Unmarshal(published.Body.Bytes(), &result))
 			require.True(t, result.Success)
 			assert.Equal(t, "browser_submit", result.Data.Action)
+			var checkout struct {
+				Data struct {
+					CheckoutURL string `json:"checkout_url"`
+				}
+			}
+			require.NoError(t, common.Unmarshal(published.Body.Bytes(), &checkout))
+			assert.Equal(t, "https://app.example/app/payment#ticket="+url.QueryEscape(result.Data.Ticket)+"&launch=1", checkout.Data.CheckoutURL)
 			assert.InDelta(t, time.Now().Add(epayRedirectTTL).Unix(), result.Data.ActionExpiresAt, 2)
 			for _, private := range []string{"fixture.example", "fixture-merchant", "fixture-key", "sign=", "money="} {
 				assert.NotContains(t, published.Body.String(), private)
@@ -125,9 +216,12 @@ func TestEpayQRBrowserSubmitRemainsPrivateUntilExplicitNavigation(t *testing.T) 
 				return writer
 			}
 			navigation := post(result.Data.Ticket, 0, "https://app.example")
-			assert.Equal(t, http.StatusSeeOther, navigation.Code)
-			assert.Equal(t, instruction.redirectURL, navigation.Header().Get("Location"))
-			assert.Empty(t, navigation.Body.String())
+			target, fields := epayBrowserPostFormForTest(t, navigation)
+			expected, err := url.Parse(instruction.redirectURL)
+			require.NoError(t, err)
+			assert.Equal(t, expected.Query(), fields)
+			expected.RawQuery = ""
+			assert.Equal(t, expected.String(), target.String())
 			assert.Equal(t, http.StatusNotFound, post(result.Data.Ticket+"tampered", 0, "https://app.example").Code)
 			assert.Equal(t, http.StatusNotFound, post(result.Data.Ticket, 7, "https://app.example").Code)
 			assert.Equal(t, http.StatusNotFound, post(result.Data.Ticket, 0, "https://attacker.example").Code)

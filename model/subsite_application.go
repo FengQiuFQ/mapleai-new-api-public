@@ -194,7 +194,7 @@ func subsiteApplicationStatusTx(tx *gorm.DB, user User, policy SubsiteApplicatio
 		status.BlockReason = "user_inactive"
 	case sites != 0:
 		status.BlockReason = "has_subsite"
-	case status.Application != nil && status.Application.Status != "rejected":
+	case status.Application != nil && (status.Application.Status != "rejected" || status.Application.FeeQuota > 0 && status.Application.FeeRefundedAt == nil):
 		status.BlockReason = "already_applied"
 	case !policy.SelfApplyEnabled:
 		status.BlockReason = "self_apply_disabled"
@@ -316,6 +316,11 @@ func refundSubsiteApplicationFeeTx(tx *gorm.DB, app *SubsiteApplication, siteID,
 		return 0, nil
 	}
 	if _, _, err := ApplyUserWalletDeltaTx(tx, app.UserID, app.FeeQuota); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, ErrWalletQuotaLimitExceeded) {
+			// Revocation must still take effect if the owner's wallet cannot
+			// receive funds. Keep the original fee and unpaid marker for recovery.
+			return 0, recordSubsiteAudit(tx, siteID, actorID, "subsite.application.fee_refund_pending", "application", fmt.Sprint(app.ID), fmt.Sprintf("Opening fee quota %d remains unpaid: owner wallet unavailable", app.FeeQuota))
+		}
 		return 0, err
 	}
 	now := time.Now().UTC()

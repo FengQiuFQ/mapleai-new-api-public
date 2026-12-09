@@ -18,15 +18,57 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createInstance } from 'i18next'
+import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { describe, expect, test, vi } from 'vitest'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 
-import { Dialog as DialogRoot, DialogContent, DialogTitle } from '../dialog'
+import {
+  Dialog as DialogRoot,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+} from '../dialog'
+import { SidebarProvider, SidebarRail, SidebarTrigger } from '../sidebar'
 
 describe('dialog viewport layout', () => {
+  test('shared dialog and sidebar controls expose names in the active language', async () => {
+    const instance = createInstance()
+    await instance.use(initReactI18next).init({
+      lng: 'zhCN',
+      resources: {
+        zhCN: {
+          translation: { Close: '关闭', 'Toggle Sidebar': '展开或收起侧栏' },
+        },
+      },
+    })
+    const sidebar = render(
+      <I18nextProvider i18n={instance}>
+        <SidebarProvider>
+          <SidebarTrigger />
+          <SidebarRail />
+        </SidebarProvider>
+      </I18nextProvider>
+    )
+    expect(
+      screen.getAllByRole('button', { name: '展开或收起侧栏' })
+    ).toHaveLength(2)
+    sidebar.unmount()
+    render(
+      <I18nextProvider i18n={instance}>
+        <DialogRoot open>
+          <DialogContent>
+            <DialogTitle>窗口</DialogTitle>
+            <DialogFooter showCloseButton />
+          </DialogContent>
+        </DialogRoot>
+      </I18nextProvider>
+    )
+    expect(screen.getAllByRole('button', { name: '关闭' })).toHaveLength(2)
+  })
   test('long content shrinks independently of a stacked action footer', async () => {
     const onConfirm = vi.fn()
     render(
