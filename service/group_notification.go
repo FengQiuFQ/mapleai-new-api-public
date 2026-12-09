@@ -157,7 +157,11 @@ func groupNotificationAvailability(ctx context.Context, group string, now int64)
 }
 
 func groupNotificationTenantAvailability(ctx context.Context, siteID int, group string, now int64) (string, error) {
-	return groupTenantAvailability(ctx, siteID, group, now, 15*60)
+	state, err := groupTenantAvailability(ctx, siteID, group, now, 15*60)
+	if state == "disabled" {
+		state = "unknown"
+	}
+	return state, err
 }
 
 func groupTenantAvailability(ctx context.Context, siteID int, group string, now, windowSeconds int64) (string, error) {

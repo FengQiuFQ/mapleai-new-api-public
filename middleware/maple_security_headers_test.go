@@ -143,6 +143,8 @@ func TestMapleAPIResponsesAreNotStoredBeforeAuthenticationOrFailures(t *testing.
 		for _, path := range []string{"/api/user/self", "/api/token/1/key", "/api/option", "/api/user/self/epay/orders/order"} {
 			router.GET(path, UserAuth(), DisableCache())
 		}
+		router.GET("/v1/models", TokenAuth())
+		router.GET("/v1beta/models", TokenAuth())
 		router.NoRoute(Cache(), func(c *gin.Context) { c.AbortWithStatus(http.StatusNotFound) })
 		for _, tc := range []struct {
 			method string
@@ -158,6 +160,9 @@ func TestMapleAPIResponsesAreNotStoredBeforeAuthenticationOrFailures(t *testing.
 			{http.MethodGet, "/api/option", http.StatusUnauthorized},
 			{http.MethodGet, "/api/user/self/epay/orders/order", http.StatusUnauthorized},
 			{http.MethodGet, "/api/unknown", http.StatusNotFound},
+			{http.MethodGet, "/v1/models", http.StatusUnauthorized},
+			{http.MethodGet, "/v1beta/models", http.StatusUnauthorized},
+			{http.MethodGet, "/v1/unknown", http.StatusNotFound},
 		} {
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, httptest.NewRequest(tc.method, tc.path, nil))

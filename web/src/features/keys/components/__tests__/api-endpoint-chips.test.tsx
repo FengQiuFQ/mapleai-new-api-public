@@ -48,6 +48,23 @@ function renderChips(status: StatusData) {
   )
 }
 
+it('copies the dedicated API endpoint while retaining the console origin', async () => {
+  const user = userEvent.setup()
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText')
+  renderChips({
+    server_address: 'https://console.example',
+    api_address: 'https://api.example',
+  })
+  expect(screen.getByText('https://api.example/v1')).toBeVisible()
+  await user.click(
+    screen.getByRole('button', { name: 'Copy API URL: https://api.example/v1' })
+  )
+  expect(writeText).toHaveBeenCalledWith('https://api.example/v1')
+  expect(
+    screen.queryByText('https://console.example/v1')
+  ).not.toBeInTheDocument()
+})
+
 it('copies the site endpoint shown in the chip', async () => {
   const user = userEvent.setup()
   const writeText = vi.spyOn(navigator.clipboard, 'writeText')

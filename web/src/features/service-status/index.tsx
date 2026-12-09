@@ -79,19 +79,20 @@ export function ServiceStatus(props: ServiceStatusProps) {
   })
   const data = statusQuery.data
   const { secondsLeft, start } = useCountdown({ initialSeconds: 60 })
+  const lastRefreshAt = Math.max(
+    statusQuery.dataUpdatedAt,
+    statusQuery.errorUpdatedAt
+  )
   useEffect(() => {
-    if (statusQuery.dataUpdatedAt > 0) {
+    if (lastRefreshAt > 0) {
       start(
         Math.max(
           1,
-          Math.ceil(
-            (REFRESH_INTERVAL_MS - (Date.now() - statusQuery.dataUpdatedAt)) /
-              1000
-          )
+          Math.ceil((REFRESH_INTERVAL_MS - (Date.now() - lastRefreshAt)) / 1000)
         )
       )
     }
-  }, [statusQuery.dataUpdatedAt, start])
+  }, [lastRefreshAt, start])
   const groupInfo = groupsQuery.data?.data
   const sections = useMemo(() => {
     const groups = orderGroupsForDisplay(data?.groups ?? [])

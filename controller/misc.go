@@ -94,6 +94,7 @@ func GetStatus(c *gin.Context) {
 		"wechat_qrcode":                    common.WeChatAccountQRCodeImageURL,
 		"wechat_login":                     common.WeChatAuthEnabled,
 		"server_address":                   system_setting.ServerAddress,
+		"api_address":                      system_setting.GetAPIAddress(),
 		"turnstile_check":                  verification.TurnstileEnabled,
 		"android_attestation_enabled":      androidattestation.Enabled(middleware.AndroidAttestationBinding(c)),
 		"turnstile_site_key":               verification.SiteKey,
@@ -238,6 +239,7 @@ func GetStatus(c *gin.Context) {
 		data["system_name"], data["logo"] = tenant.SiteName, tenant.LogoURL
 		data["footer_html"] = html.EscapeString(tenant.FooterText)
 		data["server_address"] = "https://" + tenant.Domain
+		data["api_address"] = "https://" + tenant.Domain
 	}
 	if !applySubsiteAnnouncements(c, data) {
 		return

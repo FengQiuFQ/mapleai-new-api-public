@@ -16,7 +16,7 @@ const (
 	OrderedBlockDim = 74
 )
 
-var numberPattern = regexp.MustCompile("[0-9]+")
+var numberPattern = regexp.MustCompile(`[-+]?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?`)
 
 func ParseNumbers(text string) []int {
 	var best, cur []int

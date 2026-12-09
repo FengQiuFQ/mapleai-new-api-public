@@ -518,7 +518,11 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 	if resp != nil {
 		httpResp = resp.(*http.Response)
 		if httpResp.StatusCode != http.StatusOK {
-			err := service.RelayErrorHandler(c.Request.Context(), httpResp, true)
+			if probe != nil {
+				defer httpResp.Body.Close()
+				httpResp.Body = io.NopCloser(io.LimitReader(httpResp.Body, int64(probeResponseLimit)+1))
+			}
+			err := service.RelayErrorHandler(c.Request.Context(), httpResp, probe == nil)
 			common.SysError(common.LogText(
 				"channel test bad response: channel_id=%d name=%s type=%d model=%s endpoint_type=%s status=%d err=%v",
 				channel.Id,
@@ -529,10 +533,14 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 				httpResp.StatusCode,
 				err,
 			))
+			probeError := types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
+			if probe != nil {
+				probeError = err
+			}
 			return testResult{
 				context:     c,
 				localErr:    err,
-				newAPIError: types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError),
+				newAPIError: probeError,
 				httpStatus:  httpResp.StatusCode,
 			}
 		}
@@ -543,6 +551,13 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 			context:     c,
 			localErr:    respErr,
 			newAPIError: respErr,
+		}
+	}
+	if probe != nil && isStream && info.StreamStatus != nil {
+		outcome := info.StreamStatus.OutcomeSnapshot()
+		if outcome.HasErrors || (outcome.ExpectsTerminal && outcome.Response != relaycommon.ResponseOutcomeCompleted && outcome.EndReason != relaycommon.StreamEndReasonDone) {
+			err := errors.New("probe stream ended without upstream completion")
+			return testResult{context: c, localErr: err, newAPIError: types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusBadGateway)}
 		}
 	}
 	usage, usageErr := coerceTestUsage(usageA, isStream, info.GetEstimatePromptTokens())
@@ -601,7 +616,9 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 	if probe == nil {
 		common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
 	}
-	service.MapleResetChannelCircuit(channel.Id)
+	if probe == nil {
+		service.MapleResetChannelCircuit(channel.Id)
+	}
 	var firstTokenMs *int64
 	if isStream && info.FirstResponseTime.After(info.StartTime) {
 		value := info.FirstResponseTime.Sub(info.StartTime).Milliseconds()

@@ -58,3 +58,24 @@ func TestGetStatusReturnsEffectiveOIDCDisplayName(t *testing.T) {
 		})
 	}
 }
+
+func TestGetStatusKeepsPublicAPISeparateFromConsole(t *testing.T) {
+	previousAPI, previousServer, previousOptions := system_setting.ApiAddress, system_setting.ServerAddress, common.OptionMap
+	t.Cleanup(func() {
+		system_setting.ApiAddress, system_setting.ServerAddress, common.OptionMap = previousAPI, previousServer, previousOptions
+	})
+	common.OptionMap = map[string]string{}
+	system_setting.ApiAddress, system_setting.ServerAddress = "https://api.example/", "https://console.example"
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	GetStatus(context)
+	var payload struct {
+		Success bool           `json:"success"`
+		Data    map[string]any `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
+	require.True(t, payload.Success)
+	assert.Equal(t, "https://api.example", payload.Data["api_address"])
+	assert.Equal(t, "https://console.example", payload.Data["server_address"])
+}

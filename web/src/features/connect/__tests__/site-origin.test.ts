@@ -18,9 +18,48 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, it } from 'vitest'
 
-import { resolveSiteOrigin } from '../lib/site-origin'
+import { resolveApiOrigin, resolveSiteOrigin } from '../lib/site-origin'
 
 const CURRENT = 'https://visitor.example/'
+
+describe('resolveApiOrigin', () => {
+  it('uses the independent API address while retaining the console address', () => {
+    const status = {
+      api_address: 'https://api.example/',
+      server_address: 'https://console.example',
+    }
+    expect(resolveApiOrigin(status, CURRENT)).toBe('https://api.example')
+    expect(status.server_address).toBe('https://console.example')
+  })
+
+  it('accepts the nested status response and falls back for an empty API address', () => {
+    expect(
+      resolveApiOrigin(
+        { data: { api_address: 'https://api.example' } },
+        CURRENT
+      )
+    ).toBe('https://api.example')
+    expect(
+      resolveApiOrigin(
+        { api_address: '', server_address: 'https://console.example' },
+        CURRENT
+      )
+    ).toBe('https://console.example')
+    expect(resolveApiOrigin(null, CURRENT)).toBe('https://visitor.example')
+  })
+
+  it('uses the tenant API origin supplied by status without substituting the main site', () => {
+    expect(
+      resolveApiOrigin(
+        {
+          api_address: 'https://tenant.example',
+          server_address: 'https://tenant.example',
+        },
+        CURRENT
+      )
+    ).toBe('https://tenant.example')
+  })
+})
 
 describe('resolveSiteOrigin', () => {
   it('uses the configured public address without trailing slashes', () => {

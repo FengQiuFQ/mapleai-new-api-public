@@ -9159,6 +9159,9 @@
     "Real-time model integrity monitoring": "Giám sát chất lượng mô hình thời gian thực",
     "Real-time model integrity monitoring · {{count}}": "Giám sát chất lượng mô hình · {{count}}",
     "Mismatch": "Không khớp",
-    "{{count}} mismatches": "{{count}} lần không khớp"
+    "{{count}} mismatches": "{{count}} lần không khớp",
+    "API Address": "Địa chỉ API",
+    "Public address for model requests and client configurations. Uses the server address when empty.": "Địa chỉ công khai cho yêu cầu mô hình và cấu hình ứng dụng. Để trống để dùng địa chỉ máy chủ.",
+    "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "Nhập địa chỉ gốc HTTP(S) đầy đủ, không chứa thông tin đăng nhập, đường dẫn, tham số hoặc phân đoạn"
   }
 }

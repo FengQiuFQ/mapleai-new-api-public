@@ -66,7 +66,7 @@ type ChannelProbeRun struct {
 	FinishedAt         int64
 	Status             string `gorm:"size:20"`
 	Reason             string `gorm:"size:64"`
-	ModelName          string `gorm:"size:128"`
+	ModelName          string `gorm:"size:255"`
 	Fingerprint        string `gorm:"size:64"`
 	LatencyMs          int64
 	FirstTokenMs       *int64
@@ -92,7 +92,7 @@ func ChannelProbeMigrationModels() []any {
 }
 
 func ChannelProbeIdentity(channel *Channel) string {
-	value := fmt.Sprintf("%s\x00%s\x00%s\x00%s", ChannelQualityIdentity(channel), channel.Group, channel.Models, pointerValue(channel.TestModel))
+	value := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s", ChannelQualityIdentity(channel), channel.Group, channel.Models, pointerValue(channel.TestModel), pointerValue(channel.ParamOverride))
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(value)))
 }
 

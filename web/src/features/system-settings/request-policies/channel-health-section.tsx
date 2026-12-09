@@ -90,10 +90,7 @@ const createChannelHealthSchema = (
         active_monitor_enabled: z.boolean(),
         intelligence_enabled: z.boolean(),
         auto_test_channel_enabled: z.boolean(),
-        auto_test_channel_minutes: z.coerce
-          .number()
-          .int()
-          .min(1, t('Interval must be at least 1 minute')),
+        auto_test_channel_minutes: z.coerce.number(),
         channel_test_concurrency: z.coerce
           .number()
           .int(t('Enter a positive integer'))
@@ -106,6 +103,17 @@ const createChannelHealthSchema = (
       }),
     })
     .superRefine((values, ctx) => {
+      if (
+        !values.monitor_setting.active_monitor_enabled &&
+        (!Number.isInteger(values.monitor_setting.auto_test_channel_minutes) ||
+          values.monitor_setting.auto_test_channel_minutes < 1)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['monitor_setting', 'auto_test_channel_minutes'],
+          message: t('Interval must be at least 1 minute'),
+        })
+      }
       const disableParsed = parseHttpStatusCodeRules(
         values.AutomaticDisableStatusCodes
       )

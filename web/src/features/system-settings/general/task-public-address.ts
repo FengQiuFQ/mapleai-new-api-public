@@ -54,3 +54,10 @@ export function isValidTaskPublicAddress(value: string): boolean {
     return false
   }
 }
+
+export function isValidAPIAddress(value: string): boolean {
+  if (value === '') return true
+  if (!isValidTaskPublicAddress(value)) return false
+  const pathStart = value.indexOf('/', value.indexOf('//') + 2)
+  return pathStart === -1 || value.slice(pathStart) === '/'
+}

@@ -9159,6 +9159,9 @@
     "Real-time model integrity monitoring": "リアルタイムモデル品質監視",
     "Real-time model integrity monitoring · {{count}}": "リアルタイムモデル品質監視 · {{count}} 件",
     "Mismatch": "不一致",
-    "{{count}} mismatches": "{{count}} 件の不一致"
+    "{{count}} mismatches": "{{count}} 件の不一致",
+    "API Address": "API アドレス",
+    "Public address for model requests and client configurations. Uses the server address when empty.": "モデルの呼び出しとクライアント設定に使用する公開アドレス。空の場合はサーバーアドレスを使用します。",
+    "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "認証情報、パス、クエリ、フラグメントを含まない完全な HTTP(S) オリジンを入力してください"
   }
 }

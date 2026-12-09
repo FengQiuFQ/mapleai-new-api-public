@@ -5,8 +5,17 @@ package modelfingerprint
 import (
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestParseNumbersRejectsFractionalAndNegativeSamples(t *testing.T) {
+	for _, value := range []string{"1.5 ", "-5 ", "1e2 "} {
+		if got := ParseNumbers(strings.Repeat(value, 200)); len(got) != 0 {
+			t.Errorf("invalid numeric tokens entered the sample: %s (%d)", value, len(got))
+		}
+	}
+}
 
 func TestParseNumbers(t *testing.T) {
 	got := ParseNumbers("3, 17, 42 100")

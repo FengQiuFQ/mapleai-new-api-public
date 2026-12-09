@@ -889,7 +889,16 @@ func hasEnabledMultiKey(keys []string, statusList map[int]int) bool {
 	return false
 }
 
-func UpdateChannelStatus(channelId int, usingKey string, status int, reason string) (changed bool) {
+func UpdateChannelStatus(channelId int, usingKey string, status int, reason string) bool {
+	return updateChannelStatus(channelId, usingKey, status, reason, nil)
+}
+
+// RecoverChannelProbe checks the tested snapshot under the existing row lock.
+func RecoverChannelProbe(tested *Channel, usingKey string) bool {
+	return updateChannelStatus(tested.Id, usingKey, common.ChannelStatusEnabled, "", tested)
+}
+
+func updateChannelStatus(channelId int, usingKey string, status int, reason string, tested *Channel) (changed bool) {
 	// A status set by hand names no key and is never an automatic disable; it
 	// reaches every node within seconds. An automatic change, a disable after a
 	// failure or the re-enable after a test of the key it used, is left to the
@@ -956,6 +965,9 @@ func UpdateChannelStatus(channelId int, usingKey string, status int, reason stri
 	// stored row, keeping what another writer stores in other_info meanwhile.
 	written, err := UpdateChannelOtherInfo(channelId, func(channel *Channel) (map[string]any, error) {
 		shouldUpdateAbilities = false
+		if tested != nil && (channel.Status != common.ChannelStatusAutoDisabled || channel.SubsiteID != tested.SubsiteID || ChannelProbeIdentity(channel) != ChannelProbeIdentity(tested)) {
+			return nil, nil
+		}
 		if status == common.ChannelStatusEnabled && HasChannelQualityPause(channel) {
 			return nil, nil
 		}

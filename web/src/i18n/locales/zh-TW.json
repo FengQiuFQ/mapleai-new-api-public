@@ -9159,6 +9159,9 @@
     "Real-time model integrity monitoring": "即時降智監測",
     "Real-time model integrity monitoring · {{count}}": "即時降智監測 · {{count}} 筆",
     "Mismatch": "不符",
-    "{{count}} mismatches": "{{count}} 次不符"
+    "{{count}} mismatches": "{{count}} 次不符",
+    "API Address": "API 呼叫位址",
+    "Public address for model requests and client configurations. Uses the server address when empty.": "用於模型呼叫和用戶端設定的公開位址，留空時使用網站位址。",
+    "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "請輸入完整的 HTTP(S) 網域位址，不含憑證、路徑、查詢參數或片段"
   }
 }

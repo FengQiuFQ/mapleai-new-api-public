@@ -221,7 +221,7 @@ func MapleSecurityHeaders(indexPage []byte) gin.HandlerFunc {
 func mapleSecurityHeadersHandler(c *gin.Context) {
 	// Run before tenant/authentication/rate-limit middleware can reject the
 	// request. Credential and account errors are just as sensitive as success.
-	if path := c.Request.URL.Path; path == "/api" || strings.HasPrefix(path, "/api/") {
+	if mapleIsAPIPath(c.Request.URL.Path) {
 		c.Header("Cache-Control", "no-store")
 		c.Header("Pragma", "no-cache")
 		c.Header("Expires", "0")

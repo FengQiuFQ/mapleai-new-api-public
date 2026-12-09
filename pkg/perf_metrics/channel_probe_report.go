@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
@@ -66,9 +67,11 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		return ServiceStatus{}, err
 	}
 	identities := map[int]string{}
+	statuses := map[int]int{}
 	availabilityGroups, identificationGroups := map[string]bool{}, map[string]bool{}
 	for i := range channels {
 		identities[channels[i].Id] = model.ChannelProbeIdentity(&channels[i])
+		statuses[channels[i].Id] = channels[i].Status
 		for _, group := range model.ChannelProbeGroups(&channels[i], model.ChannelProbeAvailability) {
 			availabilityGroups[group] = true
 		}
@@ -108,6 +111,9 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 			return
 		}
 		seen[sample.GroupName][sample.ChannelID] = true
+		if sample.Status == "available" && statuses[sample.ChannelID] != common.ChannelStatusEnabled {
+			return
+		}
 		value = current[sample.GroupName]
 		model.MergeServiceStatusMetric(&value, metric)
 		current[sample.GroupName] = value

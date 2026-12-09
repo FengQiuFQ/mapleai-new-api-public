@@ -52,6 +52,13 @@ func channelProbeAnswer(body []byte) (string, bool) {
 		if common.Unmarshal(raw, &event) != nil {
 			return
 		}
+		outerType := event.Type
+		if outerType == "response.completed" {
+			complete = true
+		}
+		if outerType == "error" || outerType == "response.failed" || outerType == "response.incomplete" {
+			truncated = true
+		}
 		if event.Response != nil {
 			event = *event.Response
 		}

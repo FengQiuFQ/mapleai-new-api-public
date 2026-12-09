@@ -43,6 +43,21 @@ the model catalog use the public group name and description instead. Edit a sele
 directly in the channel's Routing section, or use Group display. Saving updates every route sharing
 that group without changing the stable routing value, existing keys, prices or rotation rules.
 The public identification section is labelled “实时降智监测”; mismatched results display “不符”.
+
+## Public API entry
+
+Set `ApiAddress` to the public inference origin (production: `https://api.mapleai.dev`).
+Home snippets, the model catalog, API key endpoints, connection exports and client imports use
+`api_address` from `/api/status`. `ServerAddress` remains the console origin for authentication,
+OAuth and webhooks. An empty API setting retains the server-address fallback. Tenant status
+publishes its own origin for both fields, preserving tenant routing and credentials.
+
+The API hostname uses the existing Cloudflare Tunnel ingress and an exact no-script Worker
+route. DNS targets a Tunnel hostname or a verified SaaS edge; it never targets the application
+server address. Keep API requests out of edge and browser caches and response buffering disabled.
+Carrier-specific DNS requires independently configured carrier pools and a DNS service supporting
+ISP routing; a single multi-address DNS record is a shared pool. API DNS remains on the current
+proxied Tunnel path until the replacement's TLS, carrier routing and streamed requests pass checks.
 These labels do not change the hourly identification schedule.
 
 The root `VERSION` file is the single product-version source, beginning with `2.9.3`. Update it in the release commit and create the matching `v2.9.3`-style tag after validation. Docker builds inject this value into both the frontend and Go backend; Docker image tags and the frontend package version are independent packaging metadata. Preserve the release's full `target.sha` and `org.opencontainers.image.revision` image label to distinguish builds of the same product version. The release entrypoints retain their short-SHA fallback only for historical commits with an empty `VERSION`.

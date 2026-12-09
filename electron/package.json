@@ -79,6 +79,14 @@
         {
           "from": "node_modules/electron/dist/LICENSES.chromium.html",
           "to": "licenses/electron/LICENSES.chromium.html"
+        },
+        {
+          "from": "../MODEL-FINGERPRINT-LICENSES.txt",
+          "to": "licenses/MODEL-FINGERPRINT-LICENSES.txt"
+        },
+        {
+          "from": "../SUB2API-GPL-3.0.txt",
+          "to": "licenses/SUB2API-GPL-3.0.txt"
         }
       ]
     },
@@ -112,6 +120,14 @@
         {
           "from": "node_modules/electron/dist/LICENSES.chromium.html",
           "to": "licenses/electron/LICENSES.chromium.html"
+        },
+        {
+          "from": "../MODEL-FINGERPRINT-LICENSES.txt",
+          "to": "licenses/MODEL-FINGERPRINT-LICENSES.txt"
+        },
+        {
+          "from": "../SUB2API-GPL-3.0.txt",
+          "to": "licenses/SUB2API-GPL-3.0.txt"
         }
       ]
     },
@@ -146,6 +162,14 @@
         {
           "from": "node_modules/electron/dist/LICENSES.chromium.html",
           "to": "licenses/electron/LICENSES.chromium.html"
+        },
+        {
+          "from": "../MODEL-FINGERPRINT-LICENSES.txt",
+          "to": "licenses/MODEL-FINGERPRINT-LICENSES.txt"
+        },
+        {
+          "from": "../SUB2API-GPL-3.0.txt",
+          "to": "licenses/SUB2API-GPL-3.0.txt"
         }
       ]
     },

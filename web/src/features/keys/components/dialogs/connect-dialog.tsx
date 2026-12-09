@@ -33,7 +33,7 @@ import {
   pickDefaultModel,
   type ConnectContext,
 } from '@/features/connect/lib/agents'
-import { resolveSiteOrigin } from '@/features/connect/lib/site-origin'
+import { resolveApiOrigin } from '@/features/connect/lib/site-origin'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getUserModels } from '@/lib/api'
@@ -71,7 +71,7 @@ export function ConnectDialog(props: ConnectDialogProps) {
   })
 
   const displayContext: ConnectContext = {
-    origin: resolveSiteOrigin(status?.server_address, window.location.origin),
+    origin: resolveApiOrigin(status, window.location.origin),
     apiKey: props.maskedKey,
     model:
       pickDefaultModel(agent, modelsQuery.data?.data ?? []) ||

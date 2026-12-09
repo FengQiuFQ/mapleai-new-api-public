@@ -1,14 +1,10 @@
 package middleware
 
-import (
-	"strings"
-
-	"github.com/gin-gonic/gin"
-)
+import "github.com/gin-gonic/gin"
 
 func Cache() func(c *gin.Context) {
 	return func(c *gin.Context) {
-		if path := c.Request.URL.Path; path == "/api" || strings.HasPrefix(path, "/api/") {
+		if mapleIsAPIPath(c.Request.URL.Path) {
 			// Unknown API paths also pass through the web fallback cache handler.
 			c.Header("Cache-Control", "no-store")
 		} else if c.Request.RequestURI == "/" {

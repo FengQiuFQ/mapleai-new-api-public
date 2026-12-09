@@ -38,7 +38,10 @@ afterEach(() => {
 })
 
 function renderDialog(models = ['gpt-5.4', 'claude-sonnet-4-6']) {
-  queryClient.setQueryData(['key-models-ccswitch', 1], models)
+  queryClient.setQueryData(
+    ['key-models-ccswitch', 1, window.location.origin],
+    models
+  )
   render(
     <QueryClientProvider client={queryClient}>
       <CCSwitchDialog
@@ -110,7 +113,10 @@ describe('CC Switch model selection', () => {
 
     expect(await screen.findByText('No models found')).toBeVisible()
     await act(async () => {
-      queryClient.setQueryData(['key-models-ccswitch', 1], ['gpt-5.4'])
+      queryClient.setQueryData(
+        ['key-models-ccswitch', 1, window.location.origin],
+        ['gpt-5.4']
+      )
     })
     await user.click(await screen.findByRole('option', { name: 'gpt-5.4' }))
     await waitFor(() => expect(input).toHaveValue('gpt-5.4'))

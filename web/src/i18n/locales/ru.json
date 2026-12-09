@@ -9159,6 +9159,9 @@
     "Real-time model integrity monitoring": "Мониторинг целостности модели в реальном времени",
     "Real-time model integrity monitoring · {{count}}": "Мониторинг модели · {{count}}",
     "Mismatch": "Несовпадение",
-    "{{count}} mismatches": "Несовпадений: {{count}}"
+    "{{count}} mismatches": "Несовпадений: {{count}}",
+    "API Address": "Адрес API",
+    "Public address for model requests and client configurations. Uses the server address when empty.": "Публичный адрес запросов к моделям и настроек клиентов. Если пусто, используется адрес сервера.",
+    "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "Введите полный HTTP(S) адрес без учётных данных, пути, параметров и фрагмента"
   }
 }

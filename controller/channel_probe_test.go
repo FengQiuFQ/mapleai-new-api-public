@@ -74,6 +74,7 @@ func TestChannelProbeResponseRequiresSuccessfulTerminalAnswer(t *testing.T) {
 		{"chat", `{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}`, "OK", true},
 		{"chat stream", "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n", "OK", true},
 		{"responses", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n", "OK", true},
+		{"responses outer completion", `{"type":"response.completed","response":{"output":[{"content":[{"type":"output_text","text":"OK"}]}]}}`, "OK", true},
 		{"claude", "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\ndata: {\"type\":\"message_stop\"}\n", "OK", true},
 		{"gemini", `{"candidates":[{"content":{"parts":[{"text":"hidden reasoning","thought":true},{"text":"OK"}]},"finishReason":"STOP"}]}`, "OK", true},
 		{"truncated", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n", "partial", false},
@@ -120,6 +121,8 @@ func TestChannelProbeUsesNativeProtocolAndConfiguredTestModel(t *testing.T) {
 		{constant.ChannelTypeAnthropic, "claude-sonnet", constant.EndpointTypeAnthropic, true},
 		{constant.ChannelTypeGemini, "gemini-pro", constant.EndpointTypeGemini, true},
 		{constant.ChannelTypeOpenAI, "gpt-image-1", constant.EndpointTypeImageGeneration, false},
+		{constant.ChannelTypeOpenAI, "text-embedding-3-small", constant.EndpointTypeEmbeddings, false},
+		{constant.ChannelTypeOpenAI, "rerank-v3", constant.EndpointTypeJinaRerank, false},
 	} {
 		channel := &model.Channel{Type: tc.channelType, Models: "unused", TestModel: &tc.name}
 		name, endpoint, text := channelProbeTarget(channel, model.ChannelProbeAvailability)
@@ -184,12 +187,14 @@ func TestChannelProbeSendsRealAdapterRequestsWithMappingAndMeasuresFirstToken(t 
 	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}))
 	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
 	for _, tc := range []struct {
-		endpoint string
-		chunks   int
+		endpoint    string
+		chunks      int
+		interrupted bool
 	}{
-		{string(constant.EndpointTypeOpenAI), 1},
-		{string(constant.EndpointTypeOpenAIResponse), 1},
-		{string(constant.EndpointTypeOpenAI), 2500},
+		{string(constant.EndpointTypeOpenAI), 1, false},
+		{string(constant.EndpointTypeOpenAIResponse), 1, false},
+		{string(constant.EndpointTypeOpenAI), 2500, false},
+		{string(constant.EndpointTypeOpenAI), 1, true},
 	} {
 		endpoint := tc.endpoint
 		t.Run(fmt.Sprintf("%s/%d", endpoint, tc.chunks), func(t *testing.T) {
@@ -209,6 +214,10 @@ func TestChannelProbeSendsRealAdapterRequestsWithMappingAndMeasuresFirstToken(t 
 					for range tc.chunks {
 						fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"}}]}\n\n")
 					}
+					if tc.interrupted {
+						w.(http.Flusher).Flush()
+						return
+					}
 					fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\ndata: [DONE]\n\n")
 				} else {
 					fmt.Fprint(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\",\"output_index\":0,\"content_index\":0}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fixture\",\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"id\":\"msg_fixture\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}],\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}\n\n")
@@ -220,6 +229,10 @@ func TestChannelProbeSendsRealAdapterRequestsWithMappingAndMeasuresFirstToken(t 
 			channel := &model.Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "Probe fixture", Key: "probe-fixture-key", BaseURL: &server.URL, Group: "default", Models: "gpt-4o-mini", ModelMapping: &mapping}
 			require.NoError(t, model.DB.Create(channel).Error)
 			result := testChannelWithProbe(context.Background(), channel, user.Id, "gpt-4o-mini", endpoint, true, &channelProbeRequest{Prompt: "Reply with only OK.", MaxTokens: 8192})
+			if tc.interrupted {
+				require.NotNil(t, result.newAPIError, "a relay-generated DONE does not prove upstream completion")
+				return
+			}
 			require.NoError(t, result.localErr)
 			require.Nil(t, result.newAPIError)
 			answer, complete := channelProbeAnswer(result.response)

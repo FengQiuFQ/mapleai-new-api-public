@@ -84,6 +84,27 @@ func channelProbeTarget(channel *model.Channel, kind string) (string, string, bo
 		}
 	}
 	if endpoint == "" {
+		lower := strings.ToLower(name)
+		if strings.Contains(lower, "rerank") {
+			endpoint = string(constant.EndpointTypeJinaRerank)
+		} else if strings.Contains(lower, "embedding") || strings.HasPrefix(name, "m3e") || strings.Contains(lower, "bge-") || strings.Contains(lower, "embed") || channel.Type == constant.ChannelTypeMokaAI {
+			endpoint = string(constant.EndpointTypeEmbeddings)
+		}
+		if plugin, bound := service.PluginOfChannel(channel); bound && plugin.Meta.HasProviderPart() {
+			path := "/v1/chat/completions"
+			if endpoint != "" {
+				if info, ok := common.GetDefaultEndpointInfo(constant.EndpointType(endpoint)); ok {
+					path = info.Path
+				}
+			}
+			if native, ok := providerTestEndpoint(plugin.Meta, settings.PluginRoutes, path, name); ok {
+				endpoint = string(native)
+			} else if endpoint == "" {
+				endpoint = string(constant.EndpointTypeOpenAI)
+			}
+		}
+	}
+	if endpoint == "" {
 		endpoints := common.GetEndpointTypesByChannelType(channel.Type, name)
 		if len(endpoints) > 0 {
 			endpoint = string(endpoints[0])
@@ -132,6 +153,11 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 	}
 	interval := int64(60)
 	concurrency := operation_setting.GetMonitorSetting().ChannelTestConcurrency
+	if h.kind == model.ChannelProbeAvailability {
+		// Availability has a one-minute cadence independent of the legacy
+		// bulk-test worker setting. Keep network fan-out bounded.
+		concurrency = min(max(concurrency, len(channels)), 128)
+	}
 	if h.kind == model.ChannelProbeIntelligence {
 		interval, concurrency = 3600, min(concurrency, 4)
 	}
@@ -233,7 +259,10 @@ func probeChannel(ctx context.Context, channel *model.Channel, userID int, endpo
 		}
 		run.Status, run.Reason = "available", ""
 		if result.context != nil && !model.HasChannelQualityPause(channel) && service.ShouldEnableChannel(nil, channel.Status) {
-			service.EnableChannel(channel.Id, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.Name)
+			service.EnableProbedChannel(channel, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey))
+		}
+		if current, err := model.GetChannelById(channel.Id, true); err == nil && current.Status == common.ChannelStatusEnabled && model.ChannelProbeIdentity(current) == run.Fingerprint {
+			service.MapleResetChannelCircuit(channel.Id)
 		}
 		channel.UpdateResponseTime(run.LatencyMs)
 		return

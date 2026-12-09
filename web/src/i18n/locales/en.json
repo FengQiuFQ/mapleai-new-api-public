@@ -9159,6 +9159,9 @@
     "Real-time model integrity monitoring": "Real-time model integrity monitoring",
     "Real-time model integrity monitoring · {{count}}": "Real-time model integrity monitoring · {{count}}",
     "Mismatch": "Mismatch",
-    "{{count}} mismatches": "{{count}} mismatches"
+    "{{count}} mismatches": "{{count}} mismatches",
+    "API Address": "API Address",
+    "Public address for model requests and client configurations. Uses the server address when empty.": "Public address for model requests and client configurations. Uses the server address when empty.",
+    "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments"
   }
 }

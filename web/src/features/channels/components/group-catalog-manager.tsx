@@ -161,17 +161,20 @@ export function GroupCatalogManager(
         type='button'
         variant='outline'
         size='sm'
+        className='max-w-full min-w-0'
         onClick={() => {
           setEditing(props.initialGroup ?? null)
           setOpen(true)
         }}
       >
         <Layers aria-hidden='true' />
-        {props.initialGroup
-          ? t('Edit public group {{name}}', {
-              name: props.groupLabel ?? props.initialGroup,
-            })
-          : t('Group display')}
+        <span className='truncate'>
+          {props.initialGroup
+            ? t('Edit public group {{name}}', {
+                name: props.groupLabel ?? props.initialGroup,
+              })
+            : t('Group display')}
+        </span>
       </Button>
       <Dialog
         open={open}

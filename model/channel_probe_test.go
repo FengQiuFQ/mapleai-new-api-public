@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -15,6 +16,15 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 )
+
+func TestChannelProbeIdentityTracksParameterOverrides(t *testing.T) {
+	channel := &Channel{Models: "fixture", Group: "shared"}
+	before := ChannelProbeIdentity(channel)
+	value := `{"temperature":0}`
+	channel.ParamOverride = &value
+	require.NotEqual(t, before, ChannelProbeIdentity(channel))
+	require.Equal(t, ChannelProbeIdentity(channel), ChannelProbeIdentity(channel))
+}
 
 func TestChannelProbeIdentificationIsGPTOnlyAndIndependentlySwitchable(t *testing.T) {
 	for _, tc := range []struct {
@@ -86,7 +96,8 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.Create(&channel).Error)
 			require.NoError(t, db.Create(&Ability{ChannelId: channel.Id, Group: "shared", Model: "fixture-model", Enabled: true}).Error)
 			ctx := context.Background()
-			first, claimed, err := ClaimChannelProbe(ctx, &channel, ChannelProbeAvailability, 6000, 6001, "fixture-model")
+			longName := strings.Repeat("m", 200)
+			first, claimed, err := ClaimChannelProbe(ctx, &channel, ChannelProbeAvailability, 6000, 6001, longName)
 			require.NoError(t, err)
 			require.True(t, claimed)
 			_, claimed, err = ClaimChannelProbe(ctx, &channel, ChannelProbeAvailability, 6000, 6002, "fixture-model")
@@ -115,6 +126,7 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			require.Equal(t, channel.Key, saved.Key)
 			var savedRun ChannelProbeRun
 			require.NoError(t, db.First(&savedRun, first.ID).Error)
+			require.Equal(t, longName, savedRun.ModelName)
 			require.Equal(t, first.CandidateModel, savedRun.CandidateModel)
 			require.NotNil(t, savedRun.Confidence)
 			require.Zero(t, *savedRun.Confidence)
@@ -155,6 +167,19 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			require.Zero(t, count)
 			require.NoError(t, db.Model(&ChannelProbeRun{}).Count(&count).Error)
 			require.EqualValues(t, 2, count)
+			// A probe snapshot cannot undo a manual operation or recover new parameters.
+			var tested Channel
+			require.NoError(t, db.First(&tested, channel.Id).Error)
+			require.NoError(t, db.Model(&Channel{}).Where("id = ?", tested.Id).Update("status", common.ChannelStatusManuallyDisabled).Error)
+			require.False(t, RecoverChannelProbe(&tested, tested.Key))
+			override := `{"temperature":0.4}`
+			require.NoError(t, db.Model(&Channel{}).Where("id = ?", tested.Id).Updates(map[string]any{"status": common.ChannelStatusAutoDisabled, "param_override": override}).Error)
+			require.False(t, RecoverChannelProbe(&tested, tested.Key))
+			require.NoError(t, db.First(&tested, channel.Id).Error)
+			require.True(t, RecoverChannelProbe(&tested, tested.Key))
+			var recovered Channel
+			require.NoError(t, db.First(&recovered, channel.Id).Error)
+			require.Equal(t, common.ChannelStatusEnabled, recovered.Status)
 		})
 	}
 }
