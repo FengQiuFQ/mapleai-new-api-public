@@ -139,13 +139,14 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 			}).Error)
 		})
 		for _, tc := range []struct {
-			candidate, status, overall string
-			confidence                 float64
+			candidate, display, status, overall string
+			confidence                          float64
 		}{
-			{"gpt-6.2-sol", "healthy", "healthy", .96},
-			{"gpt-6-sol", "degraded", "suspect", .96},
-			{"gpt-6.2-astra", "degraded", "suspect", .96},
-			{"gpt-6.2-sol", "healthy", "unknown", .60},
+			{"gpt-6.2-sol", "gpt-6.2-sol", "healthy", "healthy", .96},
+			{"gpt-6-sol", "gpt-6-sol", "degraded", "suspect", .96},
+			{"gpt-6.2-astra", "gpt-6.2-astra", "degraded", "suspect", .96},
+			{"gpt-6.2-sol", "gpt-6.2-sol", "healthy", "unknown", .60},
+			{"gpt-6-astra", "gpt-6-astra/6.1-sol", "healthy", "healthy", .980369035680343},
 		} {
 			require.NoError(t, db.Model(&model.ChannelProbeRun{}).Where("id = ?", stored.ID).Updates(map[string]any{
 				"candidate_model": tc.candidate, "confidence": tc.confidence,
@@ -158,12 +159,14 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 			event := report.Groups[0].QualityHistory[0]
 			require.Equal(t, tc.status, event.Status)
 			require.Equal(t, stored.ModelName, event.TestedModel)
-			require.Equal(t, tc.candidate, event.CandidateModel)
+			require.Equal(t, tc.display, event.CandidateModel)
 			require.Equal(t, tc.confidence, *event.Confidence)
 			var unchanged model.ChannelProbeRun
 			require.NoError(t, db.First(&unchanged, stored.ID).Error)
 			require.Equal(t, "degraded", unchanged.Status)
 			require.Equal(t, "model_mismatch", unchanged.Reason)
+			require.Equal(t, tc.candidate, unchanged.CandidateModel)
+			require.Equal(t, tc.confidence, *unchanged.Confidence)
 		}
 	})
 	t.Run("one highest real candidate per round preserves the latest thirty rounds", func(t *testing.T) {

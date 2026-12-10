@@ -176,6 +176,11 @@ func TestModelMeetsRequestComparesVersionsWithinTheSameSeries(t *testing.T) {
 		matches               bool
 	}{
 		{"gpt-6.1-sol", "gpt-6.2-sol", true},
+		{"gpt-6.1-sol", "gpt-6-astra", true},
+		{"gpt-6-astra", "gpt-6-astra", true},
+		{"gpt-6.1-sol", "gpt-6-astra/6.1-sol", true},
+		{"gpt-6.2-sol", "gpt-6-astra", false},
+		{"gpt-6.2-astra", "gpt-6-astra", false},
 		{"gpt-6.2-astra", "gpt-6.10-astra", true},
 		{"gpt-6.2-sol", "gpt-7-sol", true},
 		{"gpt-6-sol", "gpt-6.0-sol", true},
