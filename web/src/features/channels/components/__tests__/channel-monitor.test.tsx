@@ -35,8 +35,22 @@ import { getChannelIdentificationModel } from '../../lib/channel-monitor'
 import { channelSchema } from '../../types'
 import { ChannelMonitorFields } from '../channel-monitor-fields'
 
+vi.mock('../../hooks/use-channel-group-catalog', () => ({
+  useChannelGroupCatalog: () => ({
+    data: {
+      data: {
+        groups: [
+          { value: 'claude-fixture', platform: 'anthropic' },
+          { value: 'gpt-fixture', platform: 'openai' },
+        ],
+      },
+    },
+  }),
+}))
+
 function Harness(props: {
   models?: string
+  group?: string[]
   disabled?: boolean
   onSave?: (values: ChannelFormValues) => void
 }) {
@@ -46,6 +60,7 @@ function Harness(props: {
       name: 'Fixture',
       key: 'fixture-only',
       models: props.models ?? 'gpt-4o-mini',
+      group: props.group ?? ['gpt-fixture'],
     },
   })
   return (
@@ -65,7 +80,7 @@ test('administrator can disable GPT identification while keeping availability en
     name: 'Active service monitoring',
   })
   const identification = screen.getByRole('switch', {
-    name: 'Hourly model identification',
+    name: 'Model identification every two hours',
   })
   expect(availability).toBeChecked()
   expect(identification).toBeChecked()
@@ -98,7 +113,9 @@ test('non-GPT channels keep availability controls without model identification',
     screen.getByRole('switch', { name: 'Active service monitoring' })
   ).toBeChecked()
   expect(
-    screen.queryByRole('switch', { name: 'Hourly model identification' })
+    screen.queryByRole('switch', {
+      name: 'Model identification every two hours',
+    })
   ).not.toBeInTheDocument()
 })
 
@@ -108,25 +125,41 @@ test('locked channel settings disable both monitoring switches', () => {
     screen.getByRole('switch', { name: 'Active service monitoring' })
   ).toHaveAttribute('aria-disabled', 'true')
   expect(
-    screen.getByRole('switch', { name: 'Hourly model identification' })
+    screen.getByRole('switch', { name: 'Model identification every two hours' })
   ).toHaveAttribute('aria-disabled', 'true')
 })
 
 test.each([
   ['claude-sonnet,gpt-4o-mini', 'claude-sonnet', 'gpt-4o-mini'],
-  ['gpt-4o-mini', 'gpt-4o', 'gpt-4o'],
+  ['gpt-4o-mini', 'gpt-4o', 'gpt-4o-mini'],
   ['o4-mini', '', 'o4-mini'],
   ['codex-mini-latest', '', 'codex-mini-latest'],
   ['openai/gpt-4o', '', 'openai/gpt-4o'],
   ['private-gpt-alias,gpt-image-1,whisper-1', '', undefined],
+  ['codex-auto-review,gpt-image-1', '', undefined],
 ] as const)(
   'identification selection for %s matches GPT-only server policy',
-  (models, testModel, expected) => {
-    expect(
-      getChannelIdentificationModel({ models, test_model: testModel })
-    ).toBe(expected)
+  (models, _testModel, expected) => {
+    expect(getChannelIdentificationModel({ models })).toBe(expected)
   }
 )
+
+test('a Claude category with a mixed model list does not offer GPT identification', () => {
+  render(
+    <Harness
+      group={['claude-fixture']}
+      models='claude-sonnet,openai/gpt-oss-120b'
+    />
+  )
+  expect(
+    screen.queryByRole('switch', {
+      name: 'Model identification every two hours',
+    })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('switch', { name: 'Active service monitoring' })
+  ).toBeChecked()
+})
 
 test('monitor switches round-trip through create and update settings without removing other settings', () => {
   const form = channelFormSchema.parse({

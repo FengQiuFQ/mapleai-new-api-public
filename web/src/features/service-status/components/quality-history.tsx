@@ -65,7 +65,7 @@ export function QualityHistory(props: {
       </div>
       {events.length === 0 ? (
         <p className='text-muted-foreground text-xs'>
-          {t('Waiting for the first hourly check')}
+          {t('No completed model identification results yet')}
         </p>
       ) : (
         <ol className='flex max-h-16 flex-wrap gap-1.5 overflow-y-auto overscroll-contain'>

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -70,8 +71,8 @@ func applyChannelProbeRequest(request dto.Request, probe *channelProbeRequest) {
 
 // Use the channel's configured test model and protocol/conversion rules. A
 // Responses-only route must not be marked down by a Chat Completions probe.
-func channelProbeTarget(channel *model.Channel, kind string) (string, string, bool) {
-	name := model.ChannelProbeModel(channel, kind)
+func channelProbeTarget(channel *model.Channel, kind string, slots ...int64) (string, string, bool) {
+	name := model.ChannelProbeModel(channel, kind, slots...)
 	if name == "" {
 		return "", "", false
 	}
@@ -134,11 +135,12 @@ func (h channelProbeHandler) Enabled() bool {
 // deduplicate restarts while the task lease prevents overlapping cycles.
 func (h channelProbeHandler) Interval() time.Duration {
 	if h.kind == model.ChannelProbeIntelligence {
-		return time.Hour
+		return time.Duration(model.ChannelProbeIntelligenceInterval) * time.Second
 	}
 	return time.Minute
 }
 func (h channelProbeHandler) ScheduleFromStart() bool { return true }
+func (h channelProbeHandler) ScheduleAligned() bool   { return h.kind == model.ChannelProbeIntelligence }
 func (h channelProbeHandler) NewPayload() any         { return nil }
 func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
 	userID, err := resolveChannelTestUserID(nil)
@@ -159,7 +161,7 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		concurrency = min(max(concurrency, len(channels)), 128)
 	}
 	if h.kind == model.ChannelProbeIntelligence {
-		interval, concurrency = 3600, min(concurrency, 4)
+		interval, concurrency = model.ChannelProbeIntelligenceInterval, min(concurrency, 4)
 	}
 	now := common.GetTimestamp()
 	slot := now - now%interval
@@ -169,7 +171,7 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		if !model.ChannelProbeEnabled(channel, h.kind) {
 			return channelTestSummary{}
 		}
-		name, endpoint, textModel := channelProbeTarget(channel, h.kind)
+		name, endpoint, textModel := channelProbeTarget(channel, h.kind, slot)
 		run, claimed, err := model.ClaimChannelProbe(ctx, channel, h.kind, slot, common.GetTimestamp(), name)
 		if err != nil {
 			storageErrors <- err
@@ -184,6 +186,9 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		}
 		if err := model.FinishChannelProbe(ctx, run); err != nil {
 			storageErrors <- err
+		}
+		if h.kind == model.ChannelProbeIntelligence && run.Status == "inconclusive" {
+			common.SysLog(fmt.Sprintf("model identification unfinished: channel_id=%d reason=%s samples=%d requests=%d", channel.Id, run.Reason, run.UsedSamples, run.ProbeRequests))
 		}
 		result := channelTestSummary{Tested: 1}
 		if run.Status == "available" || run.Status == "healthy" {
@@ -287,8 +292,11 @@ func (caller channelFingerprintCaller) Call(ctx context.Context, name, prompt st
 		if result.httpStatus != 0 {
 			status = result.httpStatus
 		}
-		if status == 400 || status == 401 || status == 403 || status == 404 || status == 429 {
+		if status == 400 || status == 401 || status == 403 || status == 404 {
 			return "", modelfingerprint.ErrPermanentRequest
+		}
+		if status == 429 {
+			return "", modelfingerprint.ErrRateLimited
 		}
 		return "", errors.New("fingerprint request failed")
 	}

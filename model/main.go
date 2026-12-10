@@ -430,6 +430,9 @@ func migrateDB() error {
 			return err
 		}
 	}
+	if err := MigrateAppSyncQuota(DB); err != nil {
+		return err
+	}
 	if err := MigrateTeams(DB); err != nil {
 		return err
 	}

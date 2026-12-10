@@ -20,7 +20,7 @@ export const SERVICE_STATUS_RANGES = ['90m', '24h', '7d', '30d'] as const
 
 export type ServiceStatusRange = (typeof SERVICE_STATUS_RANGES)[number]
 
-export const DEFAULT_SERVICE_STATUS_RANGE: ServiceStatusRange = '24h'
+export const DEFAULT_SERVICE_STATUS_RANGE: ServiceStatusRange = '90m'
 
 /**
  * Counters of one period. `request_count` 0 means nothing was sampled, which

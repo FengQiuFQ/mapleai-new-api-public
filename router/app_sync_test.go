@@ -1,6 +1,7 @@
 package router
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -128,6 +129,7 @@ func appSyncDatabaseFixture(t *testing.T, dialect string) *appSyncTestFixture {
 	require.NoError(t, db.Create(&existing).Error)
 	for range 2 {
 		require.NoError(t, db.AutoMigrate(model.AppSyncMigrationModels()...))
+		require.NoError(t, model.MigrateAppSyncQuota(db))
 	}
 	var preserved model.User
 	require.NoError(t, db.First(&preserved, existing.Id).Error)
@@ -219,7 +221,7 @@ func TestAppSyncDatabaseMatrix(t *testing.T) {
 				anonymous.call(t, http.StatusUnauthorized, http.MethodGet, "/state", nil)
 				initial := appSyncResponseData[model.AppSyncState](t, client.call(t, http.StatusOK, http.MethodGet, "/state", nil))
 				assert.False(t, initial.Enabled)
-				assert.Equal(t, int64(100<<20), initial.QuotaBytes)
+				assert.Equal(t, int64(8<<20), initial.QuotaBytes)
 				assert.Zero(t, initial.UsedBytes)
 				assert.Empty(t, initial.KeyCheck)
 				client.put(t, http.StatusConflict, "settings", "shared", 0, "YWJj", false)
@@ -321,8 +323,9 @@ func TestAppSyncDatabaseMatrix(t *testing.T) {
 				client := f.client(t, 0)
 				client.enable(t)
 				blob := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 4<<20)))
+				secondBlob := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("y", (4<<20)-9)))
 				client.put(t, http.StatusOK, "memory", "large-a", 0, blob, false)
-				client.put(t, http.StatusOK, "memory", "large-b", 0, blob, false)
+				client.put(t, http.StatusOK, "memory", "large-b", 0, secondBlob, false)
 				rec := client.request(http.MethodGet, "/items?limit=200", "")
 				require.Equal(t, http.StatusOK, rec.Code)
 				assert.LessOrEqual(t, rec.Body.Len(), 8<<20)
@@ -336,17 +339,19 @@ func TestAppSyncDatabaseMatrix(t *testing.T) {
 				second := appSyncResponseData[model.AppSyncPage](t, client.call(t, http.StatusOK, http.MethodGet, "/items?since="+first.Cursor, nil))
 				require.Len(t, second.Items, 1)
 				assert.Equal(t, "large-b", second.Items[0].ItemID)
-				assert.True(t, blob == string(second.Items[0].Blob), "continuation must return the full ciphertext")
+				assert.True(t, secondBlob == string(second.Items[0].Blob), "continuation must return the full ciphertext")
 				assert.False(t, second.HasMore)
 				tooLarge := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", (4<<20)+1)))
 				client.put(t, http.StatusRequestEntityTooLarge, "memory", "too-large", 0, tooLarge, false)
 				state := appSyncResponseData[model.AppSyncState](t, client.call(t, http.StatusOK, http.MethodGet, "/state", nil))
-				assert.Equal(t, int64(9+(8<<20)), state.UsedBytes)
+				assert.Equal(t, int64(8<<20), state.UsedBytes)
+				client.put(t, http.StatusForbidden, "memory", "over-quota", 0, "YQ==", false)
 			})
 			t.Run("concurrent_quota_and_release", func(t *testing.T) {
 				client := f.client(t, 0)
 				client.enable(t)
-				require.NoError(t, f.db.Model(&model.AppSyncState{}).Where("user_id = ?", client.user.Id).Update("quota_bytes", int64(14)).Error)
+				client.put(t, http.StatusOK, "settings", "reserve-a", 0, base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 4<<20))), false)
+				client.put(t, http.StatusOK, "settings", "reserve-b", 0, base64.StdEncoding.EncodeToString([]byte(strings.Repeat("y", (4<<20)-14))), false)
 				start := make(chan struct{})
 				results := make(chan *httptest.ResponseRecorder, 2)
 				var workers sync.WaitGroup
@@ -367,16 +372,65 @@ func TestAppSyncDatabaseMatrix(t *testing.T) {
 					}
 				}
 				assert.Equal(t, map[int]int{200: 1, 403: 1}, statuses)
-				page := appSyncResponseData[model.AppSyncPage](t, client.call(t, http.StatusOK, http.MethodGet, "/items", nil))
+				page := appSyncResponseData[model.AppSyncPage](t, client.call(t, http.StatusOK, http.MethodGet, "/items?kind=memory", nil))
 				require.Len(t, page.Items, 1)
 				state := appSyncResponseData[model.AppSyncState](t, client.call(t, http.StatusOK, http.MethodGet, "/state", nil))
-				assert.Equal(t, int64(14), state.UsedBytes)
+				assert.Equal(t, int64(8<<20), state.UsedBytes)
 				item := client.put(t, http.StatusOK, "memory", page.Items[0].ItemID, page.Items[0].Rev, "MQ==", false)
 				state = appSyncResponseData[model.AppSyncState](t, client.call(t, http.StatusOK, http.MethodGet, "/state", nil))
-				assert.Equal(t, int64(10), state.UsedBytes)
+				assert.Equal(t, int64((8<<20)-4), state.UsedBytes)
 				client.put(t, http.StatusOK, "memory", item.ItemID, item.Rev, "", true)
 				state = appSyncResponseData[model.AppSyncState](t, client.call(t, http.StatusOK, http.MethodGet, "/state", nil))
-				assert.Equal(t, int64(9), state.UsedBytes)
+				assert.Equal(t, int64((8<<20)-5), state.UsedBytes)
+			})
+			t.Run("legacy_over_quota_preserves_data_and_allows_reduction", func(t *testing.T) {
+				client := f.client(t, 7)
+				client.enable(t)
+				blob := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 3<<20)))
+				for i, id := range []string{"a", "b", "c"} {
+					digest := sha256.Sum256([]byte("memory\x00" + id))
+					item := model.AppSyncItem{UserID: client.user.Id, SubsiteID: 7, ItemKey: fmt.Sprintf("%x", digest), Kind: "memory", ItemID: id, Rev: int64(i + 2), Size: 3 << 20, Blob: model.LongText(blob)}
+					require.NoError(t, f.db.Create(&item).Error)
+				}
+				legacyUsed := int64((9 << 20) + 9)
+				require.NoError(t, f.db.Model(&model.AppSyncState{}).Where("user_id = ? AND subsite_id = ?", client.user.Id, 7).
+					Updates(map[string]any{"quota_bytes": int64(100 << 20), "used_bytes": legacyUsed, "revision": int64(4)}).Error)
+				for range 2 {
+					require.NoError(t, f.db.AutoMigrate(model.AppSyncMigrationModels()...))
+					require.NoError(t, model.MigrateAppSyncQuota(f.db))
+				}
+				var migrated model.AppSyncState
+				require.NoError(t, f.db.Where("user_id = ? AND subsite_id = ?", client.user.Id, 7).First(&migrated).Error)
+				assert.Equal(t, int64(8<<20), migrated.QuotaBytes)
+				assert.Equal(t, legacyUsed, migrated.UsedBytes)
+				assert.Equal(t, int64(4), migrated.Revision)
+				var count int64
+				require.NoError(t, f.db.Model(&model.AppSyncItem{}).Where("user_id = ? AND subsite_id = ?", client.user.Id, 7).Count(&count).Error)
+				assert.Equal(t, int64(3), count, "migration must not delete over-quota content")
+				// An older node can still create a legacy allowance during rollout.
+				require.NoError(t, f.db.Model(&model.AppSyncState{}).Where("user_id = ? AND subsite_id = ?", client.user.Id, 7).Update("quota_bytes", int64(100<<20)).Error)
+				state := appSyncResponseData[model.AppSyncState](t, client.call(t, http.StatusOK, http.MethodGet, "/state", nil))
+				assert.Equal(t, int64(8<<20), state.QuotaBytes)
+				assert.Equal(t, legacyUsed, state.UsedBytes)
+				assert.Equal(t, "a2V5LWNoZWNr", string(state.KeyCheck))
+				var stored model.AppSyncState
+				require.NoError(t, f.db.Where("user_id = ? AND subsite_id = ?", client.user.Id, 7).First(&stored).Error)
+				assert.Equal(t, int64(8<<20), stored.QuotaBytes)
+				assert.Equal(t, int64(4), stored.Revision, "quota normalization must not alter sync revision")
+				client.enable(t)
+				client.put(t, http.StatusForbidden, "memory", "new", 0, "YQ==", false)
+				client.put(t, http.StatusForbidden, "memory", "a", 2, base64.StdEncoding.EncodeToString([]byte(strings.Repeat("y", (3<<20)+1))), false)
+				equal := client.put(t, http.StatusOK, "memory", "a", 2, base64.StdEncoding.EncodeToString([]byte(strings.Repeat("y", 3<<20))), false)
+				smaller := client.put(t, http.StatusOK, "memory", "a", equal.Rev, base64.StdEncoding.EncodeToString([]byte(strings.Repeat("z", (3<<20)-1))), false)
+				assert.Equal(t, int64((3<<20)-1), smaller.Size)
+				state = appSyncResponseData[model.AppSyncState](t, client.call(t, http.StatusOK, http.MethodGet, "/state", nil))
+				assert.Equal(t, legacyUsed-1, state.UsedBytes, "a reduction is allowed even when the account remains over quota")
+				client.put(t, http.StatusOK, "memory", "b", 3, "", true)
+				state = appSyncResponseData[model.AppSyncState](t, client.call(t, http.StatusOK, http.MethodGet, "/state", nil))
+				assert.Equal(t, legacyUsed-1-(3<<20), state.UsedBytes)
+				var unchanged model.AppSyncItem
+				require.NoError(t, f.db.Where("user_id = ? AND subsite_id = ? AND item_id = ?", client.user.Id, 7, "c").First(&unchanged).Error)
+				assert.True(t, blob == string(unchanged.Blob), "unrelated legacy ciphertext is preserved")
 			})
 			t.Run("clear_and_invalid_request_atomicity", func(t *testing.T) {
 				client := f.client(t, 0)

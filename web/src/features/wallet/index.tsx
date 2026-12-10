@@ -208,7 +208,12 @@ export function Wallet(props: WalletProps) {
 
   const hasSelectedAmount = customAmount
     ? Number.isSafeInteger(topupAmount) &&
-      topupAmount >= getMinTopupAmount(topupInfo) &&
+      topupInfo?.custom_amount_enabled !== false &&
+      topupAmount >=
+        Math.max(
+          getMinTopupAmount(topupInfo),
+          topupInfo?.custom_amount_min ?? 1
+        ) &&
       topupAmount <= (topupInfo?.custom_amount_max ?? 10)
     : presetAmounts.some((preset) => preset.value === topupAmount)
 
@@ -230,7 +235,12 @@ export function Wallet(props: WalletProps) {
     setConfirmDialogOpen(false)
     if (
       Number.isSafeInteger(amount) &&
-      amount >= getMinTopupAmount(topupInfo) &&
+      topupInfo?.custom_amount_enabled !== false &&
+      amount >=
+        Math.max(
+          getMinTopupAmount(topupInfo),
+          topupInfo?.custom_amount_min ?? 1
+        ) &&
       amount <= (topupInfo?.custom_amount_max ?? 10)
     ) {
       calculatePaymentAmount(amount, getCurrentPaymentType())
@@ -267,7 +277,8 @@ export function Wallet(props: WalletProps) {
       topupAmount,
       selectedWaffoMethodIndex,
       {
-        regular: processPayment,
+        regular: (amount, method) =>
+          processPayment(amount, method, customAmount),
         waffo: processWaffoPayment,
         waffoPancake: processWaffoPancakePayment,
       }

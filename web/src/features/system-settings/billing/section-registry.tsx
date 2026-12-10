@@ -16,16 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { parseCurrencyDisplayType } from '@/lib/currency'
 import { CryptoChainAdminSection } from '@/features/crypto-chain/crypto-chain-admin-section'
 import { CryptoAdminSection } from '@/features/crypto-payments/crypto-admin-section'
 import { InvoiceAdminSection } from '@/features/invoices/invoice-admin-section'
 import { PaymentEventsSection } from '@/features/payment-events'
 import { PaymentRefundSection } from '@/features/payment-refunds'
+import { parseCurrencyDisplayType } from '@/lib/currency'
 
 import { CheckinSettingsSection } from '../general/checkin-settings-section'
 import { PricingSection } from '../general/pricing-section'
 import { QuotaSettingsSection } from '../general/quota-settings-section'
+import { EpayRoutingSettings } from '../integrations/epay-routing-settings'
 import { PaymentSettingsSection } from '../integrations/payment-settings-section'
 import { RatioSettingsCard } from '../models/ratio-settings-card'
 import type { BillingSettings } from '../types'
@@ -131,6 +132,13 @@ const BILLING_SECTIONS = [
         toolPricesDefault={settings['tool_price_setting.prices']}
         visibleTabs={['groups']}
       />
+    ),
+  },
+  {
+    id: 'payment-routing',
+    titleKey: 'Payment routing',
+    build: (settings: BillingSettings) => (
+      <EpayRoutingSettings settings={settings} />
     ),
   },
   {

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/setting"
@@ -96,20 +97,30 @@ func isEpayTopUpEnabled() bool {
 	if !isPaymentComplianceConfirmed() {
 		return false
 	}
-	return isEpayWebhookConfigured() && len(operation_setting.PayMethods) > 0
+	for _, method := range operation_setting.PayMethods {
+		if epayMethodAvailable(method["type"]) {
+			return true
+		}
+	}
+	return false
 }
 
 func isEpayWebhookConfigured() bool {
-	if strings.TrimSpace(operation_setting.PayAddress) == "" || strings.TrimSpace(operation_setting.EpayId) == "" {
-		return false
-	}
-	if paymentSetting := operation_setting.GetPaymentSetting(); paymentSetting.EpaySignType == operation_setting.EpaySignTypeRSA {
-		return strings.TrimSpace(paymentSetting.EpayMerchantPrivateKey) != "" &&
-			strings.TrimSpace(paymentSetting.EpayPlatformPublicKey) != ""
-	}
-	return strings.TrimSpace(operation_setting.EpayKey) != ""
+	return GetEpayClient() != nil || operation_setting.NewEpayGatewayClient("secondary") != nil
 }
 
 func isEpayWebhookEnabled() bool {
-	return isEpayTopUpEnabled()
+	// Disabling new orders does not disable callbacks for pending orders.
+	return isPaymentComplianceConfirmed() && isEpayWebhookConfigured()
+}
+
+func epayMethodAvailable(method string) bool {
+	if !epayQRMethod(method) {
+		return false
+	}
+	routing := operation_setting.GetEpayRouting()
+	if routing.Mode == "secondary" {
+		return slices.Contains(routing.SecondaryMethods, method) && operation_setting.NewEpayGatewayClient("secondary") != nil
+	}
+	return GetEpayClient() != nil
 }

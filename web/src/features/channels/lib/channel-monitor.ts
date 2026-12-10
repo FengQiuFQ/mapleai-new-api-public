@@ -17,18 +17,33 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ChannelFormValues } from './channel-form'
+import type { ChannelGroupDisplay } from './channel-groups'
 
 // Mirror the server's public GPT-family selection; private aliases and image
 // models do not expose an identification control.
 export function getChannelIdentificationModel(
-  values: Pick<ChannelFormValues, 'test_model' | 'models'>
+  values: Pick<ChannelFormValues, 'models'> &
+    Partial<Pick<ChannelFormValues, 'group'>>,
+  catalog: readonly Pick<ChannelGroupDisplay, 'value' | 'platform'>[] = []
 ): string | undefined {
-  return [values.test_model ?? '', ...values.models.split(',')]
+  if (
+    values.group?.length &&
+    values.group.every((value) => {
+      const platform = catalog.find((group) => group.value === value)?.platform
+      return platform && platform !== 'openai'
+    })
+  ) {
+    return undefined
+  }
+  return values.models
+    .split(',')
     .map((name) => name.trim())
     .find(
       (name) =>
         /^(?:openai\/)?(?:gpt|chatgpt|codex|o[134])(?:$|[-_.:]|[0-9])/i.test(
           name
-        ) && !name.toLowerCase().includes('gpt-image')
+        ) &&
+        !name.toLowerCase().includes('gpt-image') &&
+        !name.toLowerCase().includes('codex-auto')
     )
 }

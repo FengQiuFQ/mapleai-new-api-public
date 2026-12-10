@@ -5,26 +5,33 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 const (
-	ChannelProbeAvailability = "availability"
-	ChannelProbeIntelligence = "intelligence"
+	ChannelProbeAvailability         = "availability"
+	ChannelProbeIntelligence         = "intelligence"
+	ChannelProbeIntelligenceInterval = int64(2 * 60 * 60)
 )
 
 var gptProbeModelPattern = regexp.MustCompile(`^(?:openai/)?(?:gpt|chatgpt|codex|o[134])(?:$|[-_.:]|[0-9])`)
 
-// Availability follows TestModel. A mixed channel's hourly identification uses
-// its GPT TestModel, or the first declared GPT model. Private aliases and other
-// model families never trigger identification requests.
-func ChannelProbeModel(channel *Channel, kind string) string {
+// Availability follows TestModel. Identification rotates declared GPT text
+// models independently, once per aligned two-hour slot. A single detection
+// keeps the same model for every sample and never changes customer requests.
+func ChannelProbeModel(channel *Channel, kind string, slots ...int64) string {
 	name := strings.TrimSpace(pointerValue(channel.TestModel))
 	models := append([]string{name}, channel.GetModels()...)
+	if kind == ChannelProbeIntelligence {
+		models = channel.GetModels()
+	}
+	eligible := make([]string, 0, len(models))
 	for _, candidate := range models {
 		candidate = strings.TrimSpace(candidate)
 		if candidate == "" {
@@ -32,11 +39,22 @@ func ChannelProbeModel(channel *Channel, kind string) string {
 		}
 		if kind == ChannelProbeIntelligence {
 			lower := strings.ToLower(candidate)
-			if !gptProbeModelPattern.MatchString(lower) || strings.Contains(lower, "gpt-image") {
+			if !gptProbeModelPattern.MatchString(lower) || strings.Contains(lower, "gpt-image") || strings.Contains(lower, "codex-auto") {
 				continue
 			}
+			if !slices.Contains(eligible, candidate) {
+				eligible = append(eligible, candidate)
+			}
+			continue
 		}
 		return candidate
+	}
+	if len(eligible) > 0 {
+		slot := common.GetTimestamp()
+		if len(slots) > 0 {
+			slot = slots[0]
+		}
+		return eligible[(slot/ChannelProbeIntelligenceInterval+int64(channel.Id))%int64(len(eligible))]
 	}
 	return ""
 }
@@ -47,7 +65,16 @@ func ChannelProbeEnabled(channel *Channel, kind string) bool {
 	}
 	settings := channel.GetOtherSettings()
 	if kind == ChannelProbeIntelligence {
-		return (settings.ModelDetectionEnabled == nil || *settings.ModelDetectionEnabled) && ChannelProbeModel(channel, kind) != ""
+		if (settings.ModelDetectionEnabled != nil && !*settings.ModelDetectionEnabled) || ChannelProbeModel(channel, kind) == "" {
+			return false
+		}
+		for group := range strings.SplitSeq(channel.Group, ",") {
+			platform := system_setting.GetGroupPlatform(strings.TrimSpace(group))
+			if platform == "" || platform == "openai" {
+				return true
+			}
+		}
+		return false
 	}
 	return kind == ChannelProbeAvailability && (settings.AvailabilityProbeEnabled == nil || *settings.AvailabilityProbeEnabled)
 }
@@ -99,7 +126,7 @@ func ChannelProbeIdentity(channel *Channel) string {
 // The unique slot is reserved before the network call. An uncertain/crashed
 // attempt is not resubmitted by another process during the same interval.
 func ClaimChannelProbe(ctx context.Context, channel *Channel, kind string, slot, now int64, modelName string) (*ChannelProbeRun, bool, error) {
-	if !ChannelProbeEnabled(channel, kind) || (kind == ChannelProbeIntelligence && modelName != ChannelProbeModel(channel, kind)) {
+	if !ChannelProbeEnabled(channel, kind) || (kind == ChannelProbeIntelligence && modelName != ChannelProbeModel(channel, kind, slot)) {
 		return nil, false, nil
 	}
 	groups := ChannelProbeGroups(channel, kind)
@@ -141,6 +168,9 @@ func ChannelProbeGroups(channel *Channel, kind string) []string {
 	for group := range strings.SplitSeq(channel.Group, ",") {
 		group = strings.TrimSpace(group)
 		if group == "" || group == "auto" {
+			continue
+		}
+		if platform := system_setting.GetGroupPlatform(group); kind == ChannelProbeIntelligence && platform != "" && platform != "openai" {
 			continue
 		}
 		groups = append(groups, group)

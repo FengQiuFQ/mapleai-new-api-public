@@ -6,7 +6,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/rand"
+	"strings"
 	"sync"
+	"time"
 )
 
 const ReferenceVersion = "5322846049ec9c41f93c42f069223a2b73a85281"
@@ -15,6 +17,7 @@ var (
 	defaultBank           = sync.OnceValues(LoadBank)
 	ErrPermanentRequest   = errors.New("fingerprint request rejected")
 	ErrIncompleteResponse = errors.New("fingerprint response incomplete")
+	ErrRateLimited        = errors.New("fingerprint rate limited")
 )
 
 // Detection contains only bounded attribution metadata. Prompt text, replies,
@@ -29,9 +32,10 @@ type Detection struct {
 	BehaviorSimilarity     *float64
 }
 
-// Detect follows the reference's three-sample batches, 90% early stop, and
-// ten-request limit. Behavioral results supplement low-confidence attribution;
-// they never turn its similarity into a numeric attribution probability.
+// Detect uses the reference fingerprint calibration with bounded serial probes.
+// Stop at the first valid sample, retry zero samples at most three times, and
+// recheck a mismatch twice. Any matching result above 60% is adopted. Counts
+// include every actual sample/request; confidence belongs to the chosen check.
 func Detect(ctx context.Context, caller BehavioralCaller, requestedModel string) (Detection, error) {
 	bank, err := defaultBank()
 	if err != nil {
@@ -75,74 +79,86 @@ func detect(ctx context.Context, caller BehavioralCaller, requestedModel string,
 		}
 		return result, nil
 	}
-	challenges := GenerateChallenges(10, random)
-	outputs := make([]Output, 0, 10)
-	var attribution Attribution
-	for result.Requests < len(challenges) && ctx.Err() == nil {
-		batch := min(3, len(challenges)-result.Requests)
-		type sample struct {
-			output Output
-			err    error
+	challenges := GenerateChallenges(12, random)
+	expectedID := requestedModel
+	maxTokens := 4096
+	if expected := bank.NumericModel(requestedModel); expected != nil {
+		expectedID = expected.ID
+		if expected.ReferenceSamples > 0 {
+			maxTokens = 16384
 		}
-		samples := make([]sample, batch)
-		var workers sync.WaitGroup
-		for i := range batch {
-			challenge := challenges[result.Requests+i]
-			workers.Go(func() {
-				maxTokens := 4096
-				if ref := bank.NumericModel(requestedModel); (ref != nil && ref.ReferenceSamples > 0) || family == "deepseek" {
-					maxTokens = 16384
+	}
+	if family == "deepseek" {
+		maxTokens = 16384
+	}
+	failureReason := "invalid_sample"
+	for range 3 {
+		var attribution Attribution
+		for retry := range 4 {
+			if ctx.Err() != nil {
+				break
+			}
+			challenge := challenges[result.Requests]
+			answer, err := caller.Call(ctx, requestedModel, challenge.Prompt, maxTokens)
+			result.Requests++
+			failureReason = "invalid_sample"
+			if err != nil {
+				failureReason = "request_failed"
+				switch {
+				case errors.Is(err, ErrPermanentRequest):
+					failureReason = "request_rejected"
+				case errors.Is(err, ErrRateLimited):
+					failureReason = "rate_limited"
+				case errors.Is(err, ErrIncompleteResponse):
+					failureReason = "incomplete_response"
 				}
-				answer, err := caller.Call(ctx, requestedModel, challenge.Prompt, maxTokens)
-				samples[i] = sample{output: Output{Text: answer, ExpectedCount: challenge.ExpectedCount}, err: err}
-			})
+			} else {
+				attribution = Attribute([]Output{{Text: answer, ExpectedCount: challenge.ExpectedCount}}, bank)
+				if attribution.UsedOutputs > 0 {
+					result.UsedSamples++
+					break
+				}
+			}
+			if retry < 3 {
+				timer := time.NewTimer(time.Duration(retry+1) * 100 * time.Millisecond)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+				case <-timer.C:
+				}
+			}
 		}
-		workers.Wait()
-		result.Requests += batch
-		failures, permanent := 0, false
-		for _, sample := range samples {
-			if sample.err != nil {
-				failures++
-				permanent = permanent || errors.Is(sample.err, ErrPermanentRequest)
+		if attribution.UsedOutputs == 0 {
+			if result.Status == "degraded" {
+				if ctx.Err() != nil {
+					return result, nil
+				}
 				continue
 			}
-			if Usable(sample.output.Text, sample.output.ExpectedCount, bank.Numeric.MinimumValidNumbers) {
-				outputs = append(outputs, sample.output)
+			result.Reason = failureReason
+			if ctx.Err() != nil {
+				result.Reason = "probe_timeout"
 			}
+			return result, ctx.Err()
 		}
-		attribution = Attribute(outputs, bank)
-		if permanent || failures == batch || (attribution.UsedOutputs >= 3 && attribution.TopProb >= .90) {
-			break
+		matches := attribution.TopProb > .60 && strings.EqualFold(normNumericModelID(attribution.TopModel), normNumericModelID(expectedID))
+		if matches || result.Status != "degraded" {
+			result.CandidateModel, result.Confidence = attribution.TopModel, &attribution.TopProb
+			result.LowConfidence = attribution.TopProb <= .60
+			if result.LowConfidence {
+				result.Reason = "low_confidence"
+				return result, nil
+			}
+			if matches {
+				result.Reason = ""
+				if result.Status == "degraded" {
+					result.Reason = "matched_on_recheck"
+				}
+				result.Status = "healthy"
+				return result, nil
+			}
+			result.Status, result.Reason = "degraded", "model_mismatch"
 		}
-	}
-	result.UsedSamples = attribution.UsedOutputs
-	if ctx.Err() != nil {
-		result.Reason = "probe_timeout"
-		return result, ctx.Err()
-	}
-	if attribution.UsedOutputs < 3 {
-		return result, nil
-	}
-	result.CandidateModel, result.Confidence = attribution.TopModel, &attribution.TopProb
-	result.LowConfidence = attribution.LowConfidence
-	if attribution.LowConfidence {
-		result.Reason = "low_confidence"
-		behavior, err := CompareBehavior(ctx, caller, requestedModel, bank, attribution)
-		result.Requests += len(BehaviorProbes)
-		if err == nil && len(behavior.Top3) > 0 {
-			result.BehaviorModel, result.BehaviorSimilarity = behavior.Top3[0].ModelID, &behavior.Top3[0].Similarity
-		}
-		return result, nil
-	}
-	expected := bank.NumericModel(requestedModel)
-	if expected == nil {
-		result.Reason = "model_reference_unavailable"
-		return result, nil
-	}
-	if attribution.TopModel == expected.ID {
-		result.Status, result.Reason = "healthy", ""
-	} else {
-		result.Status, result.Reason = "degraded", "model_mismatch"
 	}
 	return result, nil
 }

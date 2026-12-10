@@ -54,6 +54,19 @@ func probeSampleMetric(run model.ChannelProbeRun) model.ServiceStatusMetric {
 }
 
 func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, now time.Time, result ServiceStatus) (ServiceStatus, error) {
+	if result.Range == "90m" {
+		// The live view has one cell per active probe. Longer report ranges
+		// retain their aggregate widths so a month does not create 43,200 cells.
+		result.StepSeconds, result.BucketSeconds = 60, 60
+		result.Anchor = now.Unix() - now.Unix()%60
+		result.WindowStart = result.Anchor - 89*60
+		for i := range result.Groups {
+			result.Groups[i].Buckets = make([]ServiceStatusBucket, 90)
+			for j := range result.Groups[i].Buckets {
+				result.Groups[i].Buckets[j].Start = result.WindowStart + int64(j)*60
+			}
+		}
+	}
 	type bucketKey struct {
 		group string
 		at    int64
@@ -122,7 +135,7 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		return ServiceStatus{}, err
 	}
 	result.CoverageKind, result.ProbeIntervalSeconds = "active_probes", 60
-	result.QualityIntervalSeconds = 3600
+	result.QualityIntervalSeconds = model.ChannelProbeIntelligenceInterval
 	result.CoverageStart, result.DataThrough = nil, nil
 	if coverageStart > 0 {
 		result.CoverageStart = &coverageStart
@@ -174,6 +187,11 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		if group == nil || !group.QualityEnabled || sample.Status == "running" || sample.Status == "unsupported" {
 			return
 		}
+		// Match the reference's public history: incomplete attempts are
+		// diagnostic records, not model verdicts.
+		if sample.Status != "healthy" && sample.Status != "degraded" {
+			return
+		}
 		if len(group.QualityHistory) < 30 {
 			group.QualityHistory = append(group.QualityHistory, ServiceQualityEvent{
 				EventID: sample.DispatchID, CheckedAt: sample.StartedAt, Status: sample.Status, Reason: sample.Reason,
@@ -182,7 +200,7 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 				UsedSamples: sample.UsedSamples, BehaviorModel: sample.BehaviorModel, BehaviorSimilarity: sample.BehaviorSimilarity,
 			})
 		}
-		if sample.StartedAt < now.Unix()-3900 {
+		if sample.StartedAt < now.Unix()-model.ChannelProbeIntelligenceInterval-300 {
 			return
 		}
 		if identities[sample.ChannelID] != sample.Fingerprint {

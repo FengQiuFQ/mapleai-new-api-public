@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
@@ -30,7 +31,7 @@ func TestChannelProbeIdentificationIsGPTOnlyAndIndependentlySwitchable(t *testin
 	for _, tc := range []struct {
 		models, testModel, identified string
 	}{
-		{"gpt-4o-mini", "gpt-4o", "gpt-4o"},
+		{"gpt-4o-mini", "gpt-4o", "gpt-4o-mini"},
 		{"claude-sonnet,gpt-4o-mini", "claude-sonnet", "gpt-4o-mini"},
 		{"claude-sonnet,gemini-pro", "", ""},
 		{"private-gpt-alias", "", ""},
@@ -57,6 +58,29 @@ func TestChannelProbeIdentificationIsGPTOnlyAndIndependentlySwitchable(t *testin
 			channel.Status = common.ChannelStatusManuallyDisabled
 			require.False(t, ChannelProbeEnabled(channel, ChannelProbeIntelligence))
 		})
+	}
+}
+
+func TestChannelProbeDoesNotIdentifyGPTModelsForClaudeGroups(t *testing.T) {
+	previous := config.GlobalConfig.ExportAllConfigs()["group_catalog.entries"]
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"claude-fixture":{"platform":"anthropic"},"gpt-fixture":{"platform":"openai"}}`}))
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": previous}))
+	})
+	channel := &Channel{Group: "claude-fixture,gpt-fixture", Models: "claude-sonnet,openai/gpt-oss-120b", Status: common.ChannelStatusEnabled}
+	require.Equal(t, []string{"claude-fixture", "gpt-fixture"}, ChannelProbeGroups(channel, ChannelProbeAvailability))
+	require.Equal(t, []string{"gpt-fixture"}, ChannelProbeGroups(channel, ChannelProbeIntelligence))
+	channel.Group = "claude-fixture"
+	require.False(t, ChannelProbeEnabled(channel, ChannelProbeIntelligence))
+}
+
+func TestChannelProbeRotatesDeclaredModelsAndPinsSamplesToTheSameSlot(t *testing.T) {
+	configured := "gpt-stale-test-model"
+	channel := &Channel{Id: 3, Group: "default", Models: "gpt-6-sol,gpt-6.1-sol,gpt-6.2-sol,codex-auto-review,gpt-image-1", TestModel: &configured, Status: common.ChannelStatusEnabled}
+	require.Equal(t, configured, ChannelProbeModel(channel, ChannelProbeAvailability, 0))
+	for slot, expected := range map[int64]string{0: "gpt-6-sol", 7200: "gpt-6.1-sol", 14400: "gpt-6.2-sol", 21600: "gpt-6-sol"} {
+		require.Equal(t, expected, ChannelProbeModel(channel, ChannelProbeIntelligence, slot))
+		require.Equal(t, expected, ChannelProbeModel(channel, ChannelProbeIntelligence, slot+300))
 	}
 }
 

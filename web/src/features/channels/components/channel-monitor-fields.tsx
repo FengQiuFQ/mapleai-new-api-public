@@ -28,17 +28,19 @@ import {
 } from '@/components/ui/form'
 import { Switch } from '@/components/ui/switch'
 
+import { useChannelGroupCatalog } from '../hooks/use-channel-group-catalog'
 import type { ChannelFormValues } from '../lib/channel-form'
 import { getChannelIdentificationModel } from '../lib/channel-monitor'
 
 export function ChannelMonitorFields(props: { disabled: boolean }) {
   const { t } = useTranslation()
   const form = useFormContext<ChannelFormValues>()
-  const [testModel, models] = form.watch(['test_model', 'models'])
-  const identificationModel = getChannelIdentificationModel({
-    test_model: testModel,
-    models,
-  })
+  const [models, group] = form.watch(['models', 'group'])
+  const catalog = useChannelGroupCatalog()
+  const identificationModel = getChannelIdentificationModel(
+    { models, group },
+    catalog.data?.data.groups
+  )
 
   return (
     <fieldset
@@ -79,11 +81,15 @@ export function ChannelMonitorFields(props: { disabled: boolean }) {
           render={({ field }) => (
             <FormItem className='flex items-center justify-between gap-4'>
               <div className='min-w-0 space-y-1'>
-                <FormLabel>{t('Hourly model identification')}</FormLabel>
+                <FormLabel>
+                  {t('Model identification every two hours')}
+                </FormLabel>
                 <FormDescription>
                   {t(
-                    'Identify the GPT model every hour using numeric fingerprints. Detection model: {{model}}',
-                    { model: identificationModel }
+                    'Rotate the configured GPT text models every two hours on the hour (UTC+8). Adopt results above 60% confidence.'
+                  )}{' '}
+                  {t(
+                    'Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.'
                   )}
                 </FormDescription>
               </div>

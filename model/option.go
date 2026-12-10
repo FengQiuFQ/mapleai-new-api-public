@@ -252,6 +252,9 @@ func validateOptionValue(key string, value string) error {
 	if err := operation_setting.ValidateEpaySignOption(key, value); err != nil {
 		return err
 	}
+	if err := operation_setting.ValidateEpayRoutingOption(key, value); err != nil {
+		return err
+	}
 	if err := operation_setting.ValidateModelSquareOption(key, value); err != nil {
 		return err
 	}

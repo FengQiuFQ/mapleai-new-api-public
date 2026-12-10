@@ -377,10 +377,15 @@ export function ChannelHealthSection({
                 render={({ field }) => (
                   <SettingsSwitchItem>
                     <SettingsSwitchContent>
-                      <FormLabel>{t('Hourly model identification')}</FormLabel>
+                      <FormLabel>
+                        {t('Model identification every two hours')}
+                      </FormLabel>
                       <FormDescription>
                         {t(
-                          'Identify enabled GPT channels every hour using numeric fingerprints. Show the tested model, identified model and latest 30 results. Configure each channel in its channel settings.'
+                          'Identify enabled GPT channels every two hours on the hour (UTC+8). Adopt results above 60% confidence and show the latest 30 completed results. Configure each channel in its channel settings.'
+                        )}{' '}
+                        {t(
+                          'Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.'
                         )}
                       </FormDescription>
                     </SettingsSwitchContent>

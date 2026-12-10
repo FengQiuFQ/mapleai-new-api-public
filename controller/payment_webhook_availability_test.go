@@ -188,7 +188,7 @@ func TestEpayWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {
 	require.True(t, isEpayWebhookEnabled())
 
 	operation_setting.PayMethods = nil
-	require.False(t, isEpayWebhookEnabled())
+	require.True(t, isEpayWebhookEnabled(), "pending orders still accept callbacks")
 
 	// RSA needs both keys, and the MD5 key no longer counts.
 	operation_setting.PayMethods = []map[string]string{{"type": "alipay"}}
@@ -197,7 +197,7 @@ func TestEpayWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {
 	paymentSetting.EpayPlatformPublicKey = ""
 	require.False(t, isEpayWebhookEnabled())
 
-	paymentSetting.EpayPlatformPublicKey = "platform_public_key"
+	paymentSetting.EpayMerchantPrivateKey, paymentSetting.EpayPlatformPublicKey = newEpayRSAKeyPairForTest(t)
 	operation_setting.EpayKey = ""
 	require.True(t, isEpayWebhookEnabled())
 }

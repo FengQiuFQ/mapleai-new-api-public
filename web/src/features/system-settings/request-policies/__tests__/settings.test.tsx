@@ -302,7 +302,7 @@ describe('request policy settings', () => {
       name: 'Active service monitoring',
     })
     const identification = screen.getByRole('switch', {
-      name: 'Hourly model identification',
+      name: 'Model identification every two hours',
     })
     expect(active).not.toBeChecked()
     expect(identification).toHaveAttribute('aria-disabled', 'true')
