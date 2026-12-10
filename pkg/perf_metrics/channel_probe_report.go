@@ -286,7 +286,8 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		})
 		for i, sample := range samples[:min(len(samples), 30)] {
 			// Apply the current comparison policy to historical verdicts without
-			// changing their recorded request, identified model or confidence.
+			// rewriting stored observations or changing their confidence.
+			sample.CandidateModel = modelfingerprint.IdentificationModelLabel(sample.CandidateModel)
 			sample.LowConfidence = sample.LowConfidence || sample.Confidence == nil || *sample.Confidence <= .60
 			if modelfingerprint.ModelMeetsRequest(sample.ModelName, sample.CandidateModel) {
 				sample.Status, sample.Reason = "healthy", ""

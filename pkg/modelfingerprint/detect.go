@@ -32,11 +32,20 @@ type Detection struct {
 	BehaviorSimilarity     *float64
 }
 
+// IdentificationModelLabel preserves the reference bank's combined class when
+// older observations contain only its canonical model ID.
+func IdentificationModelLabel(name string) string {
+	if normNumericModelID(strings.ToLower(name)) == "gpt-6-astra" {
+		return "gpt-6-astra/6.1-sol"
+	}
+	return name
+}
+
 // ModelMeetsRequest accepts an exact match or a newer GPT version in the same
 // series. Sol, Astra and other suffixes are distinct series, not ordered tiers.
 func ModelMeetsRequest(requested, identified string) bool {
 	requested = normNumericModelID(strings.ToLower(requested))
-	identified = normNumericModelID(strings.ToLower(identified))
+	identified = normNumericModelID(strings.ToLower(IdentificationModelLabel(identified)))
 	if requested == "" || identified == "" {
 		return false
 	}
