@@ -332,3 +332,131 @@ func TestGroupCatalogOlderPayloadPreservesIndependentMediaPrices(t *testing.T) {
 	require.NotNil(t, display.VideoRateMultiplier)
 	assert.Equal(t, 0.75, *display.VideoRateMultiplier)
 }
+
+func TestGroupCatalogRatioUpdatesBillingAndDiscovery(t *testing.T) {
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	preserveGroupCatalog(t)
+	db := setupTokenControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Option{}))
+	document := currentGroupCatalog()
+	encoded, err := common.Marshal(document)
+	require.NoError(t, err)
+	var request map[string]any
+	require.NoError(t, common.Unmarshal(encoded, &request))
+	for _, raw := range request["groups"].([]any) {
+		row := raw.(map[string]any)
+		if row["value"] == "default" {
+			row["ratio"] = 0.15
+			row["label"] = "Standard billing"
+		}
+	}
+	ctx, recorder := newAuthenticatedContext(t, http.MethodPut, "/api/channel/group-catalog", request, 1)
+	ctx.Set("role", common.RoleRootUser)
+	UpdateGroupCatalog(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Equal(t, 0.15, service.GetUserGroupRatio("", "default"))
+	require.Equal(t, 1.0, ratio_setting.GetGroupRatio("vip"))
+	var stored model.Option
+	require.NoError(t, db.Where(map[string]any{"key": "GroupRatio"}).First(&stored).Error)
+	require.JSONEq(t, `{"default":0.15,"vip":1}`, stored.Value)
+	stored = model.Option{}
+	require.NoError(t, db.Where(map[string]any{"key": "group_catalog.entries"}).First(&stored).Error)
+	require.NotContains(t, stored.Value, `"ratio"`, "billing retains one source of truth")
+	require.Equal(t, "Standard billing", system_setting.GetGroupDisplay("default").Label)
+	recorder = httptest.NewRecorder()
+	ctx, _ = gin.CreateTestContext(recorder)
+	GetUserGroups(ctx)
+	var response struct {
+		Data map[string]struct {
+			Ratio float64 `json:"ratio"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.Equal(t, 0.15, response.Data["default"].Ratio)
+}
+
+func TestGroupCatalogRatioRejectsInvalidAndUnprivilegedChanges(t *testing.T) {
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	preserveGroupCatalog(t)
+	for _, scenario := range []string{"negative", "null", "overflow", "auto", "administrator"} {
+		t.Run(scenario, func(t *testing.T) {
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP","auto":"Automatic"}`))
+			encoded, err := common.Marshal(currentGroupCatalog())
+			require.NoError(t, err)
+			var document map[string]any
+			require.NoError(t, common.Unmarshal(encoded, &document))
+			rows := document["groups"].([]any)
+			row := rows[1].(map[string]any) // default; names are sorted after auto.
+			row["ratio"] = 0.15
+			want, role := http.StatusBadRequest, common.RoleRootUser
+			switch scenario {
+			case "negative":
+				row["ratio"] = -0.1
+			case "null":
+				row["ratio"] = nil
+			case "overflow":
+				row["ratio"] = common.RawMessage(`1e999`)
+			case "auto":
+				rows[0].(map[string]any)["ratio"] = 1
+			case "administrator":
+				want, role = http.StatusForbidden, common.RoleAdminUser
+			}
+			ctx, recorder := newAuthenticatedContext(t, http.MethodPut, "/api/channel/group-catalog", document, 1)
+			ctx.Set("role", role)
+			UpdateGroupCatalog(ctx)
+			require.Equal(t, want, recorder.Code, recorder.Body.String())
+			require.Equal(t, 1.0, ratio_setting.GetGroupRatio("default"))
+		})
+	}
+}
+
+func TestGroupCatalogRatioChangeInvalidatesOldRevision(t *testing.T) {
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	preserveGroupCatalog(t)
+	document := currentGroupCatalog()
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":0.15,"vip":1}`))
+	ctx, recorder := newAuthenticatedContext(t, http.MethodPut, "/api/channel/group-catalog", document, 1)
+	ctx.Set("role", common.RoleRootUser)
+	UpdateGroupCatalog(ctx)
+	require.Equal(t, http.StatusConflict, recorder.Code)
+	require.Equal(t, 0.15, ratio_setting.GetGroupRatio("default"))
+}
+
+func TestGroupCatalogRatioPreservesLegacyPayloadAndUserOverrides(t *testing.T) {
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	preserveGroupCatalog(t)
+	db := setupTokenControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Option{}))
+	previousOverrides := ratio_setting.GroupGroupRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(previousOverrides)) })
+	require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(`{"vip":{"default":0.7}}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":0.15,"vip":2}`))
+	encoded, err := common.Marshal(currentGroupCatalog())
+	require.NoError(t, err)
+	var document map[string]any
+	require.NoError(t, common.Unmarshal(encoded, &document))
+	for _, raw := range document["groups"].([]any) {
+		row := raw.(map[string]any)
+		delete(row, "ratio")
+		row["label"] = "Updated display"
+	}
+	ctx, recorder := newAuthenticatedContext(t, http.MethodPut, "/api/channel/group-catalog", document, 1)
+	ctx.Set("role", common.RoleAdminUser)
+	UpdateGroupCatalog(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Equal(t, 0.15, service.GetUserGroupRatio("default", "default"))
+	require.Equal(t, 0.7, service.GetUserGroupRatio("vip", "default"))
+	require.Equal(t, 2.0, ratio_setting.GetGroupRatio("vip"))
+	draft := currentGroupCatalog()
+	for i := range draft.Groups {
+		if draft.Groups[i].Value == "default" {
+			draft.Groups[i].Ratio = new(0.0)
+		}
+	}
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/channel/group-catalog", draft, 1)
+	ctx.Set("role", common.RoleRootUser)
+	UpdateGroupCatalog(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Zero(t, ratio_setting.GetGroupRatio("default"))
+	require.Equal(t, 0.7, service.GetUserGroupRatio("vip", "default"))
+}

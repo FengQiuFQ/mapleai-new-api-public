@@ -3,6 +3,7 @@ package controller
 import (
 	"crypto/sha256"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -22,8 +23,9 @@ import (
 type groupCatalogRow struct {
 	Value string `json:"value"`
 	system_setting.GroupDisplay
-	Selectable         bool   `json:"selectable"`
-	DefaultDescription string `json:"default_description,omitempty"`
+	Selectable         bool     `json:"selectable"`
+	DefaultDescription string   `json:"default_description,omitempty"`
+	Ratio              *float64 `json:"ratio,omitempty"`
 	mediaFields        map[string]bool
 }
 
@@ -36,6 +38,9 @@ func (row *groupCatalogRow) UnmarshalJSON(data []byte) error {
 	var fields map[string]common.RawMessage
 	if err := common.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	if raw, ok := fields["ratio"]; ok && string(raw) == "null" {
+		return fmt.Errorf("group ratio must be a number")
 	}
 	value.mediaFields = make(map[string]bool)
 	for _, key := range []string{"image_rate_independent", "image_rate_multiplier", "video_rate_independent", "video_rate_multiplier", "free_fast_enabled", "free_fast_start_time", "free_fast_end_time", "free_fast_channel_ids"} {
@@ -65,8 +70,9 @@ type groupCatalogChannel struct {
 var groupCatalogWriteMutex sync.Mutex
 
 func currentGroupCatalog() groupCatalogDocument {
+	ratios := ratio_setting.GetGroupRatioCopy()
 	names := make([]string, 0)
-	for name := range ratio_setting.GetGroupRatioCopy() {
+	for name := range ratios {
 		names = append(names, name)
 	}
 	usable := setting.GetUserUsableGroupsCopy()
@@ -81,7 +87,11 @@ func currentGroupCatalog() groupCatalogDocument {
 		if display.Platform == "" {
 			display.Platform = "other"
 		}
-		rows = append(rows, groupCatalogRow{Value: name, GroupDisplay: display, Selectable: selectable, DefaultDescription: description})
+		row := groupCatalogRow{Value: name, GroupDisplay: display, Selectable: selectable, DefaultDescription: description}
+		if ratio, ok := ratios[name]; ok && name != "auto" {
+			row.Ratio = &ratio
+		}
+		rows = append(rows, row)
 	}
 	encoded, _ := common.Marshal(rows)
 	return groupCatalogDocument{Revision: fmt.Sprintf("%x", sha256.Sum256(encoded)), Groups: rows}
@@ -118,9 +128,29 @@ func UpdateGroupCatalog(c *gin.Context) {
 		previous[row.Value] = row.GroupDisplay
 	}
 	entries := make(map[string]system_setting.GroupDisplay, len(request.Groups))
+	ratios := ratio_setting.GetGroupRatioCopy()
+	ratioChanged := false
+	ratioChanges := make(map[string]any)
 	platforms := []string{"anthropic", "openai", "gemini", "deepseek", "zhipu", "kimi", "qwen", "minimax", "grok", "other"}
 	valid := len(request.Groups) == len(current.Groups)
 	for _, row := range request.Groups {
+		if row.Ratio != nil {
+			ratio, exists := ratios[row.Value]
+			if !exists || row.Value == "auto" || math.IsNaN(*row.Ratio) || math.IsInf(*row.Ratio, 0) || *row.Ratio < 0 {
+				valid = false
+				break
+			}
+			if ratio != *row.Ratio {
+				// General pricing settings are writable only by the root role.
+				if c.GetInt("role") < common.RoleRootUser {
+					c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "Unauthorized, insufficient privileges"})
+					return
+				}
+				ratios[row.Value] = *row.Ratio
+				ratioChanged = true
+				ratioChanges[row.Value] = map[string]float64{"before": ratio, "after": *row.Ratio}
+			}
+		}
 		old := previous[row.Value]
 		if !row.mediaFields["free_fast_enabled"] {
 			row.FreeFastEnabled = old.FreeFastEnabled
@@ -216,13 +246,25 @@ func UpdateGroupCatalog(c *gin.Context) {
 	}
 	encoded, err := common.Marshal(entries)
 	if err == nil {
-		err = model.UpdateOptionsBulk(map[string]string{"group_catalog.entries": string(encoded)})
+		options := map[string]string{"group_catalog.entries": string(encoded)}
+		if ratioChanged {
+			var encodedRatios []byte
+			encodedRatios, err = common.Marshal(ratios)
+			if err == nil {
+				options["GroupRatio"] = string(encodedRatios)
+			}
+		}
+		if err == nil {
+			err = model.UpdateOptionsBulk(options)
+		}
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Could not save group display settings"})
 		return
 	}
 	model.RecordAuditLog(c, model.AuditLog{Category: model.AuditCategoryOperation, Action: "group_catalog.update", Success: true,
-		Content: "Group display settings updated"})
+		Content: "Group display settings updated", Other: model.AuditOther{Op: &model.AuditOperation{
+			Action: "group_catalog.update", Params: model.AuditFields{"group_ratio_changes": ratioChanges},
+		}}})
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": currentGroupCatalog()})
 }

@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "Публичные названия и описания совпадают с настройками каналов и ключей API. Тарифные множители применяются к группе маршрутизации, а множители пополнения — к группе аккаунта.",
+    "Manage provider categories, public names, descriptions, visibility and group ratios.": "Управляйте категориями, публичными названиями, описаниями, видимостью и коэффициентами групп.",
+    "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "Используется общий коэффициент с настройками цен. Переопределения групп пользователей и отдельные коэффициенты медиа сохраняются.",
+    "Only the super administrator can change group ratios.": "Только суперадминистратор может изменять коэффициенты групп.",
     "Live requests first · idle checks every {{seconds}} seconds": "Приоритет реальных запросов · проверка каждые {{seconds}} с при простое",
     "Availability and first-token latency from live requests, with automatic checks while idle.": "Доступность и время до первого токена измеряются по реальным запросам; при простое выполняются автоматические проверки.",
     "Custom amount gateway": "Шлюз для произвольной суммы",

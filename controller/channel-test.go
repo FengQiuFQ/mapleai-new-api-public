@@ -107,6 +107,33 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	return testChannelWithProbe(ctx, channel, testUserID, testModel, endpointType, isStream, nil)
 }
 
+// A recovery test can use one automatically disabled key without changing the
+// stored key statuses or letting normal requests select disabled credentials.
+func channelRecoveryTestSnapshot(channel *model.Channel, cycle int64) (*model.Channel, int) {
+	if channel.Status != common.ChannelStatusAutoDisabled || !channel.ChannelInfo.IsMultiKey {
+		return channel, -1
+	}
+	keys := channel.GetKeys()
+	disabled := make([]int, 0, len(keys))
+	for i := range keys {
+		status, exists := channel.ChannelInfo.MultiKeyStatusList[i]
+		if !exists || status == common.ChannelStatusEnabled {
+			return channel, -1
+		}
+		if status == common.ChannelStatusAutoDisabled {
+			disabled = append(disabled, i)
+		}
+	}
+	if len(disabled) == 0 {
+		return channel, -1
+	}
+	index := disabled[max(cycle, 0)%int64(len(disabled))]
+	snapshot := *channel
+	snapshot.Key, snapshot.Keys = keys[index], nil
+	snapshot.ChannelInfo.IsMultiKey = false
+	return &snapshot, index
+}
+
 func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, probe *channelProbeRequest) testResult {
 	if ctx == nil {
 		ctx = context.Background()
@@ -235,13 +262,22 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 	}
 	c.Set("group", group)
 
-	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, testModel)
+	cycle := common.GetTimestamp() / operation_setting.GetChannelProbeIntervalSeconds()
+	if probe != nil && probe.RecoveryCycle > 0 {
+		cycle = probe.RecoveryCycle
+	}
+	testSnapshot, recoveryIndex := channelRecoveryTestSnapshot(channel, cycle)
+	newAPIError := middleware.SetupContextForSelectedChannel(c, testSnapshot, testModel)
 	if newAPIError != nil {
 		return testResult{
 			context:     c,
 			localErr:    newAPIError,
 			newAPIError: newAPIError,
 		}
+	}
+	if recoveryIndex >= 0 {
+		common.SetContextKey(c, constant.ContextKeyChannelIsMultiKey, true)
+		common.SetContextKey(c, constant.ContextKeyChannelMultiKeyIndex, recoveryIndex)
 	}
 
 	// Determine relay format based on endpoint type or request path
@@ -1074,7 +1110,7 @@ func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, test
 	}
 
 	if result.localErr == nil && !isChannelEnabled && service.ShouldEnableChannel(newAPIError, channel.Status) {
-		service.EnableChannel(channel.Id, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.Name)
+		service.EnableProbedChannel(channel, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey))
 		summary.Enabled++
 	}
 

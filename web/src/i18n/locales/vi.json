@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "Tên công khai và mô tả thống nhất với cài đặt kênh và khóa API. Hệ số tính phí áp dụng theo nhóm định tuyến; hệ số nạp tiền áp dụng theo nhóm tài khoản.",
+    "Manage provider categories, public names, descriptions, visibility and group ratios.": "Quản lý danh mục, tên công khai, mô tả, hiển thị và hệ số nhóm.",
+    "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "Dùng chung hệ số với cài đặt giá nhóm. Hệ số riêng của nhóm người dùng và phương tiện vẫn áp dụng.",
+    "Only the super administrator can change group ratios.": "Chỉ quản trị viên cấp cao mới có thể thay đổi hệ số nhóm.",
     "Live requests first · idle checks every {{seconds}} seconds": "Ưu tiên yêu cầu thực · kiểm tra mỗi {{seconds}} giây khi không có lưu lượng",
     "Availability and first-token latency from live requests, with automatic checks while idle.": "Độ khả dụng và độ trễ token đầu tiên từ yêu cầu thực, tự động kiểm tra khi không có lưu lượng.",
     "Custom amount gateway": "Cổng cho số tiền tùy chọn lớn",

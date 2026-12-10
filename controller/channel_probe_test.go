@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,109 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestChannelProbeRetriesAutomaticDisableAndRecoversOnlyTestedKey(t *testing.T) {
+	user, _ := setupSecurityEnrollmentTest(t)
+	previousTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = previousTimeout })
+	preserveGroupCatalog(t)
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	previousEnable, previousDisable, previousCache := common.AutomaticEnableChannelEnabled, common.AutomaticDisableChannelEnabled, common.MemoryCacheEnabled
+	common.AutomaticEnableChannelEnabled, common.AutomaticDisableChannelEnabled, common.MemoryCacheEnabled = true, false, false
+	t.Cleanup(func() {
+		common.AutomaticEnableChannelEnabled, common.AutomaticDisableChannelEnabled, common.MemoryCacheEnabled = previousEnable, previousDisable, previousCache
+	})
+	previousRatios := ratio_setting.ModelRatio2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"gpt-4o-mini":0.1}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previousRatios)) })
+	settings := operation_setting.GetMonitorSetting()
+	previousSettings := *settings
+	settings.AutoTestChannelMinutes = 2
+	t.Cleanup(func() { *settings = previousSettings })
+	service.InitHttpClient()
+	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}, &model.SystemTask{}}, model.ChannelProbeMigrationModels()...) {
+		require.NoError(t, model.DB.AutoMigrate(entity))
+	}
+	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	for _, tc := range []struct {
+		name, code, reason string
+		status             int
+		multi              bool
+	}{
+		{"disabled", "GROUP_DISABLED", "channel_disabled", http.StatusForbidden, false},
+		{"unavailable", "UNAVAILABLE", "provider_unavailable", http.StatusServiceUnavailable, false},
+		{"credential", "invalid_api_key", "credential_error", http.StatusUnauthorized, false},
+		{"account", "insufficient_balance", "provider_unavailable", http.StatusPaymentRequired, false},
+		{"limited", "rate_limit_exceeded", "rate_limited", http.StatusTooManyRequests, false},
+		{"rotation", "UNAVAILABLE", "provider_unavailable", http.StatusServiceUnavailable, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempt := requests.Add(1)
+				wantKey := "recovery-fixture"
+				if tc.multi && attempt == 1 {
+					wantKey = "failed-recovery-fixture"
+				}
+				if r.Header.Get("Authorization") != "Bearer "+wantKey {
+					t.Error("recovery probe used a manually disabled key")
+				}
+				if attempt == 1 {
+					w.WriteHeader(tc.status)
+					fmt.Fprintf(w, `{"error":{"message":"temporary fixture outage https://fixture.invalid/?key=private-fixture","type":"server_error","code":%q}}`, tc.code)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"}}]}\n\ndata: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\ndata: [DONE]\n\n")
+			}))
+			defer server.Close()
+			channel := model.Channel{Type: constant.ChannelTypeOpenAI, Key: "recovery-fixture", Name: "Recovery fixture", BaseURL: &server.URL, Group: "default", Models: "gpt-4o-mini", Status: common.ChannelStatusAutoDisabled, TestTime: 1, ResponseTime: 1234}
+			if tc.multi {
+				channel.Key = "manual-fixture\nfailed-recovery-fixture\nrecovery-fixture"
+				channel.ChannelInfo = model.ChannelInfo{IsMultiKey: true, MultiKeyMode: constant.MultiKeyModePolling, MultiKeyStatusList: map[int]int{0: common.ChannelStatusManuallyDisabled, 1: common.ChannelStatusAutoDisabled, 2: common.ChannelStatusAutoDisabled}}
+				_, _, keyErr := channel.GetNextEnabledKey()
+				require.NotNil(t, keyErr, "ordinary requests must keep rejecting disabled keys")
+			}
+			require.NoError(t, model.DB.Create(&channel).Error)
+			require.NoError(t, model.DB.Create(&model.Ability{Group: "default", Model: channel.Models, ChannelId: channel.Id, Enabled: false}).Error)
+			for attempt := range 2 {
+				needed, err := channelNeedsAvailabilityProbe(context.Background(), &channel, common.GetTimestamp(), 120)
+				require.NoError(t, err)
+				require.True(t, needed, "automatic disable never removes recovery probes")
+				run, claimed, err := model.ClaimChannelProbe(context.Background(), &channel, model.ChannelProbeAvailability, int64(6000+attempt*120), common.GetTimestamp(), channel.Models)
+				require.NoError(t, err)
+				require.True(t, claimed)
+				probeChannel(context.Background(), &channel, user.Id, string(constant.EndpointTypeOpenAI), true, run)
+				require.EqualValues(t, attempt+1, requests.Load(), "each cycle must reach the actual HTTP endpoint")
+				require.NoError(t, model.FinishChannelProbe(context.Background(), run))
+				var stored model.Channel
+				require.NoError(t, model.DB.First(&stored, channel.Id).Error)
+				require.GreaterOrEqual(t, stored.TestTime, run.FinishedAt)
+				if attempt == 0 {
+					require.Equal(t, "unavailable", run.Status)
+					require.Equal(t, tc.reason, run.Reason)
+					var saved model.ChannelProbeRun
+					require.NoError(t, model.DB.First(&saved, run.ID).Error)
+					require.Equal(t, tc.reason, saved.Reason, "only the fixed category is persisted")
+					require.Equal(t, common.ChannelStatusAutoDisabled, stored.Status)
+					require.EqualValues(t, 1234, stored.ResponseTime, "a failed probe preserves the last successful latency")
+				} else {
+					require.Equal(t, "available", run.Status)
+					require.Equal(t, common.ChannelStatusEnabled, stored.Status)
+					var ability model.Ability
+					require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).First(&ability).Error)
+					require.True(t, ability.Enabled)
+					if tc.multi {
+						require.Equal(t, common.ChannelStatusManuallyDisabled, stored.ChannelInfo.MultiKeyStatusList[0])
+						require.Equal(t, common.ChannelStatusAutoDisabled, stored.ChannelInfo.MultiKeyStatusList[1])
+						require.NotContains(t, stored.ChannelInfo.MultiKeyStatusList, 2)
+					}
+				}
+			}
+		})
+	}
+}
 
 func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *testing.T) {
 	setupSecurityEnrollmentTest(t)

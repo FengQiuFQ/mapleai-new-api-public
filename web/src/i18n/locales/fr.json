@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "Les noms publics et les descriptions correspondent aux paramètres des canaux et aux clés API. Les tarifs suivent le groupe de routage ; les taux de recharge suivent le groupe du compte.",
+    "Manage provider categories, public names, descriptions, visibility and group ratios.": "Gérez les catégories, les noms publics, les descriptions, la visibilité et les coefficients des groupes.",
+    "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "Partagé avec la tarification des groupes. Les coefficients propres aux groupes d’utilisateurs et aux médias restent applicables.",
+    "Only the super administrator can change group ratios.": "Seul le super administrateur peut modifier les coefficients des groupes.",
     "Live requests first · idle checks every {{seconds}} seconds": "Requêtes réelles prioritaires · vérification toutes les {{seconds}} secondes au repos",
     "Availability and first-token latency from live requests, with automatic checks while idle.": "Disponibilité et délai du premier token mesurés sur les requêtes réelles, avec vérifications automatiques au repos.",
     "Custom amount gateway": "Passerelle des montants libres",

@@ -34,6 +34,7 @@ import type { ChannelGroupDisplay } from '../lib/channel-groups'
 export function GroupCatalogEditor(props: {
   row: ChannelGroupDisplay
   disabled: boolean
+  canEditRatio: boolean
   onBack: () => void
   onChange: (patch: Partial<ChannelGroupDisplay>) => void
   channels?: { id: number; name: string; group: string }[]
@@ -138,6 +139,36 @@ export function GroupCatalogEditor(props: {
             </p>
           </div>
         </div>
+        {props.row.value !== 'auto' && props.row.ratio !== undefined && (
+          <div className='space-y-2'>
+            <Label htmlFor='catalog-ratio'>{t('Group Ratio')}</Label>
+            <Input
+              id='catalog-ratio'
+              type='number'
+              min={0}
+              step='any'
+              disabled={!props.canEditRatio}
+              aria-describedby='catalog-ratio-description'
+              aria-invalid={
+                !Number.isFinite(props.row.ratio) || props.row.ratio < 0
+              }
+              value={Number.isFinite(props.row.ratio) ? props.row.ratio : ''}
+              onChange={(event) =>
+                props.onChange({ ratio: event.target.valueAsNumber })
+              }
+            />
+            <p
+              id='catalog-ratio-description'
+              className='text-muted-foreground text-xs'
+            >
+              {t(
+                'Shared with group pricing settings. User-group overrides and independent media rates still apply.'
+              )}
+              {!props.canEditRatio &&
+                ` ${t('Only the super administrator can change group ratios.')}`}
+            </p>
+          </div>
+        )}
         {props.row.value !== 'auto' && (
           <div className='space-y-3 rounded-lg border p-3'>
             <div className='flex items-center justify-between gap-3'>
