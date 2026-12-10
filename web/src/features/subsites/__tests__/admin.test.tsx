@@ -16,10 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { webcrypto } from 'node:crypto'
+import { createHash, webcrypto } from 'node:crypto'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -211,77 +217,110 @@ it('refreshes conflicting opening rules for review and only retries after anothe
   })
 })
 
-it('retries failed domain preparation with the current subsite revision and a bound security proof', async () => {
-  vi.stubGlobal('crypto', webcrypto)
-  let status = 'failed'
-  vi.spyOn(api, 'get').mockImplementation(async () => ({
-    data: {
-      success: true,
-      data: [
-        {
-          id: 7,
-          revision: 4,
-          owner_user_id: 1,
-          site_name: 'Waiting site',
-          status: 'active',
-          fulfillment: {
-            status,
-            domain: 's7.mapleai.dev',
-            public_url: '',
-            domain_status: 'pending',
-            groups_initialized: true,
-            group_count: 2,
-            email_status: 'pending',
-            last_error: '',
+it.each([
+  ['domain', 'failed', 'pending'],
+  ['email', 'ready', 'failed'],
+  ['email', 'ready', 'uncertain'],
+] as const)(
+  'retries %s for %s preparation and %s delivery with the current revision and bound security proof',
+  async (target, initialStatus, initialEmailStatus) => {
+    vi.stubGlobal('crypto', webcrypto)
+    let status: string = initialStatus
+    let emailStatus: string = initialEmailStatus
+    vi.spyOn(api, 'get').mockImplementation(async () => ({
+      data: {
+        success: true,
+        data: [
+          {
+            id: 7,
+            revision: 4,
+            owner_user_id: 1,
+            site_name: 'Waiting site',
+            status: 'active',
+            fulfillment: {
+              status,
+              domain: 's7.mapleai.dev',
+              public_url:
+                initialStatus === 'ready' ? 'https://s7.mapleai.dev/' : '',
+              domain_status: initialStatus === 'ready' ? 'active' : 'pending',
+              groups_initialized: true,
+              group_count: 2,
+              email_status: emailStatus,
+              last_error: '',
+            },
           },
-        },
-      ],
-    },
-  }))
-  const request = vi.spyOn(api, 'request').mockImplementation(async () => {
-    status = 'provisioning'
-    return { data: { success: true, data: true } }
-  })
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <AdminSubsites />
-    </QueryClientProvider>
-  )
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Opening progress' })
-  )
-  expect(
-    screen.getByRole('button', { name: 'Retry opening email' })
-  ).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: 'Retry domain setup' }))
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
-  expect(JSON.parse(String(request.mock.calls[0][0].data))).toEqual({
-    revision: 4,
-    target: 'domain',
-  })
-  expect(request.mock.calls[0][0].url).toBe(
-    '/api/admin/subsites/7/fulfillment/retry'
-  )
-  expect(verification.requestVerification).toHaveBeenLastCalledWith({
-    scope: 'subsite.manage',
-    context: expect.objectContaining({
-      subsite_id: 7,
-      action: 'fulfillment_retry',
-      target_id: 0,
+        ],
+      },
+    }))
+    const request = vi.spyOn(api, 'request').mockImplementation(async () => {
+      if (target === 'domain') status = 'provisioning'
+      else emailStatus = 'sent'
+      return { data: { success: true, data: true } }
+    })
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <AdminSubsites />
+      </QueryClientProvider>
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Opening progress' })
+    )
+    if (target === 'domain') {
+      expect(
+        screen.getByRole('button', { name: 'Retry opening email' })
+      ).toBeDisabled()
+    }
+    const retry = screen.getByRole('button', {
+      name: target === 'domain' ? 'Retry domain setup' : 'Retry opening email',
+    })
+    expect(retry).toBeEnabled()
+    fireEvent.click(retry)
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(String(request.mock.calls[0][0].data))).toEqual({
       revision: 4,
-    }),
-  })
-  expect(
-    await screen.findByRole('heading', { name: 'Preparing your subsite' })
-  ).toBeVisible()
-  expect(
-    screen.queryByRole('button', { name: 'Retry domain setup' })
-  ).toBeNull()
-})
+      target,
+    })
+    expect(request.mock.calls[0][0].url).toBe(
+      '/api/admin/subsites/7/fulfillment/retry'
+    )
+    expect(request.mock.calls[0][0].headers).toMatchObject({
+      'X-Security-Proof': 'fixture-proof',
+    })
+    expect(verification.requestVerification).toHaveBeenLastCalledWith({
+      scope: 'subsite.manage',
+      context: expect.objectContaining({
+        subsite_id: 7,
+        action: 'fulfillment_retry',
+        target_id: 0,
+        revision: 4,
+        digest: createHash('sha256')
+          .update(String(request.mock.calls[0][0].data))
+          .digest('hex'),
+      }),
+    })
+    if (target === 'domain') {
+      expect(
+        await screen.findByRole('heading', { name: 'Preparing your subsite' })
+      ).toBeVisible()
+    } else {
+      expect(
+        await within(screen.getByRole('dialog')).findByText(
+          'Opening email sent'
+        )
+      ).toBeVisible()
+      expect(
+        screen.queryByRole('button', { name: 'Retry opening email' })
+      ).toBeNull()
+    }
+    expect(
+      screen.queryByRole('button', { name: 'Retry domain setup' })
+    ).toBeNull()
+  }
+)
 
 it('saves the server-provided automatic setup, email and group rules without inventing a domain suffix', async () => {
   vi.stubGlobal('crypto', webcrypto)

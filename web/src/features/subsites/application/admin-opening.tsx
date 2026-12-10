@@ -73,7 +73,7 @@ export function AdminSubsiteOpening(props: {
                     {t('Retry domain setup')}
                   </Button>
                 )}
-                {['pending', 'failed', 'no_recipient'].includes(
+                {['pending', 'failed', 'no_recipient', 'uncertain'].includes(
                   fulfillment.email_status
                 ) && (
                   <Button
