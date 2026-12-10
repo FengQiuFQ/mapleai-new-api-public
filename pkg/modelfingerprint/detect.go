@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/rand"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +20,7 @@ var (
 	ErrPermanentRequest   = errors.New("fingerprint request rejected")
 	ErrIncompleteResponse = errors.New("fingerprint response incomplete")
 	ErrRateLimited        = errors.New("fingerprint rate limited")
+	gptVersionPattern     = regexp.MustCompile(`^gpt-([0-9]+)(?:\.([0-9]+))?(-[a-z0-9-]+)?$`)
 )
 
 // Detection contains only bounded attribution metadata. Prompt text, replies,
@@ -32,9 +35,41 @@ type Detection struct {
 	BehaviorSimilarity     *float64
 }
 
+// ModelMeetsRequest accepts an exact match or a newer GPT version in the same
+// series. Sol, Astra and other suffixes are distinct series, not ordered tiers.
+func ModelMeetsRequest(requested, identified string) bool {
+	requested = normNumericModelID(strings.ToLower(requested))
+	identified = normNumericModelID(strings.ToLower(identified))
+	if requested == "" || identified == "" {
+		return false
+	}
+	if requested == identified {
+		return true
+	}
+	expected := gptVersionPattern.FindStringSubmatch(requested)
+	actual := gptVersionPattern.FindStringSubmatch(identified)
+	if expected == nil || actual == nil || expected[3] != actual[3] {
+		return false
+	}
+	var versions [2][2]uint64
+	for i, parts := range [][]string{expected, actual} {
+		for j := range 2 {
+			if parts[j+1] == "" {
+				continue
+			}
+			value, err := strconv.ParseUint(parts[j+1], 10, 64)
+			if err != nil {
+				return false
+			}
+			versions[i][j] = value
+		}
+	}
+	return versions[1][0] > versions[0][0] || (versions[1][0] == versions[0][0] && versions[1][1] >= versions[0][1])
+}
+
 // Detect uses the reference fingerprint calibration with bounded serial probes.
 // Stop at the first valid sample, retry zero samples at most three times, and
-// recheck a mismatch twice. Any matching result above 60% is adopted. Counts
+// recheck a mismatch twice. Matching or newer results above 60% are adopted. Counts
 // include every actual sample/request; confidence belongs to the chosen check.
 func Detect(ctx context.Context, caller BehavioralCaller, requestedModel string) (Detection, error) {
 	bank, err := defaultBank()
@@ -141,7 +176,7 @@ func detect(ctx context.Context, caller BehavioralCaller, requestedModel string,
 			}
 			return result, ctx.Err()
 		}
-		matches := attribution.TopProb > .60 && strings.EqualFold(normNumericModelID(attribution.TopModel), normNumericModelID(expectedID))
+		matches := attribution.TopProb > .60 && ModelMeetsRequest(expectedID, attribution.TopModel)
 		if matches || result.Status != "degraded" {
 			result.CandidateModel, result.Confidence = attribution.TopModel, &attribution.TopProb
 			result.LowConfidence = attribution.TopProb <= .60

@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/modelfingerprint"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
@@ -246,6 +247,11 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		// diagnostic records, not model verdicts.
 		if sample.Status != "healthy" && sample.Status != "degraded" {
 			return
+		}
+		// Apply the current comparison policy to historical verdicts without
+		// changing their recorded request, identified model or confidence.
+		if sample.Status == "degraded" && sample.Reason == "model_mismatch" && sample.Confidence != nil && *sample.Confidence > .60 && modelfingerprint.ModelMeetsRequest(sample.ModelName, sample.CandidateModel) {
+			sample.Status, sample.Reason = "healthy", ""
 		}
 		if len(group.QualityHistory) < 30 {
 			group.QualityHistory = append(group.QualityHistory, ServiceQualityEvent{
