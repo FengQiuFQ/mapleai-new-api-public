@@ -481,9 +481,21 @@ func mapleMarshal(value any) []byte {
 func MaplePublicErrorBody(format types.RelayFormat, pub MaplePublicError, message string) []byte {
 	switch format {
 	case types.RelayFormatClaude:
-		return mapleMarshal(map[string]any{"type": "error", "error": map[string]any{"type": pub.anthropicType(), "message": message}})
+		errorBody := map[string]any{"type": pub.anthropicType(), "message": message}
+		if pub.Code == MapleErrInsufficientBalance {
+			errorBody["code"] = pub.wireCode()
+		}
+		return mapleMarshal(map[string]any{"type": "error", "error": errorBody})
 	case types.RelayFormatGemini:
-		return mapleMarshal(map[string]any{"error": map[string]any{"code": pub.Status, "message": message, "status": mapleGeminiStatus(pub.Status)}})
+		errorBody := map[string]any{"code": pub.Status, "message": message, "status": mapleGeminiStatus(pub.Status)}
+		if pub.Code == MapleErrInsufficientBalance {
+			errorBody["details"] = []map[string]any{{
+				"@type":  "type.googleapis.com/google.rpc.ErrorInfo",
+				"reason": pub.wireCode(),
+				"domain": "mapleai.dev",
+			}}
+		}
+		return mapleMarshal(map[string]any{"error": errorBody})
 	case types.RelayFormatTask:
 		return mapleMarshal(map[string]any{"code": pub.wireCode(), "message": message, "data": nil})
 	case types.RelayFormatMjProxy:
