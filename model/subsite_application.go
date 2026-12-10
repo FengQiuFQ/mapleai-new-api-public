@@ -28,11 +28,15 @@ var (
 // Monetary policy fields are system USD credits, never payment-provider money.
 // One option document and revision make changes atomic across application reads.
 type SubsiteApplicationPolicy struct {
-	SelfApplyEnabled  bool    `json:"self_apply_enabled"`
-	AutoApprove       bool    `json:"auto_approve"`
-	MinTotalRecharged float64 `json:"min_total_recharged"`
-	BalanceFee        float64 `json:"balance_fee"`
-	Revision          int64   `json:"revision"`
+	SelfApplyEnabled         bool                     `json:"self_apply_enabled"`
+	AutoApprove              bool                     `json:"auto_approve"`
+	MinTotalRecharged        float64                  `json:"min_total_recharged"`
+	BalanceFee               float64                  `json:"balance_fee"`
+	Revision                 int64                    `json:"revision"`
+	AutoProvisionEnabled     bool                     `json:"auto_provision_enabled"`
+	ManagedDomainSuffix      string                   `json:"managed_domain_suffix"`
+	DefaultGroupAutoSyncRule SubsiteGroupAutoSyncRule `json:"default_group_auto_sync_rule"`
+	OpeningEmailEnabled      bool                     `json:"opening_email_enabled"`
 }
 
 type SubsiteApplicationStatus struct {
@@ -71,7 +75,8 @@ func subsitePolicyQuotas(policy SubsiteApplicationPolicy) (int, int, error) {
 }
 
 func subsiteApplicationPolicyTx(tx *gorm.DB, lock bool) (SubsiteApplicationPolicy, Option, error) {
-	policy := SubsiteApplicationPolicy{SelfApplyEnabled: true, AutoApprove: true, MinTotalRecharged: 500, BalanceFee: 188, Revision: 1}
+	policy := SubsiteApplicationPolicy{SelfApplyEnabled: true, AutoApprove: true, MinTotalRecharged: 500, BalanceFee: 188, Revision: 1,
+		AutoProvisionEnabled: true, ManagedDomainSuffix: SubsiteManagedDomainSuffix, DefaultGroupAutoSyncRule: SubsiteGroupAutoSyncRule{Enabled: true, Visibility: "show", PricingMode: "percent"}, OpeningEmailEnabled: true}
 	raw, err := common.Marshal(policy)
 	if err != nil {
 		return policy, Option{}, err
@@ -92,6 +97,12 @@ func subsiteApplicationPolicyTx(tx *gorm.DB, lock bool) (SubsiteApplicationPolic
 		return policy, option, err
 	}
 	_, _, err = subsitePolicyQuotas(policy)
+	if err == nil && policy.ManagedDomainSuffix != SubsiteManagedDomainSuffix {
+		err = ErrSubsiteInvalid
+	}
+	if err == nil {
+		policy.DefaultGroupAutoSyncRule, err = NormalizeSubsiteAutoSyncRule(policy.DefaultGroupAutoSyncRule)
+	}
 	return policy, option, err
 }
 
@@ -115,6 +126,13 @@ func UpdateSubsiteApplicationPolicy(ctx context.Context, actorID int, input Subs
 		}
 		if input.Revision != policy.Revision {
 			return ErrSubsiteConflict
+		}
+		if input.ManagedDomainSuffix != SubsiteManagedDomainSuffix {
+			return ErrSubsiteInvalid
+		}
+		input.DefaultGroupAutoSyncRule, err = NormalizeSubsiteAutoSyncRule(input.DefaultGroupAutoSyncRule)
+		if err != nil {
+			return err
 		}
 		input.Revision++
 		raw, err := common.Marshal(input)
@@ -222,6 +240,9 @@ func GetSubsiteApplicationStatus(ctx context.Context, userID int) (SubsiteApplic
 		status, err = subsiteApplicationStatusTx(tx, user, policy)
 		return err
 	})
+	if err == nil && status.Application != nil {
+		err = AttachSubsiteApplicationFulfillment(ctx, status.Application)
+	}
 	return status, err
 }
 
@@ -290,12 +311,18 @@ func SubmitSubsiteApplication(ctx context.Context, userID int, name, reason stri
 			if err := tx.Create(site).Error; err != nil {
 				return err
 			}
+			if err := prepareSubsiteFulfillmentTx(tx, site, policy); err != nil {
+				return err
+			}
 			siteID = site.ID
 		}
 		return recordSubsiteAudit(tx, siteID, userID, "subsite.application.submit", "application", fmt.Sprint(row.ID), fmt.Sprintf("Qualification %s; opening fee quota %d", row.QualificationType, row.FeeQuota))
 	})
 	if err == nil && charged > 0 {
 		SyncCommittedUserWalletDelta(userID, -charged, "subsite_opening_fee")
+	}
+	if err == nil {
+		err = AttachSubsiteApplicationFulfillment(ctx, &row)
 	}
 	return &row, err
 }

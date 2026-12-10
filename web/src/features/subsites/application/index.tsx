@@ -43,12 +43,13 @@ import {
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatCurrencyFromUSD } from '@/lib/currency'
+import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { ResourceState } from '../components/resource-table'
 import type { useSubsiteAction } from '../hooks/use-subsite-action'
 import { useSubsiteResource } from '../hooks/use-subsite-resource'
+import { SubsiteFulfillmentPanel } from './fulfillment'
 import { SubsiteQualification } from './qualification'
 import type { SubsiteApplicationStatus } from './types'
 
@@ -87,14 +88,9 @@ export function SubsiteApplicationSection(props: { actions: Actions }) {
     abbreviate: false,
   })
   const free = status?.required_fee_quota === 0
-  let submitLabel = t('Submit application')
-  if (status?.auto_approve) {
-    submitLabel = t('Open subsite for free')
-  }
+  let submitLabel = t('Submit free application')
   if (!free) {
-    submitLabel = status?.auto_approve
-      ? t('Pay {{fee}} and open now', { fee })
-      : t('Pay {{fee}} and submit application', { fee })
+    submitLabel = t('Pay {{fee}} and submit application', { fee })
   }
   const submit = form.handleSubmit(async (values) => {
     if (!status?.can_apply || props.actions.busy || query.isFetching) return
@@ -106,6 +102,7 @@ export function SubsiteApplicationSection(props: { actions: Actions }) {
         policy_revision: status.policy_revision,
         expected_fee_quota: status.required_fee_quota,
       },
+      successMessage: 'Application submitted',
     })
     if (!saved) void query.refetch()
   })
@@ -136,8 +133,42 @@ export function SubsiteApplicationSection(props: { actions: Actions }) {
                     )}
                   </p>
                 )}
+                {status.application.status === 'approved' && (
+                  <p>
+                    {t(
+                      'Application approved. Check the opening progress below before sharing your website.'
+                    )}
+                  </p>
+                )}
+                {Number(status.application.fee_quota) > 0 && (
+                  <p className='font-medium'>
+                    <span>
+                      {status.application.fee_refunded_at
+                        ? t('Opening fee refunded')
+                        : t('Opening fee paid')}
+                    </span>
+                    {' · '}
+                    <span className='tabular-nums'>
+                      {formatQuotaWithCurrency(
+                        status.application.fee_quota ?? 0,
+                        { locale, abbreviate: false }
+                      )}
+                    </span>
+                    {status.application.status === 'rejected' &&
+                      !status.application.fee_refunded_at && (
+                        <span className='text-muted-foreground ml-2'>
+                          {t('Opening fee refund pending')}
+                        </span>
+                      )}
+                  </p>
+                )}
               </AlertDescription>
             </Alert>
+          )}
+          {status.application?.status === 'approved' && (
+            <SubsiteFulfillmentPanel
+              fulfillment={status.application.fulfillment}
+            />
           )}
           {!pending && (
             <Card>
@@ -148,7 +179,7 @@ export function SubsiteApplicationSection(props: { actions: Actions }) {
                 <CardDescription>
                   {status.auto_approve
                     ? t(
-                        'Enter a clear site name and opening reason. Your workspace opens automatically after submission.'
+                        'Enter a clear site name and opening reason. Qualified applications are approved automatically; website readiness appears in the opening progress.'
                       )
                     : t(
                         'Enter a clear site name and opening reason for review.'

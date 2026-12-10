@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { Table } from '@tanstack/react-table'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -51,14 +51,14 @@ type Props = {
   mobile: boolean
   selecting: boolean
   busy: boolean
+  provider: KeyProvider
+  counts: Partial<Record<KeyProvider, number>>
+  onProviderChange: (provider: KeyProvider) => void
 }
 
 export function ChannelGroupedView(props: Props) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const [selectedProvider, setSelectedProvider] = useState<KeyProvider | null>(
-    null
-  )
   const rows = props.table.getRowModel().rows
   const groups = useMemo(
     () =>
@@ -68,7 +68,7 @@ export function ChannelGroupedView(props: Props) {
       ),
     [rows, props.catalog]
   )
-  const provider = selectedProvider ?? groups[0]?.provider ?? 'anthropic'
+  const provider = props.provider
   const group = groups.find((item) => item.provider === provider)
   const groupRows = rows.filter((row) =>
     group?.channelIds.includes(row.original.id)
@@ -83,15 +83,16 @@ export function ChannelGroupedView(props: Props) {
     >
       <ChannelCategoryPicker
         value={provider}
-        counts={Object.fromEntries(
-          groups.map((item) => [item.provider, item.channelIds.length])
-        )}
-        onChange={setSelectedProvider}
+        counts={props.counts}
+        onChange={props.onProviderChange}
       />
+      <p className='text-muted-foreground text-xs'>
+        {t('Category totals include all configured channels.')}
+      </p>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <p className='text-muted-foreground text-xs' role='status'>
           {t('Current page: {{shown}} of {{total}} channels', {
-            shown: formatNumber(rows.length, locale),
+            shown: formatNumber(groupRows.length, locale),
             total: formatNumber(props.total, locale),
           })}
         </p>
@@ -117,7 +118,9 @@ export function ChannelGroupedView(props: Props) {
       )}
       <section aria-label={categoryLabel} className='min-w-0'>
         {groupRows.length === 0 && (
-          <EmptyState title={t('No channels in this category on this page')} />
+          <EmptyState
+            title={t('No channels match this category and filters')}
+          />
         )}
         {groupRows.length > 0 && cards && (
           <div className='grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3'>

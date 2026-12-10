@@ -361,6 +361,42 @@ it('shows pending application status without offering duplicate submissions', as
   ).not.toBeInTheDocument()
 })
 
+it('takes an existing owner from opening guidance directly to group setup', async () => {
+  renderConsole()
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Set up groups' })
+  )
+  expect(screen.getByRole('tab', { name: 'Groups' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  expect(await screen.findByRole('button', { name: 'Add group' })).toBeVisible()
+})
+
+it('shows a platform-managed domain without manual proof or delete controls', async () => {
+  renderConsole({
+    '/api/subsite-admin/domains': {
+      items: [
+        {
+          id: 3,
+          domain: 's7.mapleai.dev',
+          status: 'pending',
+          managed: true,
+          verify_token: 'not-for-display',
+          cert_status: 'pending',
+        },
+      ],
+      cname_target: 'ingress.example',
+    },
+  })
+  await userEvent.click(await screen.findByRole('tab', { name: 'Domains' }))
+  expect(await screen.findByText('Managed domain')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add domain' })).toBeNull()
+  expect(screen.queryByText('maple-verify=not-for-display')).toBeNull()
+  expect(screen.queryByText('ingress.example')).toBeNull()
+})
+
 it('validates exact options, finite prices and integer quotas before making a request', () => {
   const schema = subsiteFormSchema([
     { name: 'quota', label: 'Quota', type: 'number', min: 1, integer: true },

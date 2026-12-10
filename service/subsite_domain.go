@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 )
 
@@ -29,6 +31,12 @@ func AddSubsiteDomain(ctx context.Context, siteID, actorID int, raw string, prim
 	domain, err := NormalizeSubsiteDomain(raw)
 	if err != nil {
 		return nil, err
+	}
+	if label, ok := strings.CutSuffix(domain, "."+model.SubsiteManagedDomainSuffix); ok && strings.HasPrefix(label, "s") {
+		id, err := strconv.ParseInt(strings.TrimPrefix(label, "s"), 36, strconv.IntSize)
+		if err == nil && id > 0 && domain == model.ManagedSubsiteDomain(int(id)) {
+			return nil, ErrSubsiteDomainInvalid
+		}
 	}
 	// A tenant may never claim the main site or an ingress/service hostname.
 	for reserved := range strings.SplitSeq(os.Getenv("SUBSITE_RESERVED_DOMAINS"), ",") {
@@ -138,6 +146,17 @@ func subsitePublicIP(ip net.IP) bool {
 }
 
 func CheckSubsiteDomainHTTPS(ctx context.Context, resolver SubsiteDNSResolver, domain string) error {
+	return checkSubsiteDomainHTTPS(ctx, resolver, domain, 0)
+}
+
+func CheckManagedSubsiteDomainHTTPS(ctx context.Context, resolver SubsiteDNSResolver, domain string, siteID int) error {
+	if siteID <= 0 {
+		return model.ErrSubsiteInvalid
+	}
+	return checkSubsiteDomainHTTPS(ctx, resolver, domain, siteID)
+}
+
+func checkSubsiteDomainHTTPS(ctx context.Context, resolver SubsiteDNSResolver, domain string, siteID int) error {
 	domain, err := NormalizeSubsiteDomain(domain)
 	if err != nil {
 		return err
@@ -174,7 +193,11 @@ func CheckSubsiteDomainHTTPS(ctx context.Context, resolver SubsiteDNSResolver, d
 		}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+domain+"/", nil)
+	method, path := http.MethodHead, "/"
+	if siteID > 0 {
+		method, path = http.MethodGet, "/api/status"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "https://"+domain+path, nil)
 	if err != nil {
 		return err
 	}
@@ -183,6 +206,18 @@ func CheckSubsiteDomainHTTPS(ctx context.Context, resolver SubsiteDNSResolver, d
 		return errors.New("Domain HTTPS certificate or connection verification failed")
 	}
 	defer resp.Body.Close()
+	if siteID > 0 {
+		var result struct {
+			Success bool `json:"success"`
+			Data    struct {
+				Subsite *SubsiteTenant `json:"subsite"`
+			} `json:"data"`
+		}
+		if resp.StatusCode != http.StatusOK || common.DecodeJson(io.LimitReader(resp.Body, 1<<20), &result) != nil || !result.Success || result.Data.Subsite == nil || result.Data.Subsite.ID != siteID || result.Data.Subsite.Domain != domain || result.Data.Subsite.Status != model.SubsiteActive {
+			return errors.New("Subsite HTTPS verification is pending")
+		}
+		return nil
+	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode < 200 || resp.StatusCode >= 500 {
 		return errors.New("Domain HTTPS endpoint is not ready")

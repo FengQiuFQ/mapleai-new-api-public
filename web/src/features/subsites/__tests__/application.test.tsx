@@ -110,7 +110,7 @@ it('shows both qualification cards and an insufficient-balance recharge action w
   )
   expect(screen.getByLabelText('Site name')).toBeDisabled()
   expect(
-    screen.getByRole('button', { name: /Pay .* and open now/ })
+    screen.getByRole('button', { name: /Pay .* and submit application/ })
   ).toBeDisabled()
 })
 
@@ -125,7 +125,9 @@ it('submits the reviewed fee and policy revision once with trimmed application v
   fireEvent.change(screen.getByLabelText('Application reason'), {
     target: { value: '  Serve our team  ' },
   })
-  fireEvent.click(screen.getByRole('button', { name: /Pay .* and open now/ }))
+  fireEvent.click(
+    screen.getByRole('button', { name: /Pay .* and submit application/ })
+  )
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
   const call = request.mock.calls[0][0]
   expect(call.url).toBe('/api/subsite/application')
@@ -153,7 +155,9 @@ it('uses the free qualification without requiring a positive wallet balance', as
   fireEvent.change(screen.getByLabelText('Application reason'), {
     target: { value: 'Community' },
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Open subsite for free' }))
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Submit free application' })
+  )
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
   expect(JSON.parse(String(request.mock.calls[0][0].data))).toMatchObject({
     expected_fee_quota: 0,
@@ -178,7 +182,7 @@ it('keeps a pending application visible and prevents duplicate submissions', asy
     screen.queryByRole('textbox', { name: 'Site name' })
   ).not.toBeInTheDocument()
   expect(
-    screen.queryByRole('button', { name: /Pay .* and open now/ })
+    screen.queryByRole('button', { name: /Pay .* and submit application/ })
   ).not.toBeInTheDocument()
 })
 
@@ -196,6 +200,51 @@ it('shows a rejected application note and allows a new application with the curr
   expect(screen.getByLabelText('Site name')).toBeEnabled()
 })
 
+it('shows preparation after approval without presenting the assigned domain as an available website', async () => {
+  renderApplication({
+    can_apply: false,
+    block_reason: 'already_applied',
+    application: {
+      id: 1,
+      site_name: 'Approved site',
+      status: 'approved',
+      fulfillment: {
+        status: 'provisioning',
+        domain: 's7.mapleai.dev',
+        public_url: '',
+        domain_status: 'pending',
+        groups_initialized: true,
+        group_count: 2,
+        email_status: 'pending',
+      },
+    },
+  })
+  expect(await screen.findByText('Preparing your subsite')).toBeVisible()
+  expect(screen.getByText('s7.mapleai.dev')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Visit subsite' })).toBeNull()
+  expect(screen.getByText('Opening email queued')).toBeVisible()
+})
+
+it.each([
+  [null, 'Opening fee refund pending'],
+  ['2026-12-10T08:00:00Z', 'Opening fee refunded'],
+])(
+  'only confirms a rejected fee refund when its server marker is %s',
+  async (refundedAt, expected) => {
+    renderApplication({
+      application: {
+        id: 1,
+        site_name: 'Rejected site',
+        status: 'rejected',
+        fee_quota: 94000000,
+        fee_refunded_at: refundedAt,
+        review_note: 'Please describe your service',
+      },
+    })
+    expect(await screen.findByText(expected)).toBeVisible()
+  }
+)
+
 it('blocks whitespace and overlong Unicode fields instead of dispatching an invalid request', async () => {
   const request = vi.spyOn(api, 'request')
   renderApplication()
@@ -205,7 +254,9 @@ it('blocks whitespace and overlong Unicode fields instead of dispatching an inva
   fireEvent.change(screen.getByLabelText('Application reason'), {
     target: { value: 'Valid reason' },
   })
-  fireEvent.click(screen.getByRole('button', { name: /Pay .* and open now/ }))
+  fireEvent.click(
+    screen.getByRole('button', { name: /Pay .* and submit application/ })
+  )
   expect(await screen.findByText('This field is required')).toBeVisible()
   expect(request).not.toHaveBeenCalled()
   fireEvent.change(screen.getByLabelText('Site name'), {
@@ -215,7 +266,9 @@ it('blocks whitespace and overlong Unicode fields instead of dispatching an inva
   fireEvent.change(screen.getByLabelText('Application reason'), {
     target: { value: 'a'.repeat(1001) },
   })
-  fireEvent.click(screen.getByRole('button', { name: /Pay .* and open now/ }))
+  fireEvent.click(
+    screen.getByRole('button', { name: /Pay .* and submit application/ })
+  )
   expect(await screen.findByText('Value is too long')).toBeVisible()
   expect(request).not.toHaveBeenCalled()
 })
@@ -231,7 +284,9 @@ it('keeps the application form and entered values after a rejected creation with
   fireEvent.change(screen.getByLabelText('Application reason'), {
     target: { value: 'Team' },
   })
-  fireEvent.click(screen.getByRole('button', { name: /Pay .* and open now/ }))
+  fireEvent.click(
+    screen.getByRole('button', { name: /Pay .* and submit application/ })
+  )
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
   expect(screen.getByLabelText('Site name')).toHaveValue('Retry manually')
   expect(
@@ -267,12 +322,55 @@ it.each(Object.entries({ en, zhCN, zhTW, fr, ja, ru, vi: viLocale }))(
     expect(
       screen.getByRole('button', {
         name: new RegExp(
-          resources.translation['Pay {{fee}} and open now'].replace(
+          resources.translation['Pay {{fee}} and submit application'].replace(
             '{{fee}}',
             '.*'
           )
         ),
       })
     ).toBeVisible()
+  }
+)
+
+it.each(Object.entries({ en, zhCN, zhTW, fr, ja, ru, vi: viLocale }))(
+  'renders opening preparation and mail delivery in %s without publishing an unready address',
+  async (language, resources) => {
+    i18next.addResourceBundle(
+      language,
+      'translation',
+      resources.translation,
+      true,
+      true
+    )
+    renderApplication({
+      can_apply: false,
+      block_reason: 'already_applied',
+      application: {
+        id: 1,
+        site_name: 'Approved site',
+        status: 'approved',
+        fulfillment: {
+          status: 'provisioning',
+          domain: 's7.mapleai.dev',
+          public_url: '',
+          groups_initialized: true,
+          group_count: 2,
+          email_status: 'failed',
+        },
+      },
+    })
+    await screen.findByRole('heading', { name: 'Preparing your subsite' })
+    await act(async () => {
+      await i18next.changeLanguage(language)
+    })
+    expect(
+      screen.getByRole('heading', {
+        name: resources.translation['Preparing your subsite'],
+      })
+    ).toBeVisible()
+    expect(
+      screen.getByText(resources.translation['Opening email failed'])
+    ).toBeVisible()
+    expect(screen.queryByRole('link')).toBeNull()
   }
 )

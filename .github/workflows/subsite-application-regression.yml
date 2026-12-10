@@ -8,7 +8,9 @@ on:
       - 'model/subsite*.go'
       - 'model/option.go'
       - 'controller/subsite*.go'
-      - 'service/subsite_context.go'
+      - 'service/subsite*.go'
+      - 'controller/channel.go'
+      - 'controller/channel_main_scope_test.go'
       - 'controller/auth_session_test.go'
       - 'controller/free_fast_test.go'
       - 'controller/group*.go'
@@ -44,7 +46,7 @@ jobs:
           --health-cmd="mysqladmin ping -h 127.0.0.1 -psubsite_fixture"
           --health-interval=10s --health-timeout=5s --health-retries=10
       postgres:
-        image: postgres:16.15
+        image: postgres:16.16
         env:
           POSTGRES_PASSWORD: subsite_fixture
           POSTGRES_DB: subsite_test
@@ -79,6 +81,20 @@ jobs:
               exit 1
             fi
           done
+      - name: Exercise managed fulfillment, DNS ownership and domain rechecks
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! go test -json -count=2 -timeout=8m -run '^TestSubsite(ApplicationOpeningFulfillmentWorkerDatabaseMatrix|ManagedDNSIdempotencyAndOwnership|DomainRecheckDatabaseMatrix)$' ./service > subsite-service.jsonl; then
+            cat subsite-service.jsonl
+            exit 1
+          fi
+          for dialect in sqlite mysql postgres; do
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^TestChannelDisplayCategoryFiltersBeforePagination$' ./controller > "channel-category-${dialect}.jsonl"; then
+              cat "channel-category-${dialect}.jsonl"
+              exit 1
+            fi
+          done
       - name: Exercise Fast visibility and fresh credential login on every database
         shell: bash
         run: |
@@ -94,15 +110,19 @@ jobs:
         shell: python
         run: |
           import collections, glob, json, pathlib
-          files = glob.glob('subsite-*.jsonl') + glob.glob('fast-groups-auth-*.jsonl')
-          assert len(files) == 7, 'Model and all three HTTP and group/login database runs must finish'
+          files = glob.glob('subsite-*.jsonl') + glob.glob('fast-groups-auth-*.jsonl') + glob.glob('channel-category-*.jsonl')
+          assert len(files) == 11, 'Model, service and every HTTP/category/group/login database run must finish'
           for name in sorted(files):
               events = [json.loads(line) for line in pathlib.Path(name).read_text().splitlines()]
               assert not any(event.get('Action') in ('fail', 'skip') for event in events), name
               counts = collections.Counter(event['Test'] for event in events if event.get('Action') == 'pass' and event.get('Test'))
               required = ['TestSubsiteApplicationOpeningHTTPConsentAndTenantIsolation', 'TestSubsiteApplicationOpeningPolicyRequiresBoundSingleUseProof']
               if name == 'subsite-model.jsonl':
-                  required = [f'{test}/{dialect}' for test in ['TestSubsiteApplicationOpeningDatabaseMatrix', 'TestSubsiteApplicationOpeningMigrationDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']]
+                  required = [f'{test}/{dialect}' for test in ['TestSubsiteApplicationOpeningDatabaseMatrix', 'TestSubsiteApplicationOpeningMigrationDatabaseMatrix', 'TestSubsiteApplicationOpeningFulfillmentDatabaseMatrix', 'TestSubsiteApplicationOpeningPolicyUpgradeDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']]
+              if name == 'subsite-service.jsonl':
+                  required = [f'{test}/{dialect}' for test in ['TestSubsiteApplicationOpeningFulfillmentWorkerDatabaseMatrix', 'TestSubsiteDomainRecheckDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']] + ['TestSubsiteManagedDNSIdempotencyAndOwnership']
+              if name.startswith('channel-category-'):
+                  required = ['TestChannelDisplayCategoryFiltersBeforePagination']
               if name.startswith('fast-groups-auth-'):
                   required = ['TestFreeFastCatalogPreservesLegacyFieldsAndHidesChannelIDs', 'TestGroupVisibilityHysteresisAndPublicDiscovery', 'TestGroupVisibilityFiltersModelAndAutoDiscovery', 'TestFreshPasswordLoginReplacesStaleCredentialsAfterRejectedAttempt']
               assert all(counts[test] == 2 for test in required), (name, counts)

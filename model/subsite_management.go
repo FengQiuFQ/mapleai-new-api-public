@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
@@ -30,6 +31,13 @@ func CreateSubsite(ctx context.Context, actorID, ownerID int, name string) (*Sub
 		}
 		site = *initial
 		if err := tx.Create(&site).Error; err != nil {
+			return err
+		}
+		policy, _, err := subsiteApplicationPolicyTx(tx, false)
+		if err != nil {
+			return err
+		}
+		if err := prepareSubsiteFulfillmentTx(tx, &site, policy); err != nil {
 			return err
 		}
 		return recordSubsiteAudit(tx, site.ID, actorID, "subsite.create", "subsite", fmt.Sprint(site.ID), "Subsite created")
@@ -66,6 +74,13 @@ func ReviewSubsiteApplication(ctx context.Context, actorID, applicationID int, a
 			}
 			result = *initial
 			if err := tx.Create(&result).Error; err != nil {
+				return err
+			}
+			policy, _, err := subsiteApplicationPolicyTx(tx, false)
+			if err != nil {
+				return err
+			}
+			if err := prepareSubsiteFulfillmentTx(tx, &result, policy); err != nil {
 				return err
 			}
 			if err := recordSubsiteAudit(tx, result.ID, actorID, "subsite.application.approve", "application", fmt.Sprint(app.ID), "Application approved"); err != nil {
@@ -193,7 +208,7 @@ func UpdateSubsitePolicy(ctx context.Context, siteID, actorID int, input Subsite
 }
 
 func UpdateSubsiteDistribution(ctx context.Context, actorID int, input SubsiteDistribution) error {
-	if input.Route == "" || input.Route == "auto" || strings.Contains(input.Route, ":ch-") || len(input.Route) > 64 || !validSubsiteRate(input.MinRateMultiplier, 100) {
+	if input.Route == "" || input.Route == "auto" || strings.Contains(input.Route, ":ch-") || !utf8.ValidString(input.Route) || strings.ContainsRune(input.Route, 0) || utf8.RuneCountInString(input.Route) > 64 || !validSubsiteRate(input.MinRateMultiplier, 100) {
 		return ErrSubsiteInvalid
 	}
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -238,7 +253,7 @@ func UpdateSubsiteGroups(ctx context.Context, siteID, actorID int, revision int6
 		seen := make(map[string]bool, len(items))
 		for i := range items {
 			item := &items[i]
-			if seen[item.Route] || item.Route == "auto" || item.Route == "" || len(item.Route) > 64 || item.SortOrder < 0 || item.SortOrder > 100000 || !validSubsiteRate(item.RateMultiplier, site.MaxMarkupRatio) {
+			if seen[item.Route] || item.Route == "auto" || item.Route == "" || !utf8.ValidString(item.Route) || strings.ContainsRune(item.Route, 0) || utf8.RuneCountInString(item.Route) > 64 || item.SortOrder < 0 || item.SortOrder > 100000 || !validSubsiteRate(item.RateMultiplier, site.MaxMarkupRatio) {
 				return ErrSubsiteInvalid
 			}
 			seen[item.Route] = true

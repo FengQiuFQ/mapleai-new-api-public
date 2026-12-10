@@ -210,3 +210,136 @@ it('refreshes conflicting opening rules for review and only retries after anothe
     balance_fee: 110,
   })
 })
+
+it('retries failed domain preparation with the current subsite revision and a bound security proof', async () => {
+  vi.stubGlobal('crypto', webcrypto)
+  let status = 'failed'
+  vi.spyOn(api, 'get').mockImplementation(async () => ({
+    data: {
+      success: true,
+      data: [
+        {
+          id: 7,
+          revision: 4,
+          owner_user_id: 1,
+          site_name: 'Waiting site',
+          status: 'active',
+          fulfillment: {
+            status,
+            domain: 's7.mapleai.dev',
+            public_url: '',
+            domain_status: 'pending',
+            groups_initialized: true,
+            group_count: 2,
+            email_status: 'pending',
+            last_error: '',
+          },
+        },
+      ],
+    },
+  }))
+  const request = vi.spyOn(api, 'request').mockImplementation(async () => {
+    status = 'provisioning'
+    return { data: { success: true, data: true } }
+  })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <AdminSubsites />
+    </QueryClientProvider>
+  )
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Opening progress' })
+  )
+  expect(
+    screen.getByRole('button', { name: 'Retry opening email' })
+  ).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry domain setup' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(String(request.mock.calls[0][0].data))).toEqual({
+    revision: 4,
+    target: 'domain',
+  })
+  expect(request.mock.calls[0][0].url).toBe(
+    '/api/admin/subsites/7/fulfillment/retry'
+  )
+  expect(verification.requestVerification).toHaveBeenLastCalledWith({
+    scope: 'subsite.manage',
+    context: expect.objectContaining({
+      subsite_id: 7,
+      action: 'fulfillment_retry',
+      target_id: 0,
+      revision: 4,
+    }),
+  })
+  expect(
+    await screen.findByRole('heading', { name: 'Preparing your subsite' })
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Retry domain setup' })
+  ).toBeNull()
+})
+
+it('saves the server-provided automatic setup, email and group rules without inventing a domain suffix', async () => {
+  vi.stubGlobal('crypto', webcrypto)
+  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data: String(url).includes('application-policy')
+        ? {
+            self_apply_enabled: true,
+            auto_approve: false,
+            min_total_recharged: 620,
+            balance_fee: 75,
+            revision: 6,
+            auto_provision_enabled: true,
+            managed_domain_suffix: 'mapleai.dev',
+            opening_email_enabled: true,
+            default_group_auto_sync_rule: {
+              enabled: true,
+              visibility: 'show',
+              pricing_mode: 'percent',
+              pricing_value: 5,
+            },
+          }
+        : [],
+    },
+  }))
+  const request = vi
+    .spyOn(api, 'request')
+    .mockResolvedValue({ data: { success: true, data: true } })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <AdminSubsites />
+    </QueryClientProvider>
+  )
+  fireEvent.click(screen.getByRole('tab', { name: 'Opening rules' }))
+  expect(
+    await screen.findByLabelText('Managed subdomain suffix')
+  ).toHaveAttribute('readonly')
+  fireEvent.change(screen.getByLabelText('Pricing value'), {
+    target: { value: '7.5' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(String(request.mock.calls[0][0].data))).toMatchObject({
+    revision: 6,
+    balance_fee: 75,
+    managed_domain_suffix: 'mapleai.dev',
+    auto_provision_enabled: true,
+    opening_email_enabled: true,
+    default_group_auto_sync_rule: {
+      enabled: true,
+      visibility: 'show',
+      pricing_mode: 'percent',
+      pricing_value: 7.5,
+    },
+  })
+})

@@ -253,6 +253,7 @@ export type VerificationOperation =
           | 'user_password_reset'
           | 'security_update'
           | 'usage_export'
+          | 'fulfillment_retry'
         target_id: number
         revision: number
         digest: string

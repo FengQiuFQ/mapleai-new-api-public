@@ -44,6 +44,7 @@ import { Switch } from '@/components/ui/switch'
 import { ResourceState } from '../components/resource-table'
 import type { useSubsiteAction } from '../hooks/use-subsite-action'
 import { useSubsiteResource } from '../hooks/use-subsite-resource'
+import { OpeningSetupFields } from './policy-setup'
 import type { SubsiteApplicationPolicy } from './types'
 
 const creditAmount = z
@@ -59,7 +60,14 @@ const policySchema = z.object({
   auto_approve: z.boolean(),
   min_total_recharged: creditAmount,
   balance_fee: creditAmount,
+  auto_provision_enabled: z.boolean().optional(),
+  opening_email_enabled: z.boolean().optional(),
+  group_sync_enabled: z.boolean().optional(),
+  group_visibility: z.enum(['show', 'hide']).optional(),
+  group_pricing_mode: z.enum(['floor', 'percent', 'fixed_delta']).optional(),
+  group_pricing_value: creditAmount.optional(),
 })
+export type SubsiteOpeningPolicyValues = z.infer<typeof policySchema>
 
 type Actions = Pick<ReturnType<typeof useSubsiteAction>, 'run' | 'busy'>
 
@@ -94,6 +102,15 @@ function PolicyForm(props: {
       auto_approve: props.policy.auto_approve,
       min_total_recharged: String(props.policy.min_total_recharged),
       balance_fee: String(props.policy.balance_fee),
+      auto_provision_enabled: props.policy.auto_provision_enabled,
+      opening_email_enabled: props.policy.opening_email_enabled,
+      group_sync_enabled: props.policy.default_group_auto_sync_rule?.enabled,
+      group_visibility: props.policy.default_group_auto_sync_rule?.visibility,
+      group_pricing_mode:
+        props.policy.default_group_auto_sync_rule?.pricing_mode,
+      group_pricing_value: props.policy.default_group_auto_sync_rule
+        ? String(props.policy.default_group_auto_sync_rule.pricing_value)
+        : undefined,
     },
   })
   const submit = form.handleSubmit(async (values) => {
@@ -101,9 +118,21 @@ function PolicyForm(props: {
       method: 'put',
       path: '/admin/subsites/application-policy',
       body: {
-        ...values,
+        self_apply_enabled: values.self_apply_enabled,
+        auto_approve: values.auto_approve,
         min_total_recharged: Number(values.min_total_recharged),
         balance_fee: Number(values.balance_fee),
+        auto_provision_enabled: values.auto_provision_enabled,
+        managed_domain_suffix: props.policy.managed_domain_suffix,
+        opening_email_enabled: values.opening_email_enabled,
+        default_group_auto_sync_rule: props.policy.default_group_auto_sync_rule
+          ? {
+              enabled: values.group_sync_enabled,
+              visibility: values.group_visibility,
+              pricing_mode: values.group_pricing_mode,
+              pricing_value: Number(values.group_pricing_value),
+            }
+          : undefined,
         revision: props.policy.revision,
       },
       authorization: {
@@ -162,7 +191,7 @@ function PolicyForm(props: {
                     <FormLabel>{t('Automatic approval')}</FormLabel>
                     <FormDescription>
                       {t(
-                        'Open qualified subsites immediately. Turn off to review applications manually.'
+                        'Approve qualified applications automatically. Website preparation is tracked separately.'
                       )}
                     </FormDescription>
                   </div>
@@ -233,6 +262,11 @@ function PolicyForm(props: {
                 'Credit amounts use the main-site balance unit, not payment currency.'
               )}
             </p>
+            <OpeningSetupFields
+              control={form.control}
+              policy={props.policy}
+              busy={props.actions.busy}
+            />
             <div className='flex justify-end border-t pt-4'>
               <Button
                 type='submit'

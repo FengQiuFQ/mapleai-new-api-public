@@ -31,7 +31,7 @@ import {
 } from '@/lib/group-provider'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
-// Category selection is presentation only; route identities stay in the catalog.
+// Category selection uses catalog identities without exposing private routes.
 export function ChannelCategoryPicker(props: {
   value: KeyProvider
   counts: Partial<Record<KeyProvider, number>>

@@ -34,6 +34,8 @@ import type {
   SubsiteDistribution,
   SubsiteDomain,
 } from './api'
+import { AdminSubsiteOpening } from './application/admin-opening'
+import { SubsiteFulfillmentSummary } from './application/fulfillment'
 import { SubsiteOpeningPolicy } from './application/policy'
 import { ResourceState, SubsiteList } from './components/resource-table'
 import { SubsiteTickets } from './content/tickets'
@@ -265,6 +267,13 @@ function AdminSites({ actions }: { actions: Actions }) {
             ),
           },
           {
+            id: 'opening',
+            header: t('Opening progress'),
+            cell: (site) => (
+              <SubsiteFulfillmentSummary fulfillment={site.fulfillment} />
+            ),
+          },
+          {
             id: 'freeze',
             header: t('Commission freeze days'),
             cell: (site) => site.commission_freeze_days,
@@ -279,6 +288,7 @@ function AdminSites({ actions }: { actions: Actions }) {
             header: t('Actions'),
             cell: (site) => (
               <div className='flex flex-wrap gap-1'>
+                <AdminSubsiteOpening site={site} actions={actions} />
                 <Button
                   size='sm'
                   variant='outline'
@@ -409,6 +419,35 @@ function AdminApplications({ actions }: { actions: Actions }) {
           cell: (row) => row.reason,
         },
         { id: 'status', header: t('Status'), cell: (row) => t(row.status) },
+        {
+          id: 'opening',
+          header: t('Opening progress'),
+          cell: (row) => (
+            <SubsiteFulfillmentSummary fulfillment={row.fulfillment} />
+          ),
+        },
+        {
+          id: 'fee',
+          header: t('Opening fee'),
+          cell: (row) => {
+            if (row.fee_quota === undefined) return '—'
+            if (row.fee_quota === 0) return t('No opening fee')
+            let label = t('Opening fee paid')
+            if (row.fee_refunded_at) {
+              label = t('Opening fee refunded')
+            } else if (row.status === 'rejected') {
+              label = t('Opening fee refund pending')
+            }
+            return (
+              <span>
+                {label} ·{' '}
+                <span className='tabular-nums'>
+                  {formatQuota(row.fee_quota)}
+                </span>
+              </span>
+            )
+          },
+        },
         {
           id: 'review',
           header: t('Review note'),

@@ -137,3 +137,20 @@ test('different routing groups in the same provider share one category without c
     )
   ).toEqual([{ provider: 'openai', channelIds: [1, 2], enabled: 2 }])
 })
+
+test('catalog metadata counts hidden and multi-group channels without assuming enabled status', () => {
+  expect(
+    groupChannelsForDisplay(
+      [
+        { id: 1, group: 'gpt-first' },
+        { id: 2, group: 'gpt-second,claude' },
+        { id: 3, group: 'unknown' },
+      ],
+      catalog
+    )
+  ).toEqual([
+    { provider: 'anthropic', channelIds: [2], enabled: 0 },
+    { provider: 'openai', channelIds: [1], enabled: 0 },
+    { provider: 'other', channelIds: [3], enabled: 0 },
+  ])
+})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/mail"
 	"net/smtp"
@@ -11,8 +12,28 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 )
+
+func sendSubsiteOpeningEmail(ctx context.Context, site model.Subsite, owner model.User, publicURL string) error {
+	lang := owner.GetSetting().Language
+	data := map[string]any{"SiteName": site.SiteName, "ManagementURL": strings.TrimRight(system_setting.ServerAddress, "/") + "/subsite-admin"}
+	subject := i18n.Translate(lang, i18n.MsgEmailSubsiteOpenedSubject, data)
+	content, err := RenderAccountEmail(lang, common.EmailTemplate{Title: subject,
+		Intro:       i18n.Translate(lang, i18n.MsgEmailSubsiteOpenedIntro, data),
+		ActionLabel: i18n.Translate(lang, i18n.MsgEmailSubsiteOpenedAction), ActionURL: publicURL,
+		LinkHint:   i18n.Translate(lang, i18n.MsgEmailActionFallback),
+		Paragraphs: []string{i18n.Translate(lang, i18n.MsgEmailSubsiteOpenedManagement, data), i18n.Translate(lang, i18n.MsgEmailSubsiteOpenedAccount)},
+	})
+	if err != nil {
+		return errors.Join(common.ErrEmailNotStarted, err)
+	}
+	mailCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return common.SendEmailContext(mailCtx, subject, owner.Email, content)
+}
 
 func SendAccountEmail(ctx context.Context, subject, receiver, content string) error {
 	return SendEmailForTenant(SubsiteTenantID(ctx), subject, receiver, content)

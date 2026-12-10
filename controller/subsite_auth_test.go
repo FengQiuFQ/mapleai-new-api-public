@@ -109,6 +109,39 @@ func TestSubsiteApplicationOpeningPolicyRequiresBoundSingleUseProof(t *testing.T
 	assert.Error(t, model.UpdateOption("SubsiteApplicationPolicy", `{"revision":999,"balance_fee":0}`), "generic options must not bypass the proof-bound policy editor")
 }
 
+func TestSubsiteApplicationOpeningFulfillmentRetryRequiresBoundSingleUseProof(t *testing.T) {
+	admin, identity := setupSecurityEnrollmentTest(t)
+	logConnection, err := model.LOG_DB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, logConnection.Close()) })
+	require.NoError(t, model.DB.AutoMigrate(model.SubsiteMigrationModels()...))
+	require.NoError(t, model.DB.Model(admin).Update("role", common.RoleAdminUser).Error)
+	require.NoError(t, model.DB.Create(&model.TwoFA{UserId: admin.Id, Secret: "fixture-only", IsEnabled: true}).Error)
+	owner := model.User{Username: "retry-owner", AffCode: "retry-owner", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	require.NoError(t, model.DB.Create(&owner).Error)
+	site, err := model.CreateSubsite(t.Context(), admin.Id, owner.Id, "Retry site")
+	require.NoError(t, err)
+	body := fmt.Sprintf(`{"revision":%d,"target":"domain"}`, site.Revision)
+	call := func(body, proof string) *httptest.ResponseRecorder {
+		return securityEnrollmentRequest(http.MethodPost, fmt.Sprintf("/api/admin/subsites/%d/fulfillment/retry", site.ID), body, proof, identity, func(c *gin.Context) {
+			c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(site.ID)}}
+			c.Set("subsite_actor_id", admin.Id)
+			RetrySubsiteFulfillment(c)
+		})
+	}
+	assert.Equal(t, http.StatusForbidden, call(body, "").Code)
+	digest := sha256.Sum256([]byte(body))
+	context, err := common.Marshal(service.SubsiteManageContext{SubsiteID: site.ID, Action: "fulfillment_retry", Revision: site.Revision, Digest: hex.EncodeToString(digest[:])})
+	require.NoError(t, err)
+	proof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeSubsiteManage, Context: context}, service.VerificationMethodTwoFA)
+	assert.Equal(t, http.StatusForbidden, call(strings.Replace(body, "domain", "email", 1), proof).Code)
+	response := call(body, proof)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"status":"queued"`)
+	assert.NotContains(t, response.Body.String(), "lease_id")
+	assert.Equal(t, http.StatusForbidden, call(body, proof).Code)
+}
+
 func subsiteAuthRequest(method, path, body string, tenantID int, handler gin.HandlerFunc) *httptest.ResponseRecorder {
 	response := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(response)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -64,7 +66,12 @@ func insertSubsiteSyncedGroup(tx *gorm.DB, site Subsite, distribution SubsiteDis
 	if err != nil {
 		return 0, err
 	}
-	row := SubsiteGroupConfig{SubsiteID: site.ID, Route: distribution.Route, Enabled: rule.Visibility == "show", DisplayName: distribution.Route, RateMultiplier: subsiteAutoSyncRate(distribution.MinRateMultiplier, rule)}
+	display := system_setting.GetGroupDisplay(distribution.Route)
+	description := setting.GetUsableGroupDescription(distribution.Route)
+	if display.Description != nil {
+		description = *display.Description
+	}
+	row := SubsiteGroupConfig{SubsiteID: site.ID, Route: distribution.Route, Enabled: rule.Visibility == "show", DisplayName: display.Label, Description: description, SortOrder: min(max(display.Order, 0), 100000), RateMultiplier: subsiteAutoSyncRate(distribution.MinRateMultiplier, rule)}
 	result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "subsite_id"}, {Name: "route"}}, DoNothing: true}).Create(&row)
 	return result.RowsAffected, result.Error
 }

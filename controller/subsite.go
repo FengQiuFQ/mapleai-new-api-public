@@ -25,6 +25,11 @@ func GetMySubsite(c *gin.Context) {
 		subsiteResult(c, nil, err)
 		return
 	}
+	site.Fulfillment, err = model.GetSubsiteFulfillment(c.Request.Context(), site.ID)
+	if err != nil {
+		subsiteResult(c, nil, err)
+		return
+	}
 	subsiteResult(c, model.CleanSubsitePublic(*site), nil)
 }
 
@@ -43,6 +48,9 @@ func GetMySubsiteApplication(c *gin.Context) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		subsiteResult(c, nil, nil)
 		return
+	}
+	if err == nil {
+		err = model.AttachSubsiteApplicationFulfillment(c.Request.Context(), &application)
 	}
 	subsiteResult(c, application, err)
 }
@@ -63,6 +71,9 @@ func SubmitSubsiteApplication(c *gin.Context) {
 		return
 	}
 	row, err := model.SubmitSubsiteApplication(c.Request.Context(), c.GetInt("subsite_actor_id"), brand.SiteName, input.Reason, *input.PolicyRevision, *input.ExpectedFeeQuota)
+	if err == nil && row.Status == "approved" {
+		service.WakeSubsiteFulfillment()
+	}
 	subsiteResult(c, row, err)
 }
 
@@ -78,11 +89,15 @@ func GetSubsiteApplicationPolicy(c *gin.Context) {
 
 func UpdateSubsiteApplicationPolicy(c *gin.Context) {
 	var input struct {
-		SelfApplyEnabled  *bool    `json:"self_apply_enabled"`
-		AutoApprove       *bool    `json:"auto_approve"`
-		MinTotalRecharged *float64 `json:"min_total_recharged"`
-		BalanceFee        *float64 `json:"balance_fee"`
-		Revision          int64    `json:"revision"`
+		SelfApplyEnabled         *bool                           `json:"self_apply_enabled"`
+		AutoApprove              *bool                           `json:"auto_approve"`
+		MinTotalRecharged        *float64                        `json:"min_total_recharged"`
+		BalanceFee               *float64                        `json:"balance_fee"`
+		Revision                 int64                           `json:"revision"`
+		AutoProvisionEnabled     *bool                           `json:"auto_provision_enabled"`
+		ManagedDomainSuffix      *string                         `json:"managed_domain_suffix"`
+		DefaultGroupAutoSyncRule *model.SubsiteGroupAutoSyncRule `json:"default_group_auto_sync_rule"`
+		OpeningEmailEnabled      *bool                           `json:"opening_email_enabled"`
 	}
 	if !subsiteBind(c, &input) {
 		return
@@ -94,7 +109,25 @@ func UpdateSubsiteApplicationPolicy(c *gin.Context) {
 	if !requireSubsiteProof(c, 0, "policy", 0, input.Revision, input) {
 		return
 	}
-	row, err := model.UpdateSubsiteApplicationPolicy(c.Request.Context(), c.GetInt("subsite_actor_id"), model.SubsiteApplicationPolicy{SelfApplyEnabled: *input.SelfApplyEnabled, AutoApprove: *input.AutoApprove, MinTotalRecharged: *input.MinTotalRecharged, BalanceFee: *input.BalanceFee, Revision: input.Revision})
+	policy, err := model.GetSubsiteApplicationPolicy(c.Request.Context())
+	if err != nil {
+		subsiteResult(c, nil, err)
+		return
+	}
+	policy.SelfApplyEnabled, policy.AutoApprove, policy.MinTotalRecharged, policy.BalanceFee, policy.Revision = *input.SelfApplyEnabled, *input.AutoApprove, *input.MinTotalRecharged, *input.BalanceFee, input.Revision
+	if input.AutoProvisionEnabled != nil {
+		policy.AutoProvisionEnabled = *input.AutoProvisionEnabled
+	}
+	if input.ManagedDomainSuffix != nil {
+		policy.ManagedDomainSuffix = *input.ManagedDomainSuffix
+	}
+	if input.DefaultGroupAutoSyncRule != nil {
+		policy.DefaultGroupAutoSyncRule = *input.DefaultGroupAutoSyncRule
+	}
+	if input.OpeningEmailEnabled != nil {
+		policy.OpeningEmailEnabled = *input.OpeningEmailEnabled
+	}
+	row, err := model.UpdateSubsiteApplicationPolicy(c.Request.Context(), c.GetInt("subsite_actor_id"), policy)
 	subsiteResult(c, row, err)
 }
 
@@ -102,7 +135,10 @@ func GetSubsiteOverview(c *gin.Context) {
 	site := managedSubsite(c)
 	var users int64
 	err := model.DB.WithContext(c.Request.Context()).Model(&model.User{}).Where("subsite_id = ?", site.ID).Count(&users).Error
-	subsiteResult(c, gin.H{"subsite": model.CleanSubsitePublic(*site), "total_users": users}, err)
+	if err == nil {
+		site.Fulfillment, err = model.GetSubsiteFulfillment(c.Request.Context(), site.ID)
+	}
+	subsiteResult(c, gin.H{"subsite": model.CleanSubsitePublic(*site), "total_users": users, "fulfillment": site.Fulfillment}, err)
 }
 
 func GetSubsiteBrand(c *gin.Context) {
@@ -330,6 +366,12 @@ func ListAdminSubsites(c *gin.Context) {
 	var rows []model.Subsite
 	page := subsitePageQuery(c)
 	err := model.DB.WithContext(c.Request.Context()).Order("id desc").Offset(page.GetStartIdx()).Limit(min(page.GetPageSize(), 100)).Find(&rows).Error
+	for i := range rows {
+		if err != nil {
+			break
+		}
+		rows[i].Fulfillment, err = model.GetSubsiteFulfillment(c.Request.Context(), rows[i].ID)
+	}
 	subsiteResult(c, rows, err)
 }
 
@@ -360,6 +402,10 @@ func CreateAdminSubsite(c *gin.Context) {
 		return
 	}
 	row, err := model.CreateSubsite(c.Request.Context(), c.GetInt("subsite_actor_id"), input.OwnerUserID, brand.SiteName)
+	if err == nil {
+		service.WakeSubsiteFulfillment()
+		row.Fulfillment, err = model.GetSubsiteFulfillment(c.Request.Context(), row.ID)
+	}
 	subsiteResult(c, row, err)
 }
 
@@ -367,7 +413,41 @@ func ListSubsiteApplications(c *gin.Context) {
 	var rows []model.SubsiteApplication
 	page := subsitePageQuery(c)
 	err := model.DB.WithContext(c.Request.Context()).Order("id desc").Offset(page.GetStartIdx()).Limit(min(page.GetPageSize(), 100)).Find(&rows).Error
+	for i := range rows {
+		if err != nil {
+			break
+		}
+		err = model.AttachSubsiteApplicationFulfillment(c.Request.Context(), &rows[i])
+	}
 	subsiteResult(c, rows, err)
+}
+
+func RetrySubsiteFulfillment(c *gin.Context) {
+	id := subsiteID(c, "id")
+	if id == 0 {
+		return
+	}
+	var input struct {
+		Revision int64  `json:"revision"`
+		Target   string `json:"target"`
+	}
+	if !subsiteBind(c, &input) {
+		return
+	}
+	if input.Revision < 1 || input.Target != "domain" && input.Target != "email" {
+		subsiteResult(c, nil, model.ErrSubsiteInvalid)
+		return
+	}
+	if !requireSubsiteProof(c, id, "fulfillment_retry", 0, input.Revision, input) {
+		return
+	}
+	if err := model.RetrySubsiteFulfillment(c.Request.Context(), id, c.GetInt("subsite_actor_id"), input.Revision, input.Target); err != nil {
+		subsiteResult(c, nil, err)
+		return
+	}
+	service.WakeSubsiteFulfillment()
+	row, err := model.GetSubsiteFulfillment(c.Request.Context(), id)
+	subsiteResult(c, row, err)
 }
 
 func ReviewSubsiteApplication(c *gin.Context) {
@@ -390,6 +470,10 @@ func ReviewSubsiteApplication(c *gin.Context) {
 		return
 	}
 	row, err := model.ReviewSubsiteApplication(c.Request.Context(), c.GetInt("subsite_actor_id"), id, input.Approve, input.Note)
+	if err == nil && input.Approve {
+		service.WakeSubsiteFulfillment()
+		row.Fulfillment, err = model.GetSubsiteFulfillment(c.Request.Context(), row.ID)
+	}
 	subsiteResult(c, row, err)
 }
 

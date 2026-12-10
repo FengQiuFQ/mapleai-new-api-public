@@ -91,7 +91,7 @@ export function SubsiteQualification(props: {
           <p className='text-muted-foreground text-sm'>
             {props.status.auto_approve
               ? t(
-                  'Meet either condition to open your subsite immediately after submitting.'
+                  'Meet either condition to apply. Qualified applications are approved automatically.'
                 )
               : t(
                   'Meet either condition to submit your subsite application for review.'
@@ -108,6 +108,13 @@ export function SubsiteQualification(props: {
         </div>
       </CardHeader>
       <CardContent className='space-y-4'>
+        {props.status.auto_provision_enabled === true && (
+          <p className='text-muted-foreground text-sm'>
+            {t(
+              'After approval, the platform prepares your groups and assigned subdomain. Your website and opening email become available after verification.'
+            )}
+          </p>
+        )}
         <div className='grid gap-4 md:grid-cols-2'>
           <section
             aria-label={t('Free with cumulative top-ups')}
