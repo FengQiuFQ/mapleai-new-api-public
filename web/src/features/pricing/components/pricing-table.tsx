@@ -85,7 +85,7 @@ export function PricingTable(props: PricingTableProps) {
 
   return (
     <div
-      className='pricing-table space-y-4'
+      className='pricing-table min-w-0 space-y-4'
       style={
         {
           '--pricing-paid-accent': getPaidPriceAccent(props.selectedVendor),
@@ -98,7 +98,9 @@ export function PricingTable(props: PricingTableProps) {
         emptyContent={props.emptyContent}
         skeletonKeyPrefix='pricing-skeleton'
         applyHeaderSize
-        containerClassName='rounded-xl'
+        splitHeader
+        containerClassName='min-w-0 rounded-xl'
+        bodyContainerClassName='max-h-[70dvh]'
         tableHeaderRowClassName='first:border-b-0'
         getColumnClassName={getPricingColumnClassName}
         renderRow={(row) => (

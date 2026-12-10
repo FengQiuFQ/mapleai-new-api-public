@@ -55,6 +55,29 @@ const quotaSchema = z.object({
   QuotaForNewUser: z.coerce.number().min(0),
   QuotaForInviter: z.coerce.number().min(0),
   QuotaForInvitee: z.coerce.number().min(0),
+  ReferralRebateRatePercent: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce
+      .number({ error: () => i18next.t('Please enter a valid number') })
+      .min(0, {
+        error: () =>
+          i18next.t(
+            'Use a percentage from 0 to 100 with up to two decimal places.'
+          ),
+      })
+      .max(100, {
+        error: () =>
+          i18next.t(
+            'Use a percentage from 0 to 100 with up to two decimal places.'
+          ),
+      })
+      .multipleOf(0.01, {
+        error: () =>
+          i18next.t(
+            'Use a percentage from 0 to 100 with up to two decimal places.'
+          ),
+      })
+  ),
   TopUpLink: z.string(),
   quota_setting: z.object({
     enable_free_model_pre_consume: z.boolean(),
@@ -226,10 +249,36 @@ export function QuotaSettingsSection({
 
             <FormField
               control={form.control}
+              name='ReferralRebateRatePercent'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Top-up referral rebate (%)')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      type='number'
+                      min={0}
+                      max={100}
+                      step={0.01}
+                      value={field.value ?? ''}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t(
+                      'Percentage of invited users’ actual paid top-ups. Bonus credits are excluded and refunds reverse the rebate. Set to 0 to turn it off.'
+                    )}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
               name='QuotaForInviter'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('Inviter Reward')}</FormLabel>
+                  <FormLabel>{t('Inviter registration reward')}</FormLabel>
                   <FormControl>
                     <Input
                       type='number'
@@ -242,7 +291,7 @@ export function QuotaSettingsSection({
                   </FormControl>
                   <FormDescription>
                     {t(
-                      'Quota given to users who invite others ({{formattedQuota}})',
+                      'Fixed credit added to the inviter when an invited user registers ({{formattedQuota}}).',
                       {
                         formattedQuota: formatQuotaInputValue(field.value),
                       }

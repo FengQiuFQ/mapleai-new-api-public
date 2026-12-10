@@ -57,6 +57,7 @@ const CONFIGURATION_BLOCKS = {
       'auto_ban',
       'availability_probe_enabled',
       'model_detection_enabled',
+      'model_detection_interval_minutes',
     ],
   },
   overrideRules: {
@@ -173,7 +174,8 @@ export function getChannelConfigurationState(
       values.test_model?.trim() ||
       (values.auto_ban ?? 1) !== 1 ||
       values.availability_probe_enabled === false ||
-      values.model_detection_enabled === false
+      values.model_detection_enabled === false ||
+      (values.model_detection_interval_minutes ?? 120) !== 120
     ),
     overrideRules:
       hasConfiguredJson(values.status_code_mapping) ||

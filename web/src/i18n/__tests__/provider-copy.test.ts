@@ -111,6 +111,36 @@ test('provider and channel copy resolves from every supported language resource'
   }
 })
 
+test('channel identification controls resolve from the active translation namespace', async () => {
+  const instance = createInstance()
+  await instance.init({
+    resources,
+    fallbackLng: false,
+    keySeparator: false,
+    nsSeparator: false,
+  })
+  for (const [language, resource] of Object.entries(resources)) {
+    await instance.changeLanguage(language)
+    for (const key of [
+      'Use recent requests to measure availability and first token time; probe idle channels at the configured interval.',
+      'Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.',
+      'Model identification interval (minutes)',
+      'Default: 120 minutes. Checks align to the interval boundary (UTC+8).',
+      'Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.',
+      'model_detection_interval_minutes must be between 1 and 1440, or 0 for the default',
+    ]) {
+      expect(
+        Object.hasOwn(resource.translation, key),
+        `${language}: ${key}`
+      ).toBe(true)
+      expect(instance.exists(key), `${language}: ${key}`).toBe(true)
+      if (language !== 'en') {
+        expect(instance.t(key), `${language}: ${key}`).not.toBe(key)
+      }
+    }
+  }
+})
+
 test('operational consoles resolve their copy in the active language namespace', async () => {
   const instance = createInstance()
   await instance.init({

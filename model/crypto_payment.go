@@ -259,6 +259,9 @@ func FulfillCryptoPaymentOrderContext(ctx context.Context, id string) (bool, err
 		if _, _, err := ApplyUserWalletDeltaTx(tx, order.UserID, order.CreditQuota); err != nil {
 			return err
 		}
+		if err := accrueReferralRebateTx(tx, "crypto:"+order.ID, order.UserID, order.Amount, order.Currency, 0); err != nil {
+			return err
+		}
 		credited = &order
 		return nil
 	})

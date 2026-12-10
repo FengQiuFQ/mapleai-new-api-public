@@ -361,6 +361,7 @@ const SENSITIVE_FORM_FIELDS = [
   'upstream_model_update_check_enabled',
   'availability_probe_enabled',
   'model_detection_enabled',
+  'model_detection_interval_minutes',
   'upstream_model_update_auto_sync_enabled',
   'upstream_model_update_ignored_models',
   'plugin_config',

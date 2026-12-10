@@ -1274,6 +1274,9 @@ func (channel *Channel) ValidateSettings() error {
 	if err := channelOtherSettings.ValidateToolLossPolicy(); err != nil {
 		return err
 	}
+	if channelOtherSettings.ModelDetectionIntervalMinutes < 0 || channelOtherSettings.ModelDetectionIntervalMinutes > 1440 {
+		return fmt.Errorf("model_detection_interval_minutes must be between 1 and 1440, or 0 for the default")
+	}
 	if preset := common.GetAdvancedCustomPreset(channel.Type); preset != nil {
 		channelOtherSettings.AdvancedCustom = preset
 	}

@@ -303,6 +303,13 @@ export const channelFormSchema = z
     // Upstream model update settings (stored in settings JSON)
     availability_probe_enabled: z.boolean().optional(),
     model_detection_enabled: z.boolean().optional(),
+    model_detection_interval_minutes: z
+      .number()
+      .int()
+      .min(1)
+      .max(1440)
+      .or(z.nan().transform(() => 120))
+      .optional(),
     upstream_model_update_check_enabled: z.boolean().optional(),
     upstream_model_update_auto_sync_enabled: z.boolean().optional(),
     upstream_model_update_ignored_models: z.string().optional(),
@@ -513,6 +520,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   upstream_model_update_check_enabled: false,
   availability_probe_enabled: true,
   model_detection_enabled: true,
+  model_detection_interval_minutes: 120,
   upstream_model_update_auto_sync_enabled: false,
   upstream_model_update_ignored_models: '',
   advanced_custom: '',
@@ -603,6 +611,7 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateCheckEnabled = false
   let availabilityProbeEnabled = true
   let modelDetectionEnabled = true
+  let modelDetectionIntervalMinutes = 120
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
   let advancedCustom = ''
@@ -640,6 +649,13 @@ export function transformChannelToFormDefaults(
         parsed.upstream_model_update_check_enabled === true
       availabilityProbeEnabled = parsed.availability_probe_enabled !== false
       modelDetectionEnabled = parsed.model_detection_enabled !== false
+      if (
+        Number.isInteger(parsed.model_detection_interval_minutes) &&
+        parsed.model_detection_interval_minutes >= 1 &&
+        parsed.model_detection_interval_minutes <= 1440
+      ) {
+        modelDetectionIntervalMinutes = parsed.model_detection_interval_minutes
+      }
       upstreamModelUpdateAutoSyncEnabled =
         parsed.upstream_model_update_auto_sync_enabled === true
       upstreamModelUpdateIgnoredModels = Array.isArray(
@@ -716,6 +732,7 @@ export function transformChannelToFormDefaults(
     upstream_model_update_check_enabled: upstreamModelUpdateCheckEnabled,
     availability_probe_enabled: availabilityProbeEnabled,
     model_detection_enabled: modelDetectionEnabled,
+    model_detection_interval_minutes: modelDetectionIntervalMinutes,
     upstream_model_update_auto_sync_enabled: upstreamModelUpdateAutoSyncEnabled,
     upstream_model_update_ignored_models: upstreamModelUpdateIgnoredModels,
     advanced_custom: advancedCustom,
@@ -794,6 +811,8 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     formData.availability_probe_enabled !== false
   settingsObj.model_detection_enabled =
     formData.model_detection_enabled !== false
+  settingsObj.model_detection_interval_minutes =
+    formData.model_detection_interval_minutes ?? 120
 
   // Add vertex_key_type for Vertex AI channels (type 41)
   if (formData.type === 41) {

@@ -21,10 +21,16 @@ export type Team = {
   allow_member_keys: boolean
   daily_limit: number
   monthly_limit: number
+  my_role?: TeamMember['role']
+  my_quota_limit?: number
+  my_used_quota?: number
+  member_count?: number
 }
 export type TeamMember = {
   id: number
   user_id: number
+  username?: string
+  display_name?: string
   role: 'owner' | 'admin' | 'member'
   status: string
   quota_limit: number
@@ -34,6 +40,7 @@ export type TeamMember = {
 export type TeamInvitation = {
   id: number
   team_id: number
+  team_name?: string
   invitee_id: number
   role: string
   status: string
@@ -134,4 +141,20 @@ export const defaultTeamKeyGrant: TeamKeyGrant = {
   model_limits: '',
   allow_ips: '',
   admission: DEFAULT_ADMISSION_POLICY,
+}
+
+export const TEAM_ROLE_LABELS = {
+  owner: 'Owner',
+  admin: 'Admin',
+  member: 'Member',
+} as const
+export const TEAM_STATUS_LABELS: Record<string, string> = {
+  active: 'Active',
+  disabled: 'Disabled',
+  suspended: 'Suspended',
+  pending: 'Pending',
+  accepted: 'Accepted',
+  declined: 'Declined',
+  revoked: 'Revoked',
+  expired: 'Expired',
 }

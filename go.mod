@@ -4,6 +4,7 @@ module github.com/QuantumNous/new-api
 go 1.26.11
 
 require (
+	github.com/Ikaleio/dubias/sdk/go v0.2.3-0.20261209050616-691311484314
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.97.3
 	github.com/DATA-DOG/go-sqlmock v1.5.2

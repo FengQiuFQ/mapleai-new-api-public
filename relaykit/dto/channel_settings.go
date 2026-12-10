@@ -133,6 +133,7 @@ type ChannelOtherSettings struct {
 	// neither flag controls public visibility or changes customer requests.
 	AvailabilityProbeEnabled              *bool                 `json:"availability_probe_enabled,omitempty"`
 	ModelDetectionEnabled                 *bool                 `json:"model_detection_enabled,omitempty"`
+	ModelDetectionIntervalMinutes         int                   `json:"model_detection_interval_minutes,omitempty"`
 	UpstreamModelUpdateCheckEnabled       bool                  `json:"upstream_model_update_check_enabled,omitempty"`        // 是否检测上游模型更新
 	UpstreamModelUpdateAutoSyncEnabled    bool                  `json:"upstream_model_update_auto_sync_enabled,omitempty"`    // 是否自动同步上游模型更新
 	UpstreamModelUpdateLastCheckTime      int64                 `json:"upstream_model_update_last_check_time,omitempty"`      // 上次检测时间

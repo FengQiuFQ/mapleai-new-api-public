@@ -68,3 +68,53 @@ func TestTeamWalletEndpointRequiresExactSingleUseProofAndIdempotentReceipt(t *te
 	response = request(body, proof)
 	assert.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
 }
+
+func TestTeamConsoleSummariesExposeNamesOnlyWithinAuthorizedTenant(t *testing.T) {
+	user, identity := setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	require.NoError(t, model.MigrateTeams(model.DB))
+	require.NoError(t, model.DB.Model(user).Update("display_name", "Fixture Owner").Error)
+	team, err := model.CreateTeam(user.Id, model.TeamCreate{Name: "Research workspace"})
+	require.NoError(t, err)
+	peer := model.User{Username: "team_peer", AffCode: "peer01", DisplayName: "Peer", Status: common.UserStatusEnabled, SubsiteID: user.SubsiteID}
+	require.NoError(t, model.DB.Create(&peer).Error)
+	invitingTeam, err := model.CreateTeam(peer.Id, model.TeamCreate{Name: "Inviting workspace"})
+	require.NoError(t, err)
+	_, err = model.CreateTeamInvitation(invitingTeam.ID, peer.Id, model.TeamInviteInput{InviteeID: user.Id})
+	require.NoError(t, err)
+	foreign := model.User{Username: "foreign_member", AffCode: "for01", DisplayName: "Foreign tenant name", Status: common.UserStatusEnabled, SubsiteID: user.SubsiteID + 1}
+	require.NoError(t, model.DB.Create(&foreign).Error)
+	foreignTeam, err := model.CreateTeam(foreign.Id, model.TeamCreate{Name: "Foreign workspace"})
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Create(&model.TeamInvitation{TeamID: foreignTeam.ID, InviterID: foreign.Id, InviteeID: user.Id, Role: model.TeamRoleMember, Status: "pending", TokenHash: "foreign-fixture-hash", MaxUses: 1, ExpiresTime: common.GetTimestamp() + 60}).Error)
+	router := gin.New()
+	api := router.Group("/api", func(c *gin.Context) {
+		c.Set("id", identity.UserID)
+		c.Set("user_subsite_id", identity.SubsiteID)
+		c.Set("session_id", identity.SessionID)
+		c.Set("auth_version", identity.UserAuthVersion)
+		c.Set("session_version", identity.SessionVersion)
+	})
+	RegisterTeamRoutes(api)
+	request := func(path string) string {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		return recorder.Body.String()
+	}
+	list := request("/api/team")
+	assert.Contains(t, list, `"name":"Research workspace"`)
+	assert.Contains(t, list, `"my_role":"owner"`)
+	assert.Contains(t, list, `"member_count":1`)
+	assert.NotContains(t, list, "Inviting workspace")
+	assert.NotContains(t, list, "Foreign workspace")
+	members := request("/api/team/" + strconv.Itoa(team.ID) + "/members")
+	assert.Contains(t, members, `"display_name":"Fixture Owner"`)
+	assert.Contains(t, members, `"username":"`+user.Username+`"`)
+	assert.NotContains(t, members, `"password"`)
+	assert.NotContains(t, members, `"access_token"`)
+	invitations := request("/api/team/invitations/mine")
+	assert.Contains(t, invitations, `"team_name":"Inviting workspace"`)
+	assert.NotContains(t, invitations, "Foreign workspace")
+	assert.NotContains(t, invitations, "foreign-fixture-hash")
+}

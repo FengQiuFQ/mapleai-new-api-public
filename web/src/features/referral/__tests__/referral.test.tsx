@@ -85,6 +85,36 @@ afterEach(() => {
 })
 
 describe('referral page', () => {
+  it('shows the configured paid top-up rebate and excludes bonus credits', async () => {
+    mockServer({ aff_count: 2, aff_quota: 0, aff_history_quota: 0 })
+    renderPage({ referral_rebate_rate_percent: 3, quota_for_inviter: 0 })
+
+    expect(await screen.findByText('Top-up rebate rate')).toBeVisible()
+    expect(screen.getByText('3%')).toBeVisible()
+    const steps = screen.getByRole('list')
+    expect(
+      within(steps).getByText('Earn 3% of invited users’ actual paid top-ups.')
+    ).toBeVisible()
+    expect(
+      within(steps).getByText(/Bonus credits do not count; refunds reverse/)
+    ).toBeVisible()
+    expect(
+      within(steps).queryByText(/Each linked account adds/)
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps a configured registration reward alongside the top-up rebate', async () => {
+    mockServer({ aff_count: 0, aff_quota: 0, aff_history_quota: 0 })
+    renderPage({
+      referral_rebate_rate_percent: 3,
+      quota_for_inviter: QUOTA_PER_UNIT,
+    })
+
+    const steps = await screen.findByRole('list')
+    expect(within(steps).getByText(/Earn 3%/)).toBeVisible()
+    expect(within(steps).getByText(/Each linked account adds/)).toBeVisible()
+  })
+
   it('shows the invite code and link, each with its own copy button', async () => {
     mockServer({ aff_count: 3, aff_quota: 0, aff_history_quota: 0 })
     renderPage()

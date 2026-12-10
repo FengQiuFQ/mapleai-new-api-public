@@ -8,6 +8,14 @@ on:
       - 'controller/channel-test.go'
       - 'controller/system_task_handlers.go'
       - 'model/main.go'
+      - 'common/referral.go'
+      - 'model/referral_rebate*.go'
+      - 'model/topup.go'
+      - 'model/crypto_payment.go'
+      - 'model/user.go'
+      - 'model/payment_event_inbox.go'
+      - 'model/payment_refund*.go'
+      - 'controller/team*.go'
       - 'model/request_policy.go'
       - 'service/group_visibility.go'
       - 'service/system_task.go'
@@ -97,6 +105,35 @@ jobs:
             cat monitor-health.jsonl
             exit 1
           fi
+      - name: Verify paid referral accounting, refunds and team projections on all databases
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! go test -json -count=2 -timeout=5m -run '^TestReferralRebate(DatabaseMatrix|RateValidation)$' ./model > referral-model.jsonl; then
+            cat referral-model.jsonl
+            exit 1
+          fi
+          for dialect in sqlite mysql postgres; do
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=5m -run '^TestTeam' ./controller > "referral-team-${dialect}.jsonl"; then
+              cat "referral-team-${dialect}.jsonl"
+              exit 1
+            fi
+          done
+          python3 - <<'PY'
+          import collections, glob, json, pathlib
+          files = glob.glob('referral-*.jsonl')
+          assert len(files) == 4
+          for name in files:
+              events = [json.loads(line) for line in pathlib.Path(name).read_text().splitlines()]
+              assert not any(e.get('Action') in ('fail', 'skip') for e in events), name
+              passed = collections.Counter(e.get('Test') for e in events if e.get('Action') == 'pass' and e.get('Test'))
+              assert passed and all(count == 2 for count in passed.values()), (name, passed)
+              if name == 'referral-model.jsonl':
+                  for dialect in ('sqlite', 'mysql', 'postgres'):
+                      for upgrade in ('false', 'true'):
+                          assert passed[f'TestReferralRebateDatabaseMatrix/{dialect}/upgrade_{upgrade}'] == 2
+              print(f'{name}: {sum(passed.values())} passes, repeat=2, no skips')
+          PY
       - name: Check aligned scheduling, protocol selection and GPT category boundaries
         run: go test -count=1 -timeout=8m -run 'TestAvailabilityProbeInterval|TestSystemTaskScheduler|Test.*AutoGroup' ./controller ./model ./service
       - name: Check model fingerprint reference parity and sampling bounds

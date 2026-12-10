@@ -56,7 +56,7 @@ export function getPricingColumnClassName(
   kind: 'header' | 'cell'
 ): string {
   return cn(
-    kind === 'header' && 'text-muted-foreground h-9',
+    kind === 'header' && 'text-muted-foreground h-9 whitespace-normal',
     PAID_COLUMNS.has(columnId) && 'pricing-paid-column',
     COLUMN_GROUP_STARTS.has(columnId) && 'border-l',
     COLUMN_GROUP_TITLES.has(columnId) && 'border-b',
@@ -81,17 +81,17 @@ export function usePricingColumns(
     const unitLabel =
       tokenUnit === 'K' ? t('Per 1K tokens') : t('Per 1M tokens')
     const priceColumns = (group: 'paid' | 'list') => [
-      { id: `${group}_input`, header: t('Input'), size: 110 },
-      { id: `${group}_output`, header: t('Output'), size: 110 },
-      { id: `${group}_cache`, header: t('Cache (read / write)'), size: 150 },
+      { id: `${group}_input`, header: t('Input'), size: 88 },
+      { id: `${group}_output`, header: t('Output'), size: 88 },
+      { id: `${group}_cache`, header: t('Cache (read / write)'), size: 144 },
     ]
 
     return [
-      { id: 'model', header: t('Model'), size: 280 },
+      { id: 'model', header: t('Model'), size: 320 },
       {
         id: 'paid',
         header: () => (
-          <div className='pricing-paid-title flex items-baseline gap-2'>
+          <div className='pricing-paid-title flex flex-wrap items-baseline gap-x-2 gap-y-0.5'>
             <span>{t('Price you pay')}</span>
             <span data-table-text='secondary'>{unitLabel}</span>
           </div>
@@ -101,7 +101,7 @@ export function usePricingColumns(
       {
         id: 'list',
         header: () => (
-          <div className='flex items-baseline gap-2'>
+          <div className='flex flex-wrap items-baseline gap-x-2 gap-y-0.5'>
             <span>{t('List price')}</span>
             <span data-table-text='secondary'>{unitLabel}</span>
           </div>
@@ -110,7 +110,7 @@ export function usePricingColumns(
       },
       { id: 'multiplier', header: t('Multiplier'), size: 100 },
       ...(showRealMultiplier
-        ? [{ id: 'real_multiplier', header: t('Real multiplier'), size: 120 }]
+        ? [{ id: 'real_multiplier', header: t('Real multiplier'), size: 116 }]
         : []),
     ]
   }, [t, tokenUnit, showRealMultiplier])

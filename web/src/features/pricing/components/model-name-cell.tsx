@@ -71,14 +71,14 @@ export function ModelNameCell(props: ModelNameCellProps) {
         </span>
       )}
       <div className='min-w-0 flex-1'>
-        <div className='flex min-w-0 items-center gap-1'>
+        <div className='flex min-w-0 items-start gap-1'>
           {/* The click reaches the row, which opens the model details. */}
           <Button
             variant='ghost'
             title={model.model_name}
-            className='h-auto min-w-0 shrink justify-start rounded-sm p-0 hover:bg-transparent'
+            className='h-auto min-w-0 shrink justify-start rounded-sm p-0 text-left whitespace-normal hover:bg-transparent'
           >
-            <span className='truncate'>{model.model_name}</span>
+            <span className='[overflow-wrap:anywhere]'>{model.model_name}</span>
           </Button>
           {/* Copying must not open the details. */}
           <span className='shrink-0' onClick={(e) => e.stopPropagation()}>

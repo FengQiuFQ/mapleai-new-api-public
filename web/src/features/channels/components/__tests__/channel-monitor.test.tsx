@@ -16,12 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { zodResolver } from '@hookform/resolvers/zod'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useForm } from 'react-hook-form'
 import { expect, test, vi } from 'vitest'
 
 import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
 
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
@@ -55,17 +58,19 @@ function Harness(props: {
   onSave?: (values: ChannelFormValues) => void
 }) {
   const form = useForm<ChannelFormValues>({
+    resolver: zodResolver(channelFormSchema),
     defaultValues: {
       ...CHANNEL_FORM_DEFAULT_VALUES,
       name: 'Fixture',
       key: 'fixture-only',
-      models: props.models ?? 'gpt-4o-mini',
+      models: props.models ?? 'gpt-6.2-sol',
       group: props.group ?? ['gpt-fixture'],
     },
   })
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit((values) => props.onSave?.(values))}>
+        <Input aria-label='Models' {...form.register('models')} />
         <ChannelMonitorFields disabled={props.disabled ?? false} />
         <Button type='submit'>Save</Button>
       </form>
@@ -80,7 +85,7 @@ test('administrator can disable GPT identification while keeping availability en
     name: 'Active service monitoring',
   })
   const identification = screen.getByRole('switch', {
-    name: 'Model identification every two hours',
+    name: 'Model identification',
   })
   expect(availability).toBeChecked()
   expect(identification).toBeChecked()
@@ -114,10 +119,71 @@ test('non-GPT channels keep availability controls without model identification',
   ).toBeChecked()
   expect(
     screen.queryByRole('switch', {
-      name: 'Model identification every two hours',
+      name: 'Model identification',
     })
   ).not.toBeInTheDocument()
 })
+
+test.each([1, 60, 1440])(
+  'administrator can clear and type a %i minute identification interval',
+  async (minutes) => {
+    const user = userEvent.setup()
+    const save = vi.fn()
+    render(<Harness models='gpt-6.2-sol' onSave={save} />)
+    const interval = screen.getByRole('spinbutton', {
+      name: 'Model identification interval (minutes)',
+    })
+    expect(interval).toHaveValue(120)
+    await user.clear(interval)
+    expect(interval).toHaveValue(null)
+    await user.type(interval, String(minutes))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model_detection_interval_minutes: minutes })
+      )
+    )
+  }
+)
+
+test.each(['button', 'Enter'])(
+  'saving an empty identification interval with %s uses the default cadence',
+  async (submit) => {
+    const user = userEvent.setup()
+    const save = vi.fn<(values: ChannelFormValues) => void>()
+    render(<Harness onSave={save} />)
+    const interval = screen.getByRole('spinbutton', {
+      name: 'Model identification interval (minutes)',
+    })
+
+    await user.clear(interval)
+    expect(interval).toHaveValue(null)
+    if (submit === 'Enter') {
+      await user.keyboard('{Enter}')
+    } else {
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+    }
+
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    const payload = transformFormDataToUpdatePayload(save.mock.calls[0][0], 7)
+    expect(JSON.parse(payload.settings ?? '{}')).toMatchObject({
+      model_detection_interval_minutes: 120,
+    })
+  }
+)
+
+test.each([0, 1.5, 1441])(
+  'an identification interval of %s is rejected',
+  (minutes) => {
+    const result = channelFormSchema.safeParse({
+      ...CHANNEL_FORM_DEFAULT_VALUES,
+      name: 'Fixture',
+      key: 'fixture-only',
+      model_detection_interval_minutes: minutes,
+    })
+    expect(result.success).toBe(false)
+  }
+)
 
 test('locked channel settings disable both monitoring switches', () => {
   render(<Harness disabled />)
@@ -125,16 +191,63 @@ test('locked channel settings disable both monitoring switches', () => {
     screen.getByRole('switch', { name: 'Active service monitoring' })
   ).toHaveAttribute('aria-disabled', 'true')
   expect(
-    screen.getByRole('switch', { name: 'Model identification every two hours' })
+    screen.getByRole('switch', { name: 'Model identification' })
   ).toHaveAttribute('aria-disabled', 'true')
 })
 
+test.each(['remove model', 'disable identification'])(
+  'an invalid interval no longer blocks saving after %s',
+  async (action) => {
+    const save = vi.fn()
+    render(<Harness onSave={save} />)
+    fireEvent.change(
+      screen.getByRole('spinbutton', {
+        name: 'Model identification interval (minutes)',
+      }),
+      { target: { value: '2000' } }
+    )
+    if (action === 'remove model') {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Models' }), {
+        target: { value: 'gpt-4o-mini' },
+      })
+    } else {
+      fireEvent.click(
+        screen.getByRole('switch', { name: 'Model identification' })
+      )
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ model_detection_interval_minutes: 120 })
+      )
+    )
+  }
+)
+
+test('a valid custom interval is preserved when identification is disabled', async () => {
+  const save = vi.fn()
+  render(<Harness onSave={save} />)
+  fireEvent.change(
+    screen.getByRole('spinbutton', {
+      name: 'Model identification interval (minutes)',
+    }),
+    { target: { value: '60' } }
+  )
+  fireEvent.click(screen.getByRole('switch', { name: 'Model identification' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ model_detection_interval_minutes: 60 })
+    )
+  )
+})
+
 test.each([
-  ['claude-sonnet,gpt-4o-mini', 'claude-sonnet', 'gpt-4o-mini'],
-  ['gpt-4o-mini', 'gpt-4o', 'gpt-4o-mini'],
-  ['o4-mini', '', 'o4-mini'],
-  ['codex-mini-latest', '', 'codex-mini-latest'],
-  ['openai/gpt-4o', '', 'openai/gpt-4o'],
+  ['claude-sonnet,gpt-6.2-sol', 'claude-sonnet', 'gpt-6.2-sol'],
+  ['gpt-4o-mini', 'gpt-4o', undefined],
+  ['o4-mini', '', undefined],
+  ['codex-mini-latest', '', undefined],
+  ['openai/gpt-6.1-astra', '', 'openai/gpt-6.1-astra'],
   ['private-gpt-alias,gpt-image-1,whisper-1', '', undefined],
   ['codex-auto-review,gpt-image-1', '', undefined],
 ] as const)(
@@ -153,7 +266,7 @@ test('a Claude category with a mixed model list does not offer GPT identificatio
   )
   expect(
     screen.queryByRole('switch', {
-      name: 'Model identification every two hours',
+      name: 'Model identification',
     })
   ).not.toBeInTheDocument()
   expect(
@@ -169,6 +282,7 @@ test('monitor switches round-trip through create and update settings without rem
     models: 'gpt-4o-mini',
     availability_probe_enabled: false,
     model_detection_enabled: false,
+    model_detection_interval_minutes: 60,
     settings: '{"custom_option":true}',
   })
   const payload = transformFormDataToCreatePayload(form).channel
@@ -176,6 +290,7 @@ test('monitor switches round-trip through create and update settings without rem
     availability_probe_enabled: false,
     model_detection_enabled: false,
     custom_option: true,
+    model_detection_interval_minutes: 60,
   })
   const channel = channelSchema.parse({
     ...payload,
@@ -192,6 +307,7 @@ test('monitor switches round-trip through create and update settings without rem
   expect(defaults).toMatchObject({
     availability_probe_enabled: false,
     model_detection_enabled: false,
+    model_detection_interval_minutes: 60,
   })
   const update = transformFormDataToUpdatePayload(
     { ...defaults, model_detection_enabled: true },
@@ -201,6 +317,7 @@ test('monitor switches round-trip through create and update settings without rem
     availability_probe_enabled: false,
     model_detection_enabled: true,
     custom_option: true,
+    model_detection_interval_minutes: 60,
   })
   expect(
     transformChannelToFormDefaults({ ...channel, settings: '{}' })

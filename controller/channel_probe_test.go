@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/modelfingerprint"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -24,6 +25,57 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestChannelProbeParentCancellationDoesNotDisableTheChannel(t *testing.T) {
+	user, _ := setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}))
+	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	previousRatios := ratio_setting.ModelRatio2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"gpt-4o-mini":0.1}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previousRatios)) })
+	service.InitHttpClient()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-release
+	}))
+	defer func() {
+		close(release)
+		server.Close()
+	}()
+	channel := model.Channel{Type: constant.ChannelTypeOpenAI, Key: "cancel-fixture", Name: "Cancellation fixture", BaseURL: &server.URL, Group: "default", Models: "gpt-4o-mini", Status: common.ChannelStatusEnabled}
+	require.NoError(t, model.DB.Create(&channel).Error)
+	run := &model.ChannelProbeRun{Kind: model.ChannelProbeAvailability, ModelName: channel.Models}
+	probeChannel(ctx, &channel, user.Id, string(constant.EndpointTypeOpenAI), true, run)
+	require.ErrorIs(t, ctx.Err(), context.Canceled, "the request must reach the HTTP fixture")
+	require.Equal(t, "inconclusive", run.Status, "reason=%s", run.Reason)
+	require.Equal(t, "probe_cancelled", run.Reason)
+	var stored model.Channel
+	require.NoError(t, model.DB.First(&stored, channel.Id).Error)
+	require.Equal(t, common.ChannelStatusEnabled, stored.Status)
+	require.Positive(t, run.FinishedAt)
+}
+
+func TestChannelProbeSummaryUsesPartialRankingsWithoutInventingConfidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, reason, candidate string
+		samples                         int
+		want                            channelTestSummary
+	}{
+		{"match", "inconclusive", "partial_ranking", "gpt-6.2-sol", 1, channelTestSummary{Tested: 1, Succeeded: 1}},
+		{"mismatch", "inconclusive", "partial_ranking", "gpt-6.1-astra", 1, channelTestSummary{Tested: 1, Failed: 1}},
+		{"empty", "inconclusive", "invalid_sample", "", 0, channelTestSummary{Tested: 1, Failed: 1}},
+		{"cancelled", "inconclusive", "probe_cancelled", "", 0, channelTestSummary{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := &model.ChannelProbeRun{Kind: model.ChannelProbeIntelligence, ModelName: "gpt-6.1-sol", Status: tc.status, Reason: tc.reason, CandidateModel: tc.candidate, UsedSamples: tc.samples, ReferenceVersion: modelfingerprint.ReferenceVersion}
+			require.Equal(t, tc.want, summarizeChannelProbe(run))
+			require.Nil(t, run.Confidence)
+		})
+	}
+}
 
 func TestChannelProbeRetriesAutomaticDisableAndRecoversOnlyTestedKey(t *testing.T) {
 	user, _ := setupSecurityEnrollmentTest(t)
@@ -251,7 +303,7 @@ func TestAvailabilityProbeIntervalFollowsAdministratorSetting(t *testing.T) {
 	} {
 		settings.AutoTestChannelMinutes = tc.minutes
 		require.Equal(t, tc.want, (channelProbeHandler{kind: model.ChannelProbeAvailability}).Interval())
-		require.Equal(t, 2*time.Hour, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
+		require.Equal(t, time.Minute, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
 	}
 }
 
@@ -336,7 +388,7 @@ func TestChannelProbeUsesTrafficForBusyGroupsAndStillChecksIdleAndDisabledRoutes
 }
 
 func TestChannelProbeUsesNativeProtocolAndConfiguredTestModel(t *testing.T) {
-	require.Equal(t, 2*time.Hour, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
+	require.Equal(t, time.Minute, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
 	for _, tc := range []struct {
 		channelType int
 		name        string

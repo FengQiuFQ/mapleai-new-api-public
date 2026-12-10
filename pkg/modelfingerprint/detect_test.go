@@ -3,246 +3,195 @@ package modelfingerprint
 import (
 	"context"
 	"errors"
-	"math/rand"
-	"sync/atomic"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
+	lmfpd "github.com/Ikaleio/dubias/sdk/go"
+	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/require"
 )
 
-type detectionFixture struct {
-	answer    string
-	answers   []string
-	err       error
-	failFirst int64
-	cancel    context.CancelFunc
-	calls     atomic.Int64
+func TestDetectionRetriesInitializationAfterTemporaryFailure(t *testing.T) {
+	if os.Getenv("MAPLE_DETECTOR_RETRY_TEST") != "1" {
+		command := exec.Command(os.Args[0], "-test.run=^TestDetectionRetriesInitializationAfterTemporaryFailure$")
+		command.Env = append(os.Environ(), "MAPLE_DETECTOR_RETRY_TEST=1")
+		output, err := command.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return
+	}
+	directory := filepath.Join(t.TempDir(), "temporary-unavailable")
+	for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(variable, directory)
+	}
+	_, err := currentDetector()
+	require.Error(t, err)
+	require.NoError(t, os.Mkdir(directory, 0o700))
+	detector, err := currentDetector()
+	require.NoError(t, err)
+	shared, err := currentDetector()
+	require.NoError(t, err)
+	require.Same(t, detector, shared)
 }
 
-func (f *detectionFixture) Call(context.Context, string, string, int) (string, error) {
-	call := f.calls.Add(1)
-	if call <= f.failFirst {
+type detectionFixture struct {
+	answers   []string
+	answer    string
+	err       error
+	failFirst int
+	stopAfter int
+	calls     int
+	prompts   []string
+	limits    []int
+}
+
+func (f *detectionFixture) Call(_ context.Context, _, prompt string, limit int) (string, error) {
+	f.calls++
+	f.prompts = append(f.prompts, prompt)
+	f.limits = append(f.limits, limit)
+	if f.stopAfter > 0 && f.calls > f.stopAfter {
+		return "", ErrPermanentRequest
+	}
+	if f.calls <= f.failFirst {
 		return "", errors.New("temporary fixture failure")
 	}
-	if f.cancel != nil {
-		f.cancel()
-	}
-	if call <= int64(len(f.answers)) {
-		return f.answers[call-1], f.err
+	if f.calls <= len(f.answers) {
+		return f.answers[f.calls-1], f.err
 	}
 	return f.answer, f.err
 }
 
-func TestDetectionCompletedSamplesIdentifyTheCandidateInsteadOfEchoingTheRequestedModel(t *testing.T) {
-	bank := bankForTest(t)
-	actual := bank.Numeric.Models[0]
-	answer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), actual.Counts, 360))
-	for _, requested := range []string{actual.ID, bank.Numeric.Models[8].ID, "gpt-unlisted-fixture"} {
-		t.Run(requested, func(t *testing.T) {
-			caller := &detectionFixture{answer: answer}
-			result, err := detect(context.Background(), caller, requested, bank, rand.New(rand.NewSource(7)))
-			require.NoError(t, err)
-			require.Equal(t, actual.ID, result.CandidateModel)
-			require.Positive(t, result.UsedSamples)
-			require.LessOrEqual(t, result.Requests, 3)
-			require.EqualValues(t, result.Requests, caller.calls.Load())
-			require.NotNil(t, result.Confidence)
-			if requested == actual.ID {
-				require.Equal(t, "healthy", result.Status)
-			} else {
-				require.Equal(t, "degraded", result.Status)
-				require.Equal(t, "model_mismatch", result.Reason)
-			}
-		})
+func gptSamples(t *testing.T) map[string][]lmfpd.Output {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/dubias-gpt-samples.json")
+	require.NoError(t, err)
+	var values map[string][]lmfpd.Output
+	require.NoError(t, common.Unmarshal(raw, &values))
+	return values
+}
+
+func TestDetectionMatchesPinnedReferenceAnalysis(t *testing.T) {
+	detector, err := currentDetector()
+	require.NoError(t, err)
+	raw, err := os.ReadFile("testdata/dubias-analysis.json")
+	require.NoError(t, err)
+	var data struct {
+		Cases []struct {
+			Name     string
+			Strict   bool
+			Outputs  []lmfpd.Output
+			Expected lmfpd.Analysis
+		}
 	}
-}
-
-func TestDetectionRetriesZeroSamplesThreeTimesAndStopsAtTheFirstSample(t *testing.T) {
-	bank := bankForTest(t)
-	actual := bank.Numeric.Models[0]
-	answer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), actual.Counts, 360))
-	caller := &detectionFixture{answer: answer, failFirst: 3}
-	result, err := detect(context.Background(), caller, actual.ID, bank, rand.New(rand.NewSource(7)))
-	require.NoError(t, err)
-	require.Equal(t, "healthy", result.Status)
-	require.Equal(t, 1, result.UsedSamples)
-	require.Equal(t, 4, result.Requests)
-	require.EqualValues(t, result.Requests, caller.calls.Load())
-}
-
-func TestDetectionAdoptsAboveSixtyPercentWithTheActualSampleCount(t *testing.T) {
-	bank := bankForTest(t)
-	actual := bank.Numeric.Models[0]
-	answer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), actual.Counts, 360))
-	caller := &detectionFixture{answer: answer, failFirst: 2}
-	result, err := detect(context.Background(), caller, actual.ID, bank, rand.New(rand.NewSource(7)))
-	require.NoError(t, err)
-	require.Equal(t, "healthy", result.Status)
-	require.Equal(t, 1, result.UsedSamples)
-	require.Equal(t, 3, result.Requests)
-	require.Greater(t, *result.Confidence, .60)
-}
-
-func TestDetectionAdoptionThresholdIsSixtyPercent(t *testing.T) {
-	for _, confidence := range []float64{.5999, .6001} {
-		t.Run(itoa(int(confidence*10000)), func(t *testing.T) {
-			bank := bankForTest(t)
-			actual := bank.Numeric.Models[0]
-			answer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), actual.Counts, 360))
-			// Set only the calibration temperature. The real scoring and the
-			// production detector still process the complete sample responses.
-			scores := Attribute([]Output{{Text: answer, ExpectedCount: 360}}, bank).Results
-			values := make([]float64, len(scores))
-			for i := range scores {
-				values[i] = scores[i].Score
-			}
-			low, high := 0., 100.
-			for range 60 {
-				mid := (low + high) / 2
-				if softmax(mid, values)[0] > confidence {
-					high = mid
+	require.NoError(t, common.Unmarshal(raw, &data))
+	for _, tc := range data.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			got, err := detector.Analyze(tc.Outputs, tc.Strict)
+			require.NoError(t, err)
+			require.Equal(t, tc.Expected.Decision, got.Decision)
+			require.Equal(t, tc.Expected.Prediction, got.Prediction)
+			require.Equal(t, tc.Expected.UsedOutputs, got.UsedOutputs)
+			require.Equal(t, tc.Expected.ProbabilityStatus, got.ProbabilityStatus)
+			require.Equal(t, tc.Expected.Diagnostics, got.Diagnostics)
+			require.Len(t, got.Results, len(tc.Expected.Results))
+			for i, expected := range tc.Expected.Results {
+				require.Equal(t, expected.Model, got.Results[i].Model)
+				require.InDelta(t, expected.Score, got.Results[i].Score, 1e-8)
+				if expected.Probability == nil {
+					require.Nil(t, got.Results[i].Probability)
 				} else {
-					low = mid
+					require.NotNil(t, got.Results[i].Probability)
+					require.InDelta(t, *expected.Probability, *got.Results[i].Probability, 1e-8)
 				}
 			}
-			for key, calibration := range bank.Numeric.Calibration {
-				calibration.Beta = (low + high) / 2
-				bank.Numeric.Calibration[key] = calibration
-			}
-			caller := &detectionFixture{answer: answer}
-			result, err := detect(context.Background(), caller, actual.ID, bank, rand.New(rand.NewSource(7)))
-			require.NoError(t, err)
-			require.InDelta(t, confidence, *result.Confidence, .000001)
-			if confidence > .60 {
-				require.Equal(t, "healthy", result.Status)
-				require.Equal(t, 1, result.Requests)
-			} else {
-				require.Equal(t, "inconclusive", result.Status)
-				require.Equal(t, "low_confidence", result.Reason)
-				require.Equal(t, 1, result.Requests)
-			}
 		})
 	}
 }
 
-func TestDetectionKeepsCompletedAttributionWhenTheBatchDeadlineExpires(t *testing.T) {
-	bank := bankForTest(t)
-	actual := bank.Numeric.Models[0]
-	answer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), actual.Counts, 360))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	caller := &detectionFixture{answer: answer, cancel: cancel}
-	result, err := detect(ctx, caller, actual.ID, bank, rand.New(rand.NewSource(7)))
+func TestDetectionStopsAtFirstValidSampleWithoutInventingConfidence(t *testing.T) {
+	samples := gptSamples(t)
+	caller := &detectionFixture{answer: samples["gpt-6.2-sol"][0].Text}
+	result, err := Detect(context.Background(), caller, "gpt-6.1-sol")
 	require.NoError(t, err)
-	require.Equal(t, "healthy", result.Status)
+	require.Equal(t, "gpt-6.2-sol", result.CandidateModel)
+	require.Equal(t, "partial_ranking", result.Reason)
+	require.Nil(t, result.Confidence)
 	require.Equal(t, 1, result.UsedSamples)
+	require.Equal(t, 1, caller.calls)
+	require.Zero(t, caller.limits[0])
+	require.NotEqual(t, "Reply with only OK.", caller.prompts[0])
 }
 
-func TestDetectionBoundsZeroSampleRetriesAndDoesNotInventASubstitution(t *testing.T) {
-	bank := bankForTest(t)
-	for _, failure := range []error{ErrPermanentRequest, errors.New("transient fixture failure")} {
-		caller := &detectionFixture{err: failure}
-		result, err := detect(context.Background(), caller, bank.Numeric.Models[0].ID, bank, rand.New(rand.NewSource(7)))
-		require.NoError(t, err)
-		expectedCalls := 4
-		if errors.Is(failure, ErrPermanentRequest) {
-			require.Equal(t, "request_rejected", result.Reason)
-		} else {
-			require.Equal(t, "request_failed", result.Reason)
-		}
-		require.EqualValues(t, expectedCalls, caller.calls.Load())
-		require.Equal(t, "inconclusive", result.Status)
-		require.Empty(t, result.CandidateModel)
-		require.Nil(t, result.Confidence)
-	}
-}
-
-func TestDetectionBoundsInvalidSamplesAndDoesNotPublishAnUnfinishedGuess(t *testing.T) {
-	bank := bankForTest(t)
-	caller := &detectionFixture{answer: "1, 2, 3"}
-	result, err := detect(context.Background(), caller, bank.Numeric.Models[0].ID, bank, rand.New(rand.NewSource(7)))
+func TestDetectionRetriesEmptySamplesThreeTimesAndStopsAfterTheFirstValidAnswer(t *testing.T) {
+	caller := &detectionFixture{answer: gptSamples(t)["gpt-6.2-sol"][0].Text, failFirst: 3}
+	result, err := Detect(context.Background(), caller, "gpt-6.2-sol")
 	require.NoError(t, err)
-	require.EqualValues(t, 4, caller.calls.Load())
-	require.Zero(t, result.UsedSamples)
-	require.Equal(t, "inconclusive", result.Status)
-	require.Empty(t, result.CandidateModel)
+	require.Equal(t, 4, caller.calls)
+	require.Equal(t, 1, result.UsedSamples)
+	require.Equal(t, "gpt-6.2-sol", result.CandidateModel)
+}
+
+func TestDetectionBoundsInvalidSamplesAndPermanentErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, answer string
+		err          error
+		calls        int
+	}{
+		{"short answer", "1, 2, 3", nil, 4},
+		{"temporary request failure", "", errors.New("temporary"), 4},
+		{"request rejected", "", ErrPermanentRequest, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &detectionFixture{answer: tc.answer, err: tc.err}
+			result, err := Detect(context.Background(), caller, "gpt-6.2-sol")
+			require.NoError(t, err)
+			require.Equal(t, tc.calls, caller.calls)
+			require.Empty(t, result.CandidateModel)
+			require.Zero(t, result.UsedSamples)
+		})
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	caller.calls.Store(0)
-	_, err = detect(ctx, caller, bank.Numeric.Models[0].ID, bank, rand.New(rand.NewSource(7)))
+	caller := &detectionFixture{}
+	_, err := Detect(ctx, caller, "gpt-6.2-sol")
 	require.ErrorIs(t, err, context.Canceled)
-	require.Zero(t, caller.calls.Load())
+	require.Zero(t, caller.calls)
 }
 
-func TestDetectionRechecksMismatchTwiceAndPrefersAMatchingResult(t *testing.T) {
-	bank := bankForTest(t)
-	wrong, expected := bank.Numeric.Models[0], bank.Numeric.Models[8]
-	wrongAnswer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), wrong.Counts, 360))
-	rightAnswer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), expected.Counts, 360))
+func TestDetectionRechecksMismatchTwiceAndPrefersAMatchingCandidate(t *testing.T) {
+	samples := gptSamples(t)
+	wrong, right := samples["gpt-6.2-astra"][0].Text, samples["gpt-6.2-sol"][0].Text
 	for _, tc := range []struct {
 		name    string
 		answers []string
 		calls   int
-		status  string
+		matches bool
 	}{
-		{"first sample matches", []string{rightAnswer}, 1, "healthy"},
-		{"first recheck matches", []string{wrongAnswer, rightAnswer}, 2, "healthy"},
-		{"second recheck matches", []string{wrongAnswer, wrongAnswer, rightAnswer}, 3, "healthy"},
-		{"all checks mismatch", []string{wrongAnswer, wrongAnswer, wrongAnswer}, 3, "degraded"},
-		{"empty recheck then match", []string{wrongAnswer, "", "", "", "", rightAnswer}, 6, "healthy"},
-		{"empty rechecks preserve mismatch", []string{wrongAnswer, "", "", "", "", "", "", "", ""}, 9, "degraded"},
+		{"first matches", []string{right}, 1, true},
+		{"first recheck matches", []string{wrong, right}, 2, true},
+		{"second recheck matches", []string{wrong, wrong, right}, 3, true},
+		{"all mismatch", []string{wrong, wrong, wrong}, 3, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			caller := &detectionFixture{answers: tc.answers}
-			result, err := detect(context.Background(), caller, expected.ID, bank, rand.New(rand.NewSource(7)))
+			result, err := Detect(context.Background(), caller, "gpt-6.2-sol")
 			require.NoError(t, err)
-			require.Equal(t, tc.status, result.Status)
-			require.Equal(t, tc.calls, result.Requests)
-			require.EqualValues(t, tc.calls, caller.calls.Load())
-			if tc.status == "healthy" {
-				require.Equal(t, expected.ID, result.CandidateModel)
-				if tc.calls > 1 {
-					require.Equal(t, "matched_on_recheck", result.Reason)
-				}
-			} else {
-				require.Equal(t, wrong.ID, result.CandidateModel)
-			}
+			require.Equal(t, tc.calls, caller.calls)
+			require.Equal(t, tc.matches, ModelMeetsRequest("gpt-6.2-sol", result.CandidateModel))
+			require.Equal(t, tc.calls, result.UsedSamples)
 		})
 	}
 }
 
-func TestDetectionAcceptsNewerGPTVersionsWithoutMaskingDowngradesOrSeriesChanges(t *testing.T) {
-	bank := bankForTest(t)
-	// Reuse calibrated fixture distributions; only the version labels change.
-	newer, lower := &bank.Numeric.Models[0], &bank.Numeric.Models[8]
-	newer.ID, newer.Family = "gpt-6.2-sol", "gpt"
-	lower.ID, lower.Family = "gpt-6-sol", "gpt"
-	bank.Numeric.Robust.ModelOrder[0], bank.Numeric.Robust.ModelOrder[8] = newer.ID, lower.ID
-	newerAnswer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), newer.Counts, 360))
-	lowerAnswer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), lower.Counts, 360))
-	for _, tc := range []struct {
-		name, requested, status string
-		answers                 []string
-		calls                   int
-	}{
-		{"newer version", "gpt-6.1-sol", "healthy", []string{newerAnswer}, 1},
-		{"same version", "gpt-6.2-sol", "healthy", []string{newerAnswer}, 1},
-		{"prefixed request", "openai/gpt-6.1-sol", "healthy", []string{newerAnswer}, 1},
-		{"upgrade on recheck", "gpt-6.1-sol", "healthy", []string{lowerAnswer, newerAnswer}, 2},
-		{"lower version", "gpt-6.3-sol", "degraded", []string{newerAnswer, newerAnswer, newerAnswer}, 3},
-		{"different series", "gpt-6.1-astra", "degraded", []string{newerAnswer, newerAnswer, newerAnswer}, 3},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			caller := &detectionFixture{answers: tc.answers}
-			result, err := detect(context.Background(), caller, tc.requested, bank, rand.New(rand.NewSource(7)))
-			require.NoError(t, err)
-			require.Equal(t, tc.status, result.Status)
-			require.Equal(t, newer.ID, result.CandidateModel)
-			require.Greater(t, *result.Confidence, .60)
-			require.Equal(t, tc.calls, result.Requests)
-			require.EqualValues(t, tc.calls, caller.calls.Load())
-		})
-	}
+func TestDetectionPreservesValidCandidateWhenARecheckIsRejected(t *testing.T) {
+	caller := &detectionFixture{answer: gptSamples(t)["gpt-6.2-astra"][0].Text, stopAfter: 1}
+	result, err := Detect(context.Background(), caller, "gpt-6.2-sol")
+	require.NoError(t, err)
+	require.Equal(t, 2, caller.calls)
+	require.Equal(t, 1, result.UsedSamples)
+	require.Equal(t, "gpt-6.2-astra", result.CandidateModel)
+	require.Equal(t, "partial_ranking", result.Reason)
 }
 
 func TestModelMeetsRequestComparesVersionsWithinTheSameSeries(t *testing.T) {
@@ -251,6 +200,11 @@ func TestModelMeetsRequestComparesVersionsWithinTheSameSeries(t *testing.T) {
 		matches               bool
 	}{
 		{"gpt-6.1-sol", "gpt-6.2-sol", true},
+		{"gpt-6.1-sol", "gpt-6-astra", true},
+		{"gpt-6-astra", "gpt-6-astra", true},
+		{"gpt-6.1-sol", "gpt-6-astra/6.1-sol", true},
+		{"gpt-6.2-sol", "gpt-6-astra", false},
+		{"gpt-6.2-astra", "gpt-6-astra", false},
 		{"gpt-6.2-astra", "gpt-6.10-astra", true},
 		{"gpt-6.2-sol", "gpt-7-sol", true},
 		{"gpt-6-sol", "gpt-6.0-sol", true},
