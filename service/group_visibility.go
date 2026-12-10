@@ -129,6 +129,22 @@ func RefreshGroupVisibility(ctx context.Context, now int64) (err error) {
 		if err != nil {
 			return err
 		}
+		// A disabled/missing route is a configuration fact, not a failed
+		// probe. Keep its diagnostics but omit it from every public catalog.
+		sites := []int{0}
+		if item.siteID > 0 {
+			sites = append(sites, item.siteID)
+		}
+		channels := model.DB.Model(&model.Channel{}).Select("id").Where("subsite_id IN ? AND status = ?", sites, common.ChannelStatusEnabled)
+		var enabled int64
+		if err := model.DB.WithContext(ctx).Model(&model.Ability{}).Where(map[string]any{"group": item.group, "enabled": true}).Where("channel_id IN (?)", channels).Count(&enabled).Error; err != nil {
+			return err
+		}
+		if enabled == 0 {
+			active[key], hidden[key] = true, true
+			delete(groupVisibilityMonitor.states, key)
+			continue
+		}
 		if availability == "disabled" {
 			delete(hidden, key)
 			delete(groupVisibilityMonitor.states, key)

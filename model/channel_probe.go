@@ -261,6 +261,31 @@ func GroupProbeAvailability(ctx context.Context, siteID int, group string, now i
 	return availability, err
 }
 
+// A restart does not erase a confirmed outage. Unknown results, changed
+// configuration and missed probe intervals interrupt the failure streak.
+func ChannelProbeFailureSince(ctx context.Context, channel *Channel, now int64) (int64, error) {
+	gap := 2 * operation_setting.GetChannelProbeIntervalSeconds()
+	var runs []ChannelProbeRun
+	err := DB.WithContext(ctx).Select("started_at", "finished_at", "status").
+		Where("channel_id = ? AND kind = ? AND fingerprint = ?", channel.Id, ChannelProbeAvailability, ChannelProbeIdentity(channel)).
+		Where("started_at >= ? AND started_at <= ? AND status <> ?", now-10*60-gap, now, "running").
+		Order("started_at DESC, id DESC").Find(&runs).Error
+	if err != nil || len(runs) == 0 {
+		return 0, err
+	}
+	if runs[0].Status != "unavailable" || runs[0].FinishedAt < now-gap {
+		return 0, nil
+	}
+	since := runs[0].StartedAt
+	for _, run := range runs[1:] {
+		if run.Status != "unavailable" || since-run.StartedAt > gap {
+			break
+		}
+		since = run.StartedAt
+	}
+	return since, nil
+}
+
 func GroupProbeEvidence(ctx context.Context, siteID int, group string, now int64) (string, int64, error) {
 	channels, err := CurrentProbeChannels(ctx, siteID, []string{group})
 	if err != nil {

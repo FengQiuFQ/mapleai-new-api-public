@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,6 +32,11 @@ func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *te
 	settings.ActiveMonitorEnabled = true
 	settings.AutoTestChannelMinutes = 2
 	t.Cleanup(func() { *settings = previous })
+	previousDisable, previousEnable, previousCache := common.AutomaticDisableChannelEnabled, common.AutomaticEnableChannelEnabled, common.MemoryCacheEnabled
+	common.AutomaticDisableChannelEnabled, common.AutomaticEnableChannelEnabled, common.MemoryCacheEnabled = true, true, false
+	t.Cleanup(func() {
+		common.AutomaticDisableChannelEnabled, common.AutomaticEnableChannelEnabled, common.MemoryCacheEnabled = previousDisable, previousEnable, previousCache
+	})
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{}`, "group_catalog.auto_hidden": `{}`}))
 	db := model.DB
 	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}, &model.SystemTask{}}, model.ChannelProbeMigrationModels()...) {
@@ -47,6 +53,12 @@ func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *te
 		require.True(t, claimed)
 		run.Status, run.FinishedAt = status, at
 		require.NoError(t, model.FinishChannelProbe(ctx, run))
+		if status == "unavailable" {
+			require.NoError(t, service.ApplyChannelProbeFailure(ctx, &channel, at))
+		} else if service.ShouldEnableChannel(nil, channel.Status) {
+			service.EnableProbedChannel(&channel, channel.Key)
+		}
+		require.NoError(t, db.First(&channel, channel.Id).Error)
 	}
 	for elapsed := int64(0); elapsed <= 600; elapsed += 30 {
 		if elapsed%120 == 0 {
@@ -55,6 +67,10 @@ func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *te
 		require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+elapsed))
 		require.Equal(t, elapsed < 600, service.IsGroupPubliclyVisible("default"))
 	}
+	require.Equal(t, common.ChannelStatusAutoDisabled, channel.Status)
+	var ability model.Ability
+	require.NoError(t, db.Where("channel_id = ?", channel.Id).First(&ability).Error)
+	require.False(t, ability.Enabled, "the failed route is excluded from actual request selection")
 	require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+720))
 	require.False(t, service.IsGroupPubliclyVisible("default"), "a gap preserves hiding and interrupts a recovery streak")
 	for elapsed := int64(0); elapsed <= 120; elapsed += 30 {
@@ -65,6 +81,55 @@ func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *te
 		require.Equal(t, elapsed < 120, system_setting.IsGroupAutomaticallyHidden("0:default"))
 	}
 	require.True(t, service.IsGroupPubliclyVisible("default"))
+	require.Equal(t, common.ChannelStatusEnabled, channel.Status)
+	require.NoError(t, db.Where("channel_id = ?", channel.Id).First(&ability).Error)
+	require.True(t, ability.Enabled)
+}
+
+func TestChannelProbeDisabledRoutesAreHiddenWithoutInventingFailedSamples(t *testing.T) {
+	setupSecurityEnrollmentTest(t)
+	preserveGroupCatalog(t)
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	settings := operation_setting.GetMonitorSetting()
+	previous := *settings
+	settings.ActiveMonitorEnabled = true
+	t.Cleanup(func() { *settings = previous })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{}`, "group_catalog.auto_hidden": `{}`}))
+	db := model.DB
+	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}}, model.ChannelProbeMigrationModels()...) {
+		require.NoError(t, db.AutoMigrate(entity))
+	}
+	channels := []model.Channel{
+		{Type: 1, Group: "default", Models: "fixture", Key: "enabled-fixture", Status: common.ChannelStatusEnabled},
+		{Type: 1, Group: "vip", Models: "fixture", Key: "disabled-fixture", Status: common.ChannelStatusManuallyDisabled},
+	}
+	require.NoError(t, db.Create(&channels).Error)
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Group: "default", Model: "fixture", ChannelId: channels[0].Id, Enabled: true},
+		// Even a stale enabled ability must not expose a manually disabled channel.
+		{Group: "vip", Model: "fixture", ChannelId: channels[1].Id, Enabled: true},
+	}).Error)
+	ctx := context.Background()
+	state, _, err := model.GroupProbeEvidence(ctx, 0, "default", 6000)
+	require.NoError(t, err)
+	require.Equal(t, "unknown", state)
+	require.False(t, model.ChannelProbeEnabled(&channels[1], model.ChannelProbeAvailability))
+	require.NoError(t, service.RefreshGroupVisibility(ctx, 6000))
+	require.True(t, service.IsGroupPubliclyVisible("default"), "an enabled route with no samples remains available for selection")
+	require.False(t, service.IsGroupPubliclyVisible("vip"), "manual disabling also hides the public group")
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/user/self/groups", nil)
+	GetUserGroups(c)
+	var response struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.Contains(t, response.Data, "default")
+	require.NotContains(t, response.Data, "vip")
+	var samples int64
+	require.NoError(t, db.Model(&model.ChannelProbeRun{}).Count(&samples).Error)
+	require.Zero(t, samples, "configuration hiding must not fabricate a failed probe")
 }
 
 func TestAvailabilityProbeIntervalFollowsAdministratorSetting(t *testing.T) {
@@ -172,6 +237,9 @@ func TestChannelProbePreservesConfiguredResponseTimeThreshold(t *testing.T) {
 func TestChannelProbeAdminControlsSeparateDetectionFromPublicVisibility(t *testing.T) {
 	setupSecurityEnrollmentTest(t)
 	preserveGroupCatalog(t)
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"hidden":1,"unchecked":1}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios)) })
 	settings := operation_setting.GetMonitorSetting()
 	previous := *settings
 	settings.ActiveMonitorEnabled = true
@@ -189,7 +257,12 @@ func TestChannelProbeAdminControlsSeparateDetectionFromPublicVisibility(t *testi
 		"group_catalog.entries": `{"hidden":{"hidden":false},"unchecked":{}}`,
 	}))
 	require.NoError(t, service.RefreshGroupVisibility(context.Background(), 6000))
-	require.True(t, service.IsGroupPubliclyVisible("hidden"), "disabled probing does not keep stale automatic hiding")
+	require.False(t, service.IsGroupPubliclyVisible("hidden"), "missing routes stay hidden without being labelled failed")
+	channel.OtherSettings = `{"availability_probe_enabled":false}`
+	require.NoError(t, model.DB.Create(channel).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "hidden", Model: "gpt-4o", ChannelId: channel.Id, Enabled: true}).Error)
+	require.NoError(t, service.RefreshGroupVisibility(context.Background(), 6030))
+	require.True(t, service.IsGroupPubliclyVisible("hidden"), "disabled probing does not hide a route that is actually enabled")
 	state, _, err := model.GroupProbeEvidence(context.Background(), 0, "hidden", 6000)
 	require.NoError(t, err)
 	require.Equal(t, "disabled", state)

@@ -185,6 +185,10 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		}
 		if err := model.FinishChannelProbe(ctx, run); err != nil {
 			storageErrors <- err
+		} else if h.kind == model.ChannelProbeAvailability && run.Status == "unavailable" {
+			if err := service.ApplyChannelProbeFailure(ctx, channel, run.FinishedAt); err != nil {
+				storageErrors <- err
+			}
 		}
 		if h.kind == model.ChannelProbeIntelligence && run.Status == "inconclusive" {
 			common.SysLog(fmt.Sprintf("model identification unfinished: channel_id=%d reason=%s samples=%d requests=%d", channel.Id, run.Reason, run.UsedSamples, run.ProbeRequests))

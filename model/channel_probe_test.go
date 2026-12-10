@@ -214,6 +214,41 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			var recovered Channel
 			require.NoError(t, db.First(&recovered, channel.Id).Error)
 			require.Equal(t, common.ChannelStatusEnabled, recovered.Status)
+			require.True(t, DisableChannelProbe(&recovered, "Channel test failed"))
+			var ability Ability
+			require.NoError(t, db.Where("channel_id = ?", recovered.Id).First(&ability).Error)
+			require.False(t, ability.Enabled)
+			require.NoError(t, db.Model(&Channel{}).Where("id = ?", recovered.Id).Update("status", common.ChannelStatusManuallyDisabled).Error)
+			require.False(t, DisableChannelProbe(&recovered, "Channel test failed"), "a late probe must preserve an administrator's disable")
+			require.NoError(t, db.Model(&Channel{}).Where("id = ?", recovered.Id).Updates(map[string]any{"status": common.ChannelStatusEnabled, "auto_ban": 0}).Error)
+			require.False(t, DisableChannelProbe(&recovered, "Channel test failed"), "the stored AutoBan setting takes precedence over the probe snapshot")
+			failed := Channel{Type: 1, Key: "outage-fixture", Group: "outage", Models: "fixture-model", Status: common.ChannelStatusEnabled}
+			require.NoError(t, db.Create(&failed).Error)
+			for at := int64(6000); at <= 6600; at += 120 {
+				run, claimed, err := ClaimChannelProbe(ctx, &failed, ChannelProbeAvailability, at, at, failed.Models)
+				require.NoError(t, err)
+				require.True(t, claimed)
+				run.Status, run.FinishedAt = "unavailable", at+1
+				require.NoError(t, FinishChannelProbe(ctx, run))
+			}
+			since, err := ChannelProbeFailureSince(ctx, &failed, 6601)
+			require.NoError(t, err)
+			require.EqualValues(t, 6000, since, "durable samples retain the full outage after a restart")
+			since, err = ChannelProbeFailureSince(ctx, &failed, 6842)
+			require.NoError(t, err)
+			require.Zero(t, since, "stale evidence does not disable a route")
+			run, claimed, err := ClaimChannelProbe(ctx, &failed, ChannelProbeAvailability, 6720, 6720, failed.Models)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			run.Status, run.FinishedAt = "inconclusive", 6721
+			require.NoError(t, FinishChannelProbe(ctx, run))
+			since, err = ChannelProbeFailureSince(ctx, &failed, 6722)
+			require.NoError(t, err)
+			require.Zero(t, since, "unknown results interrupt the streak")
+			failed.Key = "changed-outage-fixture"
+			since, err = ChannelProbeFailureSince(ctx, &failed, 6601)
+			require.NoError(t, err)
+			require.Zero(t, since, "new configuration never inherits old failures")
 		})
 	}
 }
