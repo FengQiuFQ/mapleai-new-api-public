@@ -196,6 +196,8 @@ export interface SystemStatus {
   quota_remind_threshold?: number
   /** Quota the inviter earns for each account registered through their link */
   quota_for_inviter?: number
+  /** Percentage of invited users' actual paid top-ups credited as rewards */
+  referral_rebate_rate_percent?: number
   /** Quota a new account receives when it registers through an invite */
   quota_for_invitee?: number
   [key: string]: unknown

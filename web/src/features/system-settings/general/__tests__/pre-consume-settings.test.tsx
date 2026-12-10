@@ -33,7 +33,7 @@ import { api } from '@/lib/api'
 import { SettingsPageProvider } from '../../components/settings-page-context'
 import { QuotaSettingsSection } from '../quota-settings-section'
 
-function Fixture() {
+function Fixture(props: { rebateRate: number }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
   return (
     <>
@@ -44,6 +44,7 @@ function Fixture() {
             QuotaForNewUser: 0,
             QuotaForInviter: 0,
             QuotaForInvitee: 0,
+            ReferralRebateRatePercent: props.rebateRate,
             TopUpLink: '',
             quota_setting: {
               enable_free_model_pre_consume: true,
@@ -57,12 +58,14 @@ function Fixture() {
   )
 }
 
-async function renderSettings() {
+async function renderSettings(rebateRate = 0) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   const router = createRouter({
-    routeTree: createRootRoute({ component: Fixture }),
+    routeTree: createRootRoute({
+      component: () => <Fixture rebateRate={rebateRate} />,
+    }),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
   render(
@@ -78,6 +81,57 @@ async function renderSettings() {
 beforeEach(() => {
   vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true } })
 })
+
+test.each(['3', '3.25', '100'])(
+  'a paid top-up rebate of %s saves as a percentage and refreshes public status',
+  async (value) => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const user = userEvent.setup()
+    await renderSettings()
+    const input = screen.getByRole('spinbutton', {
+      name: 'Top-up referral rebate (%)',
+    })
+    await user.clear(input)
+    await user.type(input, value)
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/api/option/', {
+        key: 'ReferralRebateRatePercent',
+        value: Number(value),
+      })
+    )
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['status'] })
+  }
+)
+
+test('setting the referral rebate to zero disables it', async () => {
+  await renderSettings(3)
+  fireEvent.change(
+    screen.getByRole('spinbutton', { name: 'Top-up referral rebate (%)' }),
+    { target: { value: '0' } }
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+  await waitFor(() =>
+    expect(api.put).toHaveBeenCalledWith('/api/option/', {
+      key: 'ReferralRebateRatePercent',
+      value: 0,
+    })
+  )
+})
+
+test.each(['-1', '101', '0.001', ''])(
+  'invalid referral rebate "%s" prevents saving',
+  async (value) => {
+    await renderSettings()
+    const input = screen.getByRole('spinbutton', {
+      name: 'Top-up referral rebate (%)',
+    })
+    fireEvent.change(input, { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => expect(input).toHaveAttribute('aria-invalid', 'true'))
+    expect(api.put).not.toHaveBeenCalled()
+  }
+)
 
 test.each(['0.5', '1.5', '2.5', '0.0001'])(
   'typing multiplier %s preserves the decimal and saves its numeric value',

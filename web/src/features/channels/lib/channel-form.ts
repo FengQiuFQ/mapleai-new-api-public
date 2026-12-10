@@ -308,6 +308,7 @@ export const channelFormSchema = z
       .int()
       .min(1)
       .max(1440)
+      .or(z.nan().transform(() => 120))
       .optional(),
     upstream_model_update_check_enabled: z.boolean().optional(),
     upstream_model_update_auto_sync_enabled: z.boolean().optional(),

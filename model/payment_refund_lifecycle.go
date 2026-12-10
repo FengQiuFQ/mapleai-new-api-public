@@ -274,7 +274,7 @@ func FinishPaymentRefundAttempt(ctx context.Context, claim PaymentRefund, receip
 	if err != nil {
 		return row, err
 	}
-	var restoredQuota int
+	var restoredQuota, referralInviterID, referralWalletDelta int
 	err = DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		row, err = lockPaymentRefundTx(tx, claim.ID)
@@ -308,6 +308,12 @@ func FinishPaymentRefundAttempt(ctx context.Context, claim PaymentRefund, receip
 			}
 			if err := tx.Model(&topup).Where("refunded_payment_amount = ?", row.PriorRefundedAmount).Update("refunded_payment_amount", prior.Add(amount).String()).Error; err != nil {
 				return err
+			}
+			if row.SourceKind == "topup" {
+				referralInviterID, referralWalletDelta, err = reverseReferralRebateTx(tx, topup.Id, prior.Add(amount))
+				if err != nil {
+					return err
+				}
 			}
 			if row.Deduct && row.SourceKind == "subscription" {
 				var sub UserSubscription
@@ -353,6 +359,9 @@ func FinishPaymentRefundAttempt(ctx context.Context, claim PaymentRefund, receip
 	})
 	if err == nil && restoredQuota > 0 {
 		SyncCommittedUserWalletDelta(row.UserID, restoredQuota, "payment_refund_failed_release")
+	}
+	if err == nil && referralWalletDelta != 0 {
+		SyncCommittedUserWalletDelta(referralInviterID, referralWalletDelta, "referral_refund_reversal")
 	}
 	if err == nil && row.SourceKind == "subscription" {
 		refreshSubscriptionUserGroupCache(row.UserID, "payment_refund")

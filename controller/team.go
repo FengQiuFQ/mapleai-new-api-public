@@ -92,8 +92,45 @@ func teamResult(c *gin.Context, result any, err error) {
 }
 
 func ListTeams(c *gin.Context) {
-	data, err := model.ListUserTeams(c.GetInt("team_actor_id"))
-	teamResult(c, data, err)
+	actorID := c.GetInt("team_actor_id")
+	data, err := model.ListUserTeams(actorID)
+	if err != nil {
+		teamResult(c, nil, err)
+		return
+	}
+	type summary struct {
+		model.Team
+		MyRole       string `json:"my_role"`
+		MyQuotaLimit int    `json:"my_quota_limit"`
+		MyUsedQuota  int    `json:"my_used_quota"`
+		MemberCount  int    `json:"member_count"`
+	}
+	result := make([]summary, 0, len(data))
+	ids := make([]int, 0, len(data))
+	for _, team := range data {
+		ids = append(ids, team.ID)
+	}
+	var members []model.TeamMember
+	if len(ids) > 0 {
+		err = model.DB.Where("team_id IN ? AND status <> ?", ids, model.TeamMemberRemoved).Find(&members).Error
+		if err != nil {
+			teamResult(c, nil, err)
+			return
+		}
+	}
+	counts := make(map[int]int, len(data))
+	mine := make(map[int]model.TeamMember, len(data))
+	for _, member := range members {
+		counts[member.TeamID]++
+		if member.UserID == actorID {
+			mine[member.TeamID] = member
+		}
+	}
+	for _, team := range data {
+		actor := mine[team.ID]
+		result = append(result, summary{Team: team, MyRole: actor.Role, MyQuotaLimit: actor.QuotaLimit, MyUsedQuota: actor.UsedQuota, MemberCount: counts[team.ID]})
+	}
+	teamResult(c, result, nil)
 }
 func CreateTeam(c *gin.Context) {
 	var input model.TeamCreate
@@ -131,7 +168,37 @@ func GetTeamMembers(c *gin.Context) {
 		return
 	}
 	data, err := model.ListTeamMembers(id, c.GetInt("team_actor_id"))
-	teamResult(c, data, err)
+	if err != nil {
+		teamResult(c, nil, err)
+		return
+	}
+	type memberView struct {
+		model.TeamMember
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+	}
+	ids := make([]int, 0, len(data))
+	for _, member := range data {
+		ids = append(ids, member.UserID)
+	}
+	var users []model.User
+	if len(ids) > 0 {
+		err = model.DB.Select("id", "username", "display_name").Where("id IN ? AND subsite_id = ?", ids, c.GetInt("user_subsite_id")).Find(&users).Error
+		if err != nil {
+			teamResult(c, nil, err)
+			return
+		}
+	}
+	names := make(map[int]model.User, len(users))
+	for _, user := range users {
+		names[user.Id] = user
+	}
+	result := make([]memberView, 0, len(data))
+	for _, member := range data {
+		user := names[member.UserID]
+		result = append(result, memberView{TeamMember: member, Username: user.Username, DisplayName: user.DisplayName})
+	}
+	teamResult(c, result, nil)
 }
 func UpdateTeamMember(c *gin.Context) {
 	id, target := teamPathID(c, "team_id"), teamPathID(c, "user_id")
@@ -306,7 +373,35 @@ func ListTeamInvitations(c *gin.Context) {
 }
 func ListMyTeamInvitations(c *gin.Context) {
 	data, err := model.ListPersonalTeamInvitations(c.GetInt("team_actor_id"))
-	teamResult(c, data, err)
+	if err != nil {
+		teamResult(c, nil, err)
+		return
+	}
+	type invitationView struct {
+		model.TeamInvitation
+		TeamName string `json:"team_name"`
+	}
+	ids := make([]int, 0, len(data))
+	for _, invitation := range data {
+		ids = append(ids, invitation.TeamID)
+	}
+	var teams []model.Team
+	if len(ids) > 0 {
+		err = model.DB.Select("id", "name").Where("id IN ? AND subsite_id = ?", ids, c.GetInt("user_subsite_id")).Find(&teams).Error
+		if err != nil {
+			teamResult(c, nil, err)
+			return
+		}
+	}
+	names := make(map[int]string, len(teams))
+	for _, team := range teams {
+		names[team.ID] = team.Name
+	}
+	result := make([]invitationView, 0, len(data))
+	for _, invitation := range data {
+		result = append(result, invitationView{TeamInvitation: invitation, TeamName: names[invitation.TeamID]})
+	}
+	teamResult(c, result, nil)
 }
 func RevokeTeamInvite(c *gin.Context) {
 	id, invite := teamPathID(c, "team_id"), teamPathID(c, "invite_id")

@@ -106,8 +106,8 @@ func PaymentRefundSourceTx(tx *gorm.DB, kind, sourceID string) (PaymentRefundSou
 	if kind == "subscription" {
 		raw = order.VerifiedEventReceipt
 	}
-	var receipt VerifiedPaymentEvent
-	if common.Unmarshal([]byte(raw), &receipt) != nil || receipt.Validate() != nil || receipt.Provider != source.Provider || receipt.OrderNo != source.TradeNo {
+	receipt, receiptErr := decodeStoredPaymentReceipt(raw)
+	if receiptErr != nil || receipt.Provider != source.Provider || receipt.OrderNo != source.TradeNo {
 		return source, nil
 	}
 	source.PaidAmount, source.Currency, source.PaymentID = receipt.Amount, receipt.Currency, receipt.PaymentID

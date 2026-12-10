@@ -104,6 +104,7 @@ export function Referral() {
 
   const inviterReward = status?.quota_for_inviter ?? 0
   const inviteeReward = status?.quota_for_invitee ?? 0
+  const rebateRate = status?.referral_rebate_rate_percent ?? 0
   const minimumTransfer = Math.ceil(
     quotaPerUnit > 0 ? quotaPerUnit : DEFAULT_CURRENCY_CONFIG.quotaPerUnit
   )
@@ -114,17 +115,39 @@ export function Referral() {
   const canTransfer = complianceConfirmed && available >= minimumTransfer
   const loading = profileLoading || affiliateLoading
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  let rewardLabel = t('Reward per invite')
+  let rewardValue = inviterReward > 0 ? formatQuota(inviterReward) : '—'
+  let rewardNote = t('Paid when someone registers with your link.')
+  if (rebateRate > 0) {
+    rewardLabel = t('Top-up rebate rate')
+    rewardValue = `${formatNumber(rebateRate, locale)}%`
+    rewardNote = t('Earn rewards after invited users complete payment.')
+  }
 
   const steps = [
     t(
       'Share your invite link or code. Accounts registered through it are linked to you.'
     ),
-    inviterReward > 0
-      ? t('Each linked account adds {{amount}} to your rewards.', {
-          amount: formatQuota(inviterReward),
-        })
-      : t('The reward for each linked account is set by the site.'),
   ]
+  if (rebateRate > 0) {
+    steps.push(
+      t('Earn {{rate}}% of invited users’ actual paid top-ups.', {
+        rate: formatNumber(rebateRate, locale),
+      }),
+      t(
+        'Rebates are added after payment is confirmed. Bonus credits do not count; refunds reverse the corresponding rebate.'
+      )
+    )
+  }
+  if (inviterReward > 0) {
+    steps.push(
+      t('Each linked account adds {{amount}} to your rewards.', {
+        amount: formatQuota(inviterReward),
+      })
+    )
+  } else if (rebateRate === 0) {
+    steps.push(t('The reward for each linked account is set by the site.'))
+  }
   if (inviteeReward > 0) {
     steps.push(
       t('The people you invite get {{amount}} when they register.', {
@@ -171,9 +194,9 @@ export function Referral() {
           <div className='mx-auto w-full max-w-5xl space-y-4'>
             <dl className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
               <StatTile
-                label={t('Reward per invite')}
-                value={inviterReward > 0 ? formatQuota(inviterReward) : '—'}
-                note={t('Paid when someone registers with your link.')}
+                label={rewardLabel}
+                value={rewardValue}
+                note={rewardNote}
               />
               <StatTile
                 label={t('People invited')}

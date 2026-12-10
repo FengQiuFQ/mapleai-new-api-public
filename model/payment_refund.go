@@ -106,7 +106,7 @@ type PaymentRefundCreateInput struct {
 }
 
 func PaymentRefundMigrationModels() []any {
-	return []any{&PaymentRefundConfig{}, &PaymentRefund{}, &PaymentRefundSourceLock{}}
+	return []any{&PaymentRefundConfig{}, &PaymentRefund{}, &PaymentRefundSourceLock{}, &ReferralRebate{}}
 }
 
 func ReadPaymentRefundConfig(ctx context.Context) (PaymentRefundConfig, error) {

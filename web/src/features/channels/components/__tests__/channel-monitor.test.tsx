@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useForm } from 'react-hook-form'
 import { expect, test, vi } from 'vitest'
 
@@ -123,21 +124,66 @@ test('non-GPT channels keep availability controls without model identification',
   ).not.toBeInTheDocument()
 })
 
-test('administrator can save a per-channel identification interval', async () => {
-  const save = vi.fn()
-  render(<Harness models='gpt-6.2-sol' onSave={save} />)
-  const interval = screen.getByRole('spinbutton', {
-    name: 'Model identification interval (minutes)',
-  })
-  expect(interval).toHaveValue(120)
-  fireEvent.change(interval, { target: { value: '60' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(save).toHaveBeenLastCalledWith(
-      expect.objectContaining({ model_detection_interval_minutes: 60 })
+test.each([1, 60, 1440])(
+  'administrator can clear and type a %i minute identification interval',
+  async (minutes) => {
+    const user = userEvent.setup()
+    const save = vi.fn()
+    render(<Harness models='gpt-6.2-sol' onSave={save} />)
+    const interval = screen.getByRole('spinbutton', {
+      name: 'Model identification interval (minutes)',
+    })
+    expect(interval).toHaveValue(120)
+    await user.clear(interval)
+    expect(interval).toHaveValue(null)
+    await user.type(interval, String(minutes))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model_detection_interval_minutes: minutes })
+      )
     )
-  )
-})
+  }
+)
+
+test.each(['button', 'Enter'])(
+  'saving an empty identification interval with %s uses the default cadence',
+  async (submit) => {
+    const user = userEvent.setup()
+    const save = vi.fn<(values: ChannelFormValues) => void>()
+    render(<Harness onSave={save} />)
+    const interval = screen.getByRole('spinbutton', {
+      name: 'Model identification interval (minutes)',
+    })
+
+    await user.clear(interval)
+    expect(interval).toHaveValue(null)
+    if (submit === 'Enter') {
+      await user.keyboard('{Enter}')
+    } else {
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+    }
+
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    const payload = transformFormDataToUpdatePayload(save.mock.calls[0][0], 7)
+    expect(JSON.parse(payload.settings ?? '{}')).toMatchObject({
+      model_detection_interval_minutes: 120,
+    })
+  }
+)
+
+test.each([0, 1.5, 1441])(
+  'an identification interval of %s is rejected',
+  (minutes) => {
+    const result = channelFormSchema.safeParse({
+      ...CHANNEL_FORM_DEFAULT_VALUES,
+      name: 'Fixture',
+      key: 'fixture-only',
+      model_detection_interval_minutes: minutes,
+    })
+    expect(result.success).toBe(false)
+  }
+)
 
 test('locked channel settings disable both monitoring switches', () => {
   render(<Harness disabled />)

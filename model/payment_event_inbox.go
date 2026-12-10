@@ -106,6 +106,20 @@ func (e VerifiedPaymentEvent) Validate() error {
 	return nil
 }
 
+// Stored receipts omit the event ID so different notifications for the same
+// paid order have one stable identity. They are not incoming provider events.
+func decodeStoredPaymentReceipt(raw string) (VerifiedPaymentEvent, error) {
+	var receipt VerifiedPaymentEvent
+	if common.Unmarshal([]byte(raw), &receipt) != nil {
+		return receipt, ErrPaymentEventReceipt
+	}
+	check := receipt
+	if check.EventID == "" {
+		check.EventID = check.PaymentID
+	}
+	return receipt, check.Validate()
+}
+
 func RecordVerifiedPaymentEvent(ctx context.Context, event VerifiedPaymentEvent) (PaymentEventInbox, error) {
 	var row PaymentEventInbox
 	if err := event.Validate(); err != nil {

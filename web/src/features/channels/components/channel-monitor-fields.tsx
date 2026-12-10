@@ -152,14 +152,10 @@ export function ChannelMonitorFields(props: { disabled: boolean }) {
                   min={1}
                   max={1440}
                   step={1}
-                  value={field.value ?? 120}
+                  value={Number.isNaN(field.value) ? '' : (field.value ?? '')}
                   disabled={props.disabled || identificationEnabled === false}
                   onChange={(event) =>
-                    field.onChange(
-                      event.target.value === ''
-                        ? undefined
-                        : Number(event.target.value)
-                    )
+                    field.onChange(event.target.valueAsNumber)
                   }
                 />
               </FormControl>

@@ -12,6 +12,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import {
+  useSystemConfigStore,
+  DEFAULT_CURRENCY_CONFIG,
+} from '@/stores/system-config-store'
 
 import { Teams } from '../index'
 
@@ -58,6 +62,9 @@ function renderTeams(
   vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
     const responses: Record<string, unknown> = {
       '/api/team': [baseTeam],
+      '/api/user/self/groups': {
+        research: { label: 'Research', desc: 'Research models', ratio: 1 },
+      },
       '/api/team/7/members': [
         {
           id: 1,
@@ -102,8 +109,17 @@ function renderTeams(
   return { ...view, client }
 }
 
+async function openWorkspace() {
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Open Research workspace' })
+  )
+}
+
 beforeEach(() => {
   window.sessionStorage.clear()
+  useSystemConfigStore.getState().setConfig({
+    currency: { ...DEFAULT_CURRENCY_CONFIG, displayInCurrency: false },
+  })
   verification.requestVerification.mockResolvedValue({
     proof_token: 'team-operation-proof',
   })
@@ -138,7 +154,9 @@ it.each(['session', 'role', 'subsite'] as const)(
     const user = userEvent.setup()
     const write = vi.spyOn(api, 'request')
     renderTeams()
+    await openWorkspace()
     await user.click(await screen.findByRole('tab', { name: 'API keys' }))
+    await user.click(screen.getByRole('button', { name: 'Create API key' }))
     await user.type(screen.getByLabelText('Name'), 'Retired key')
     await user.click(screen.getByRole('button', { name: 'Create API key' }))
     await waitFor(() =>
@@ -176,7 +194,9 @@ it('keeps a one-time team key out of mutation and query caches', async () => {
     data: { success: true, data: { key: 'once-only-fixture-key' } },
   })
   const view = renderTeams()
+  await openWorkspace()
   await user.click(await screen.findByRole('tab', { name: 'API keys' }))
+  await user.click(screen.getByRole('button', { name: 'Create API key' }))
   await user.type(screen.getByLabelText('Name'), 'One-time key')
   await user.click(screen.getByRole('button', { name: 'Create API key' }))
   await screen.findByText('sk-once-only-fixture-key')
@@ -205,8 +225,9 @@ it('coordinates an unknown team transfer by its original reference without anoth
     .spyOn(api, 'request')
     .mockRejectedValue(new Error('Fixture lost response'))
   renderTeams()
+  await openWorkspace()
   await user.click(await screen.findByRole('tab', { name: 'Team wallet' }))
-  await user.type(screen.getByLabelText('Amount in quota units'), '75')
+  await user.type(screen.getByLabelText('Amount'), '75')
   await user.click(screen.getByRole('button', { name: 'Deposit' }))
   const dialog = await screen.findByRole('alertdialog')
   await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
@@ -230,6 +251,9 @@ it('coordinates an unknown team transfer by its original reference without anoth
 })
 afterEach(() => {
   cleanup()
+  useSystemConfigStore
+    .getState()
+    .setConfig({ currency: DEFAULT_CURRENCY_CONFIG })
   vi.restoreAllMocks()
   verification.requestVerification.mockClear()
   useAuthStore.getState().auth.reset()
@@ -238,6 +262,7 @@ afterEach(() => {
 it('opening an existing team reads real state without creating a team or transferring funds', async () => {
   const write = vi.spyOn(api, 'request')
   renderTeams()
+  await openWorkspace()
   expect(await screen.findByText('Research')).toBeInTheDocument()
   await screen.findByRole('tab', { name: 'Team wallet' })
   expect(write).not.toHaveBeenCalled()
@@ -277,6 +302,7 @@ it('editing a team key binds and preserves all routing and restriction fields', 
     },
   }
   renderTeams('owner', { '/api/team/7/keys': [key] })
+  await openWorkspace()
   await user.click(await screen.findByRole('tab', { name: 'API keys' }))
   await user.click(screen.getByRole('button', { name: 'Edit' }))
   await user.clear(screen.getByLabelText('Name'))
@@ -307,6 +333,7 @@ it('owner settings submit the real team policy and limits together', async () =>
     .spyOn(api, 'request')
     .mockResolvedValue({ data: { success: true, data: baseTeam } })
   renderTeams()
+  await openWorkspace()
   await user.click(await screen.findByRole('tab', { name: 'Settings' }))
   await user.clear(screen.getByLabelText('Team name'))
   await user.type(screen.getByLabelText('Team name'), 'Applied research')
@@ -369,6 +396,7 @@ it('a team admin receives controls only for regular members', async () => {
       },
     ],
   })
+  await openWorkspace()
   await screen.findByRole('tab', { name: 'Team wallet' })
   expect(screen.getAllByRole('button', { name: 'Suspend' })).toHaveLength(1)
   expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1)
@@ -379,6 +407,7 @@ it('a team admin receives controls only for regular members', async () => {
 
 it('a member sees their team and usage while owner wallet and settings controls remain absent', async () => {
   renderTeams('member')
+  await openWorkspace()
   await screen.findByRole('tab', { name: 'Usage' })
   expect(
     screen.queryByRole('tab', { name: 'Team wallet' })
@@ -393,8 +422,9 @@ it('a deposit waits for explicit confirmation and verification before any wallet
   const user = userEvent.setup()
   const write = vi.spyOn(api, 'request')
   renderTeams()
+  await openWorkspace()
   await user.click(await screen.findByRole('tab', { name: 'Team wallet' }))
-  await user.type(screen.getByLabelText('Amount in quota units'), '75')
+  await user.type(screen.getByLabelText('Amount'), '75')
   await user.click(screen.getByRole('button', { name: 'Deposit' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(within(dialog).getByText('Confirm team operation')).toBeInTheDocument()
@@ -421,8 +451,156 @@ it('creating a team submits the entered name and renders only committed server s
       expect.objectContaining({
         method: 'post',
         url: '/api/team',
-        data: { name: 'Applied', allow_member_keys: true },
+        data: {
+          name: 'Applied',
+          description: '',
+          max_members: 20,
+          max_keys: 50,
+          allow_member_keys: true,
+        },
       })
     )
   )
 })
+
+it('lists teams before opening a workspace and returns to the list without writes', async () => {
+  const user = userEvent.setup()
+  const write = vi.spyOn(api, 'request')
+  renderTeams()
+  await screen.findByText('Research')
+  expect(screen.queryByRole('tab', { name: 'Members' })).not.toBeInTheDocument()
+  await user.click(
+    screen.getByRole('button', { name: 'Open Research workspace' })
+  )
+  await screen.findByRole('tab', { name: 'Members' })
+  await user.click(screen.getByRole('button', { name: 'All teams' }))
+  await screen.findByRole('button', { name: 'Open Research workspace' })
+  expect(screen.queryByRole('tab', { name: 'Members' })).not.toBeInTheDocument()
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('shows an empty team state and opens joining only in its dialog', async () => {
+  const user = userEvent.setup()
+  renderTeams('owner', { '/api/team': [] })
+  await screen.findByText('No teams yet')
+  expect(
+    screen.queryByRole('combobox', { name: 'Team' })
+  ).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Invitation token')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Join team' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Join team' })
+  expect(within(dialog).getByLabelText('Invitation token')).toBeVisible()
+  expect(
+    within(dialog).getByRole('button', { name: 'Join team' })
+  ).toBeDisabled()
+})
+
+it('shows a named pending invitation and accepts it explicitly', async () => {
+  const user = userEvent.setup()
+  const write = vi
+    .spyOn(api, 'request')
+    .mockResolvedValue({ data: { success: true, data: true } })
+  renderTeams('owner', {
+    '/api/team': [],
+    '/api/team/invitations/mine': [
+      {
+        id: 41,
+        team_id: 19,
+        team_name: 'Design group',
+        invitee_id: 1,
+        role: 'member',
+        status: 'pending',
+        used_count: 0,
+        max_uses: 1,
+        expires_time: 1900000000,
+      },
+    ],
+  })
+  await screen.findByText('Design group')
+  expect(write).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Accept' }))
+  await waitFor(() =>
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'post',
+        url: '/api/team/invitations/41/accept',
+      })
+    )
+  )
+})
+
+it('creates a reusable invitation using the selected lifetime and use limit', async () => {
+  const user = userEvent.setup()
+  const write = vi.spyOn(api, 'request').mockResolvedValue({
+    data: { success: true, data: { token: 'a'.repeat(64) } },
+  })
+  const view = renderTeams()
+  await openWorkspace()
+  await user.click(await screen.findByRole('tab', { name: 'Invitations' }))
+  await user.clear(screen.getByLabelText('Maximum uses'))
+  await user.type(screen.getByLabelText('Maximum uses'), '5')
+  await user.clear(screen.getByLabelText('Valid for (hours)'))
+  await user.type(screen.getByLabelText('Valid for (hours)'), '24')
+  await user.click(screen.getByRole('button', { name: 'Create invitation' }))
+  await screen.findByText('a'.repeat(64))
+  expect(write).toHaveBeenCalledWith(
+    expect.objectContaining({
+      method: 'post',
+      url: '/api/team/7/invitations',
+      data: { invitee_id: 0, role: 'member', max_uses: 5, ttl_hours: 24 },
+    })
+  )
+  expect(
+    JSON.stringify(
+      view.client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state.data)
+    )
+  ).not.toContain('a'.repeat(64))
+})
+
+it.each([
+  { display: 'USD' as const, rate: 1, amount: '1' },
+  { display: 'CNY' as const, rate: 6.8, amount: '6.8' },
+])(
+  'converts a $display team deposit from its displayed currency into exact quota and proof',
+  async ({ display, rate, amount }) => {
+    useSystemConfigStore.getState().setConfig({
+      currency: {
+        ...DEFAULT_CURRENCY_CONFIG,
+        quotaDisplayType: display,
+        usdExchangeRate: rate,
+      },
+    })
+    const user = userEvent.setup()
+    const write = vi
+      .spyOn(api, 'request')
+      .mockResolvedValue({ data: { success: true, data: true } })
+    renderTeams()
+    await openWorkspace()
+    await user.click(await screen.findByRole('tab', { name: 'Team wallet' }))
+    await user.type(screen.getByLabelText('Amount'), amount)
+    await user.click(screen.getByRole('button', { name: 'Deposit' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ amount: 500000 }),
+          headers: { 'X-Security-Proof': 'team-operation-proof' },
+        })
+      )
+    )
+    expect(verification.requestVerification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: 'team.wallet',
+        context: expect.objectContaining({
+          amount: 500000,
+          action: 'deposit',
+          team_id: 7,
+        }),
+      })
+    )
+  }
+)

@@ -17,6 +17,11 @@ import {
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  getEditableQuotaStep,
+  parseQuotaFromDollars,
+  quotaUnitsToEditableAmount,
+} from '@/lib/format'
 
 import type { Team } from './api'
 
@@ -36,7 +41,7 @@ function getSettingsSchema(t: TFunction) {
 export type TeamSettingsValues = z.infer<ReturnType<typeof getSettingsSchema>>
 
 export function TeamSettingsForm(props: {
-  team: Team
+  team?: Team
   pending: boolean
   onSubmit: (values: TeamSettingsValues) => void
 }) {
@@ -44,14 +49,14 @@ export function TeamSettingsForm(props: {
   const form = useForm<TeamSettingsValues>({
     resolver: zodResolver(getSettingsSchema(t)),
     defaultValues: {
-      name: props.team.name,
-      description: props.team.description,
-      max_members: props.team.max_members,
-      max_keys: props.team.max_keys,
-      daily_limit: props.team.daily_limit,
-      monthly_limit: props.team.monthly_limit,
-      allow_member_keys: props.team.allow_member_keys,
-      status: props.team.status === 'disabled' ? 'disabled' : 'active',
+      name: props.team?.name ?? '',
+      description: props.team?.description ?? '',
+      max_members: props.team?.max_members ?? 20,
+      max_keys: props.team?.max_keys ?? 50,
+      daily_limit: props.team?.daily_limit ?? 0,
+      monthly_limit: props.team?.monthly_limit ?? 0,
+      allow_member_keys: props.team?.allow_member_keys ?? true,
+      status: props.team?.status === 'disabled' ? 'disabled' : 'active',
     },
   })
   return (
@@ -62,7 +67,7 @@ export function TeamSettingsForm(props: {
           name='name'
           render={({ field }) => (
             <FormItem>
-              <FormLabel>{t('Team name')}</FormLabel>
+              <FormLabel>{t(props.team ? 'Team name' : 'Name')}</FormLabel>
               <FormControl>
                 <Input {...field} maxLength={100} />
               </FormControl>
@@ -111,31 +116,58 @@ export function TeamSettingsForm(props: {
                 max: Number.MAX_SAFE_INTEGER,
               },
             ] as const
-          ).map((setting) => (
-            <FormField
-              key={setting.name}
-              control={form.control}
-              name={setting.name}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{setting.label}</FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      type='number'
-                      min={setting.min}
-                      max={setting.max}
-                      step='1'
-                      onChange={(event) =>
-                        field.onChange(event.target.valueAsNumber)
-                      }
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          ))}
+          )
+            .filter(
+              (setting) =>
+                props.team ||
+                !['daily_limit', 'monthly_limit'].includes(setting.name)
+            )
+            .map((setting) => (
+              <FormField
+                key={setting.name}
+                control={form.control}
+                name={setting.name}
+                render={({ field }) => {
+                  const budget =
+                    setting.name === 'daily_limit' ||
+                    setting.name === 'monthly_limit'
+                  let inputValue: number | string = field.value
+                  if (Number.isNaN(field.value)) inputValue = ''
+                  else if (budget) {
+                    inputValue = quotaUnitsToEditableAmount(field.value)
+                  }
+                  return (
+                    <FormItem>
+                      <FormLabel>{setting.label}</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          type='number'
+                          min={setting.min}
+                          max={setting.max}
+                          step={budget ? getEditableQuotaStep() : 1}
+                          value={inputValue}
+                          onChange={(event) => {
+                            if (event.target.value === '') {
+                              field.onChange(Number.NaN)
+                            } else {
+                              field.onChange(
+                                budget
+                                  ? parseQuotaFromDollars(
+                                      event.target.valueAsNumber
+                                    )
+                                  : event.target.valueAsNumber
+                              )
+                            }
+                          }}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )
+                }}
+              />
+            ))}
           <FormField
             control={form.control}
             name='allow_member_keys'
@@ -164,32 +196,38 @@ export function TeamSettingsForm(props: {
               </FormItem>
             )}
           />
-          <FormField
-            control={form.control}
-            name='status'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  <CircleCheck className='size-4' aria-hidden='true' />
-                  {t('Team status')}
-                </FormLabel>
-                <FormControl>
-                  <NativeSelect {...field}>
-                    <NativeSelectOption value='active'>
-                      {t('Active')}
-                    </NativeSelectOption>
-                    <NativeSelectOption value='disabled'>
-                      {t('Disabled')}
-                    </NativeSelectOption>
-                  </NativeSelect>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {props.team && (
+            <FormField
+              control={form.control}
+              name='status'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>
+                    <CircleCheck className='size-4' aria-hidden='true' />
+                    {t('Team status')}
+                  </FormLabel>
+                  <FormControl>
+                    <NativeSelect {...field}>
+                      <NativeSelectOption value='active'>
+                        {t('Active')}
+                      </NativeSelectOption>
+                      <NativeSelectOption value='disabled'>
+                        {t('Disabled')}
+                      </NativeSelectOption>
+                    </NativeSelect>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
         </div>
-        <Button type='submit' variant='outline' disabled={props.pending}>
-          {t('Save changes')}
+        <Button
+          type='submit'
+          variant={props.team ? 'outline' : 'default'}
+          disabled={props.pending}
+        >
+          {t(props.team ? 'Save changes' : 'Create team')}
         </Button>
       </form>
     </Form>
