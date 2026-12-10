@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -37,6 +38,10 @@ func DisableChannel(channelError types.ChannelError, reason string) {
 	}
 
 	success := model.UpdateChannelStatus(channelError.ChannelId, channelError.UsingKey, common.ChannelStatusAutoDisabled, reason)
+	notifyDisabledChannel(channelError, reason, success)
+}
+
+func notifyDisabledChannel(channelError types.ChannelError, reason string, success bool) {
 	if success {
 		closeWebSockets, channel := shouldCloseActiveWebSocketsAfterDisable(channelError.ChannelId)
 		if closeWebSockets {
@@ -50,6 +55,22 @@ func DisableChannel(channelError types.ChannelError, reason string) {
 			scheduledPlugins.disabled(channel, channelError.UsingKey, time.Now())
 		}
 	}
+}
+
+// Short transient failures retain the configured error-code policy. Sustained
+// failed active probes also remove the route from actual request selection.
+func ApplyChannelProbeFailure(ctx context.Context, channel *model.Channel, now int64) error {
+	if !operation_setting.GetMonitorSetting().ActiveMonitorEnabled || !common.AutomaticDisableChannelEnabled || !channel.GetAutoBan() || channel.Status != common.ChannelStatusEnabled || !model.ChannelProbeEnabled(channel, model.ChannelProbeAvailability) {
+		return nil
+	}
+	since, err := model.ChannelProbeFailureSince(ctx, channel, now)
+	if err != nil || since == 0 || now-since < 10*60 {
+		return err
+	}
+	reason := "Channel test failed"
+	changed := model.DisableChannelProbe(channel, reason)
+	notifyDisabledChannel(*types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, "", channel.GetAutoBan()), reason, changed)
+	return nil
 }
 
 func EnableChannel(channelId int, usingKey string, channelName string) {

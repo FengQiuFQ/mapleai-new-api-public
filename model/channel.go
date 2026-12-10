@@ -898,6 +898,10 @@ func RecoverChannelProbe(tested *Channel, usingKey string) bool {
 	return updateChannelStatus(tested.Id, usingKey, common.ChannelStatusEnabled, "", tested)
 }
 
+func DisableChannelProbe(tested *Channel, reason string) bool {
+	return updateChannelStatus(tested.Id, "", common.ChannelStatusAutoDisabled, reason, tested)
+}
+
 func updateChannelStatus(channelId int, usingKey string, status int, reason string, tested *Channel) (changed bool) {
 	// A status set by hand names no key and is never an automatic disable; it
 	// reaches every node within seconds. An automatic change, a disable after a
@@ -923,7 +927,7 @@ func updateChannelStatus(channelId int, usingKey string, status int, reason stri
 	pollingLock.Lock()
 	defer pollingLock.Unlock()
 
-	if common.MemoryCacheEnabled && status != common.ChannelStatusEnabled {
+	if common.MemoryCacheEnabled && status != common.ChannelStatusEnabled && tested == nil {
 		channelCache, _ := CacheGetChannel(channelId)
 		if channelCache == nil {
 			return false
@@ -965,8 +969,17 @@ func updateChannelStatus(channelId int, usingKey string, status int, reason stri
 	// stored row, keeping what another writer stores in other_info meanwhile.
 	written, err := UpdateChannelOtherInfo(channelId, func(channel *Channel) (map[string]any, error) {
 		shouldUpdateAbilities = false
-		if tested != nil && (channel.Status != common.ChannelStatusAutoDisabled || channel.SubsiteID != tested.SubsiteID || ChannelProbeIdentity(channel) != ChannelProbeIdentity(tested)) {
-			return nil, nil
+		if tested != nil {
+			expectedStatus := common.ChannelStatusAutoDisabled
+			if status == common.ChannelStatusAutoDisabled {
+				expectedStatus = common.ChannelStatusEnabled
+				if !channel.GetAutoBan() {
+					return nil, nil
+				}
+			}
+			if channel.Status != expectedStatus || channel.SubsiteID != tested.SubsiteID || ChannelProbeIdentity(channel) != ChannelProbeIdentity(tested) {
+				return nil, nil
+			}
 		}
 		if status == common.ChannelStatusEnabled && HasChannelQualityPause(channel) {
 			return nil, nil
@@ -1009,7 +1022,7 @@ func updateChannelStatus(channelId int, usingKey string, status int, reason stri
 		return updates, nil
 	})
 	shouldUpdateAbilities = shouldUpdateAbilities && written
-	if written && common.MemoryCacheEnabled && status == common.ChannelStatusEnabled {
+	if written && common.MemoryCacheEnabled && (status == common.ChannelStatusEnabled || tested != nil) {
 		if cached, _ := CacheGetChannel(channelId); cached != nil {
 			if cached.ChannelInfo.IsMultiKey {
 				handlerMultiKeyUpdate(cached, usingKey, status, reason)

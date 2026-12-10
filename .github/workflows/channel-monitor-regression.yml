@@ -79,7 +79,7 @@ jobs:
             exit 1
           fi
           for dialect in sqlite mysql postgres; do
-            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic$' ./controller > "monitor-http-${dialect}.jsonl"; then
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^(TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic|TestChannelProbeDisabledRoutesAreHiddenWithoutInventingFailedSamples)$' ./controller > "monitor-http-${dialect}.jsonl"; then
               cat "monitor-http-${dialect}.jsonl"
               exit 1
             fi
@@ -103,7 +103,7 @@ jobs:
               events = [json.loads(line) for line in pathlib.Path(name).read_text().splitlines()]
               assert not any(event.get('Action') in ('fail', 'skip') for event in events), name
               counts = collections.Counter(event['Test'] for event in events if event.get('Action') == 'pass' and event.get('Test'))
-              required = ['TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic']
+              required = ['TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic', 'TestChannelProbeDisabledRoutesAreHiddenWithoutInventingFailedSamples']
               if name == 'monitor-model.jsonl':
                   required = [f'{test}/{dialect}' for test in ['TestChannelProbeDatabaseMatrix', 'TestRequestPolicyDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']]
               elif name.startswith('monitor-report-'):
