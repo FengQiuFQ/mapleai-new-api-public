@@ -18,9 +18,10 @@ func QueryServiceStatusForTenant(ctx context.Context, siteID int, rangeKey strin
 	active := operation_setting.GetMonitorSetting().ActiveMonitorEnabled
 	key := fmt.Sprintf("tenant:%d:%s:%t:%t:%s", siteID, rangeKey, active, operation_setting.GetMonitorSetting().IntelligenceEnabled, strings.Join(groups, "\x00"))
 	result, _, err := serviceStatusCache.GetWithLoaders(key, func([]string) (map[string]ServiceStatus, error) {
-		value, err := buildScopedServiceStatus(ctx, siteID, rangeKey, groups, time.Now(), perf_metrics_setting.GetBucketSeconds())
+		now := time.Now()
+		value, err := buildScopedServiceStatus(ctx, siteID, rangeKey, groups, now, perf_metrics_setting.GetBucketSeconds())
 		if err == nil && active {
-			value, err = buildActiveServiceStatus(ctx, siteID, groups, time.Now(), value)
+			value, err = buildActiveServiceStatus(ctx, siteID, groups, now, value)
 		}
 		if err != nil {
 			return nil, err

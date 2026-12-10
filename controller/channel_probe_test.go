@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -39,7 +40,7 @@ func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *te
 	})
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{}`, "group_catalog.auto_hidden": `{}`}))
 	db := model.DB
-	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}, &model.SystemTask{}}, model.ChannelProbeMigrationModels()...) {
+	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}, &model.SystemTask{}, &model.GroupNotificationHealthMetric{}}, model.ChannelProbeMigrationModels()...) {
 		require.NoError(t, db.AutoMigrate(entity))
 	}
 	channel := model.Channel{Type: constant.ChannelTypeOpenAI, Key: "visibility-fixture", Name: "Availability", Group: "default", Models: "fixture-model", Status: common.ChannelStatusEnabled}
@@ -96,7 +97,7 @@ func TestChannelProbeDisabledRoutesAreHiddenWithoutInventingFailedSamples(t *tes
 	t.Cleanup(func() { *settings = previous })
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{}`, "group_catalog.auto_hidden": `{}`}))
 	db := model.DB
-	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}}, model.ChannelProbeMigrationModels()...) {
+	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}, &model.GroupNotificationHealthMetric{}}, model.ChannelProbeMigrationModels()...) {
 		require.NoError(t, db.AutoMigrate(entity))
 	}
 	channels := []model.Channel{
@@ -194,6 +195,42 @@ func TestChannelProbeResponseLimitCancelsWhileStreaming(t *testing.T) {
 	require.Equal(t, 256<<10, recorder.Body.Len())
 }
 
+func TestChannelProbeUsesTrafficForBusyGroupsAndStillChecksIdleAndDisabledRoutes(t *testing.T) {
+	setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.GroupNotificationHealthMetric{}))
+	ctx := context.Background()
+	const now = int64(6100)
+	channel := &model.Channel{Group: "hybrid-fixture", Status: common.ChannelStatusEnabled}
+	needed, err := channelNeedsAvailabilityProbe(ctx, channel, now, 120)
+	require.NoError(t, err)
+	require.True(t, needed)
+	row := model.GroupNotificationHealthMetric{GroupName: channel.Group, MinuteTs: 6060, SourceID: "hybrid-fixture", RequestCount: 1, SuccessCount: 0}
+	require.NoError(t, model.UpsertGroupNotificationHealthMetric(ctx, &row))
+	needed, err = channelNeedsAvailabilityProbe(ctx, channel, now, 120)
+	require.NoError(t, err)
+	require.False(t, needed, "failed real traffic is evidence too; a probe must not replace it")
+	requests, successes, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, 0, channel.Group, now, 120)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, requests)
+	require.Zero(t, successes)
+	channel.SubsiteID = 9
+	needed, err = channelNeedsAvailabilityProbe(ctx, channel, now, 120)
+	require.NoError(t, err)
+	require.True(t, needed, "another tenant's traffic never suppresses a check")
+	channel.SubsiteID, channel.Group = 0, "hybrid-fixture,idle-fixture"
+	needed, err = channelNeedsAvailabilityProbe(ctx, channel, now, 120)
+	require.NoError(t, err)
+	require.True(t, needed, "an idle sibling group still needs its automatic check")
+	channel.Group, channel.Status = "hybrid-fixture", common.ChannelStatusAutoDisabled
+	needed, err = channelNeedsAvailabilityProbe(ctx, channel, now, 120)
+	require.NoError(t, err)
+	require.True(t, needed, "traffic on another route does not suppress recovery")
+	channel.Status = common.ChannelStatusEnabled
+	needed, err = channelNeedsAvailabilityProbe(ctx, channel, 6241, 120)
+	require.NoError(t, err)
+	require.True(t, needed, "idle checks resume when the recent traffic window expires")
+}
+
 func TestChannelProbeUsesNativeProtocolAndConfiguredTestModel(t *testing.T) {
 	require.Equal(t, 2*time.Hour, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
 	for _, tc := range []struct {
@@ -252,7 +289,7 @@ func TestChannelProbeAdminControlsSeparateDetectionFromPublicVisibility(t *testi
 	require.Equal(t, []string{"hidden", "unchecked"}, model.ChannelProbeGroups(channel, model.ChannelProbeAvailability))
 	require.Empty(t, model.ChannelProbeGroups(channel, model.ChannelProbeIntelligence))
 	require.False(t, service.IsGroupPubliclyVisible("hidden"), "manual hiding takes precedence even when probes are off")
-	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.SubsiteGroupConfig{}, &model.GroupNotificationHealthMetric{}))
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 		"group_catalog.entries": `{"hidden":{"hidden":false},"unchecked":{}}`,
 	}))

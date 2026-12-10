@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"regexp"
+	"math/rand/v2"
 	"slices"
 	"strings"
 
@@ -21,43 +21,38 @@ const (
 	ChannelProbeIntelligenceInterval = int64(2 * 60 * 60)
 )
 
-var gptProbeModelPattern = regexp.MustCompile(`^(?:openai/)?(?:gpt|chatgpt|codex|o[134])(?:$|[-_.:]|[0-9])`)
-
-// Availability follows TestModel. Identification rotates declared GPT text
-// models independently, once per aligned two-hour slot. A single detection
+// Availability follows TestModel. Identification randomly selects a supported
+// candidate at dispatch, once per aligned two-hour slot. A single detection
 // keeps the same model for every sample and never changes customer requests.
-func ChannelProbeModel(channel *Channel, kind string, slots ...int64) string {
-	name := strings.TrimSpace(pointerValue(channel.TestModel))
-	models := append([]string{name}, channel.GetModels()...)
+func ChannelProbeModel(channel *Channel, kind string) string {
 	if kind == ChannelProbeIntelligence {
-		models = channel.GetModels()
+		eligible := channelIntelligenceProbeModels(channel)
+		if len(eligible) == 0 {
+			return ""
+		}
+		return eligible[rand.IntN(len(eligible))]
 	}
+	for _, candidate := range append([]string{pointerValue(channel.TestModel)}, channel.GetModels()...) {
+		if name := strings.TrimSpace(candidate); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+func channelIntelligenceProbeModels(channel *Channel) []string {
+	models := channel.GetModels()
 	eligible := make([]string, 0, len(models))
 	for _, candidate := range models {
 		candidate = strings.TrimSpace(candidate)
-		if candidate == "" {
-			continue
-		}
-		if kind == ChannelProbeIntelligence {
-			lower := strings.ToLower(candidate)
-			if !gptProbeModelPattern.MatchString(lower) || strings.Contains(lower, "gpt-image") || strings.Contains(lower, "codex-auto") {
-				continue
-			}
+		switch strings.TrimPrefix(strings.ToLower(candidate), "openai/") {
+		case "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-astra":
 			if !slices.Contains(eligible, candidate) {
 				eligible = append(eligible, candidate)
 			}
-			continue
 		}
-		return candidate
 	}
-	if len(eligible) > 0 {
-		slot := common.GetTimestamp()
-		if len(slots) > 0 {
-			slot = slots[0]
-		}
-		return eligible[(slot/ChannelProbeIntelligenceInterval+int64(channel.Id))%int64(len(eligible))]
-	}
-	return ""
+	return eligible
 }
 
 func ChannelProbeEnabled(channel *Channel, kind string) bool {
@@ -66,7 +61,7 @@ func ChannelProbeEnabled(channel *Channel, kind string) bool {
 	}
 	settings := channel.GetOtherSettings()
 	if kind == ChannelProbeIntelligence {
-		if (settings.ModelDetectionEnabled != nil && !*settings.ModelDetectionEnabled) || ChannelProbeModel(channel, kind) == "" {
+		if (settings.ModelDetectionEnabled != nil && !*settings.ModelDetectionEnabled) || len(channelIntelligenceProbeModels(channel)) == 0 {
 			return false
 		}
 		for group := range strings.SplitSeq(channel.Group, ",") {
@@ -127,7 +122,7 @@ func ChannelProbeIdentity(channel *Channel) string {
 // The unique slot is reserved before the network call. An uncertain/crashed
 // attempt is not resubmitted by another process during the same interval.
 func ClaimChannelProbe(ctx context.Context, channel *Channel, kind string, slot, now int64, modelName string) (*ChannelProbeRun, bool, error) {
-	if !ChannelProbeEnabled(channel, kind) || (kind == ChannelProbeIntelligence && modelName != ChannelProbeModel(channel, kind, slot)) {
+	if !ChannelProbeEnabled(channel, kind) || (kind == ChannelProbeIntelligence && !slices.Contains(channelIntelligenceProbeModels(channel), modelName)) {
 		return nil, false, nil
 	}
 	groups := ChannelProbeGroups(channel, kind)

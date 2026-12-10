@@ -165,35 +165,43 @@ func groupNotificationTenantAvailability(ctx context.Context, siteID int, group 
 }
 
 func groupTenantAvailability(ctx context.Context, siteID int, group string, now, windowSeconds int64) (string, error) {
-	if operation_setting.GetMonitorSetting().ActiveMonitorEnabled {
-		return model.GroupProbeAvailability(ctx, siteID, group, now)
-	}
-	var enabled int64
-	query := model.DB.WithContext(ctx).Model(&model.Ability{}).Where(map[string]any{"group": group, "enabled": true})
-	if siteID > 0 {
-		channels := model.DB.Model(&model.Channel{}).Select("id").Where("subsite_id IN ?", []int{0, siteID})
-		query = query.Where("channel_id IN (?)", channels)
-	}
-	if err := query.Count(&enabled).Error; err != nil {
-		return "", err
-	}
-	if enabled == 0 {
-		return "unavailable", nil
+	state, _, err := groupTenantAvailabilityEvidence(ctx, siteID, group, now, windowSeconds)
+	return state, err
+}
+
+func groupTenantAvailabilityEvidence(ctx context.Context, siteID int, group string, now, windowSeconds int64) (string, int64, error) {
+	active := operation_setting.GetMonitorSetting().ActiveMonitorEnabled
+	if !active {
+		var enabled int64
+		query := model.DB.WithContext(ctx).Model(&model.Ability{}).Where(map[string]any{"group": group, "enabled": true})
+		if siteID > 0 {
+			channels := model.DB.Model(&model.Channel{}).Select("id").Where("subsite_id IN ?", []int{0, siteID})
+			query = query.Where("channel_id IN (?)", channels)
+		}
+		if err := query.Count(&enabled).Error; err != nil {
+			return "", 0, err
+		}
+		if enabled == 0 {
+			return "unavailable", now, nil
+		}
 	}
 	requests, successes, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, siteID, group, now, windowSeconds)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	if requests < 5 {
-		return "unknown", nil
+	if active && requests == 0 {
+		return model.GroupProbeEvidence(ctx, siteID, group, now)
+	}
+	if requests == 0 || (!active && requests < 5) {
+		return "unknown", now, nil
 	}
 	if successes == 0 {
-		return "unavailable", nil
+		return "unavailable", now, nil
 	}
 	if float64(successes)/float64(requests) >= .95 {
-		return "available", nil
+		return "available", now, nil
 	}
-	return "unknown", nil
+	return "unknown", now, nil
 }
 
 type groupNotificationSender func(context.Context, model.User, model.GroupNotificationDelivery, model.GroupNotificationEvent, string) error

@@ -85,7 +85,7 @@ export interface ServiceStatusData {
   anchor?: number
   coverage_start?: number | null
   data_through?: number | null
-  coverage_kind?: 'observed_samples' | 'active_probes'
+  coverage_kind?: 'observed_samples' | 'active_probes' | 'hybrid'
   probe_interval_seconds?: number
   quality_interval_seconds?: number
   range: ServiceStatusRange

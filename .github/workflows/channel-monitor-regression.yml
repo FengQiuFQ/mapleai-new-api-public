@@ -15,7 +15,8 @@ on:
       - 'pkg/modelfingerprint/**'
       - 'controller/group_catalog.go'
       - 'setting/system_setting/maple_group_catalog.go'
-      - 'pkg/perf_metrics/channel_probe*.go'
+      - 'pkg/perf_metrics/**'
+      - 'service/group_notification*.go'
       - 'pkg/perf_metrics/maple_service_status.go'
       - 'pkg/perf_metrics/service_status_report.go'
       - 'relaykit/dto/channel_settings.go'
@@ -74,22 +75,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! go test -json -count=2 -timeout=8m -run '^(TestChannelProbeDatabaseMatrix|TestRequestPolicyDatabaseMatrix)$' ./model > monitor-model.jsonl; then
+          if ! go test -json -count=2 -timeout=8m -run '^(TestChannelProbe.*|TestRequestPolicyDatabaseMatrix)$' ./model > monitor-model.jsonl; then
             cat monitor-model.jsonl
             exit 1
           fi
           for dialect in sqlite mysql postgres; do
-            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^(TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic|TestChannelProbeDisabledRoutesAreHiddenWithoutInventingFailedSamples)$' ./controller > "monitor-http-${dialect}.jsonl"; then
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^TestChannelProbe' ./controller > "monitor-http-${dialect}.jsonl"; then
               cat "monitor-http-${dialect}.jsonl"
               exit 1
             fi
-            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity$' ./pkg/perf_metrics > "monitor-report-${dialect}.jsonl"; then
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^Test(ActiveServiceStatus|ProbeFirstToken)' ./pkg/perf_metrics > "monitor-report-${dialect}.jsonl"; then
               cat "monitor-report-${dialect}.jsonl"
               exit 1
             fi
           done
+      - name: Check passive health precedence and idle fallback
+        shell: bash
+        run: |
+          if ! go test -json -count=2 -timeout=4m -run '^TestGroupNotification(HybridHealth|AvailabilityUsesMinuteEvidence)' ./service > monitor-health.jsonl; then
+            cat monitor-health.jsonl
+            exit 1
+          fi
       - name: Check aligned scheduling, protocol selection and GPT category boundaries
-        run: go test -count=1 -timeout=8m -run 'TestChannelProbe|TestAvailabilityProbeInterval|TestSystemTaskScheduler|Test.*AutoGroup' ./controller ./model ./service
+        run: go test -count=1 -timeout=8m -run 'TestAvailabilityProbeInterval|TestSystemTaskScheduler|Test.*AutoGroup' ./controller ./model ./service
       - name: Check model fingerprint reference parity and sampling bounds
         run: go test -count=1 -timeout=8m ./pkg/modelfingerprint
       - name: Require two actual passes on every database
@@ -98,15 +106,17 @@ jobs:
         run: |
           import collections, glob, json, pathlib
           files = glob.glob('monitor-*.jsonl')
-          assert len(files) == 7, 'Every model, HTTP and report database run must finish'
+          assert len(files) == 8, 'Every model, HTTP, report and passive health run must finish'
           for name in sorted(files):
               events = [json.loads(line) for line in pathlib.Path(name).read_text().splitlines()]
               assert not any(event.get('Action') in ('fail', 'skip') for event in events), name
               counts = collections.Counter(event['Test'] for event in events if event.get('Action') == 'pass' and event.get('Test'))
-              required = ['TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic', 'TestChannelProbeDisabledRoutesAreHiddenWithoutInventingFailedSamples']
+              required = ['TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic', 'TestChannelProbeDisabledRoutesAreHiddenWithoutInventingFailedSamples', 'TestChannelProbeUsesTrafficForBusyGroupsAndStillChecksIdleAndDisabledRoutes']
               if name == 'monitor-model.jsonl':
                   required = [f'{test}/{dialect}' for test in ['TestChannelProbeDatabaseMatrix', 'TestRequestPolicyDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']]
+              elif name == 'monitor-health.jsonl':
+                  required = ['TestGroupNotificationHybridHealthPrefersTrafficAndFallsBackWhenIdle']
               elif name.startswith('monitor-report-'):
-                  required = ['TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity']
+                  required = ['TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity/minute_traffic_remains_tenant_scoped_and_survives_persistence']
               assert all(counts[test] == 2 for test in required), (name, counts)
               print(f'{name}: {sum(counts.values())} passing events, repeat=2, no failures or skips')

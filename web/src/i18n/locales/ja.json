@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Live requests first · idle checks every {{seconds}} seconds": "実際のリクエストを優先 · アイドル時は {{seconds}} 秒ごとに確認",
+    "Availability and first-token latency from live requests, with automatic checks while idle.": "可用性と最初のトークンの遅延は実際のリクエストから計測し、アイドル時は自動確認します。",
     "Custom amount gateway": "自由入力額の決済先",
     "Custom amount maximum": "自由入力の最大額",
     "Custom amount minimum": "自由入力の最小額",

@@ -32,14 +32,15 @@ func TestChannelProbeIdentificationIsGPTOnlyAndIndependentlySwitchable(t *testin
 	for _, tc := range []struct {
 		models, testModel, identified string
 	}{
-		{"gpt-4o-mini", "gpt-4o", "gpt-4o-mini"},
-		{"claude-sonnet,gpt-4o-mini", "claude-sonnet", "gpt-4o-mini"},
+		{"gpt-6.1-sol", "gpt-4o", "gpt-6.1-sol"},
+		{"claude-sonnet,gpt-6.2-sol", "claude-sonnet", "gpt-6.2-sol"},
 		{"claude-sonnet,gemini-pro", "", ""},
 		{"private-gpt-alias", "", ""},
-		{"openai/gpt-4o", "", "openai/gpt-4o"},
-		{"o4-mini", "", "o4-mini"},
+		{"openai/gpt-6.2-astra", "", "openai/gpt-6.2-astra"},
+		{"gpt-6.1-astra", "", "gpt-6.1-astra"},
+		{"gpt-4o,o4-mini,gpt-6-sol", "", ""},
 		{"gpt-image-1,whisper-1", "", ""},
-		{"codex-mini-latest", "", "codex-mini-latest"},
+		{"codex-mini-latest", "", ""},
 	} {
 		t.Run(tc.models, func(t *testing.T) {
 			channel := &Channel{Models: tc.models, TestModel: &tc.testModel, Group: "default", Status: common.ChannelStatusEnabled}
@@ -68,21 +69,24 @@ func TestChannelProbeDoesNotIdentifyGPTModelsForClaudeGroups(t *testing.T) {
 	t.Cleanup(func() {
 		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": previous}))
 	})
-	channel := &Channel{Group: "claude-fixture,gpt-fixture", Models: "claude-sonnet,openai/gpt-oss-120b", Status: common.ChannelStatusEnabled}
+	channel := &Channel{Group: "claude-fixture,gpt-fixture", Models: "claude-sonnet,gpt-6.1-sol", Status: common.ChannelStatusEnabled}
 	require.Equal(t, []string{"claude-fixture", "gpt-fixture"}, ChannelProbeGroups(channel, ChannelProbeAvailability))
 	require.Equal(t, []string{"gpt-fixture"}, ChannelProbeGroups(channel, ChannelProbeIntelligence))
 	channel.Group = "claude-fixture"
 	require.False(t, ChannelProbeEnabled(channel, ChannelProbeIntelligence))
 }
 
-func TestChannelProbeRotatesDeclaredModelsAndPinsSamplesToTheSameSlot(t *testing.T) {
+func TestChannelProbeRandomlySelectsOnlySupportedIdentificationCandidates(t *testing.T) {
 	configured := "gpt-stale-test-model"
-	channel := &Channel{Id: 3, Group: "default", Models: "gpt-6-sol,gpt-6.1-sol,gpt-6.2-sol,codex-auto-review,gpt-image-1", TestModel: &configured, Status: common.ChannelStatusEnabled}
-	require.Equal(t, configured, ChannelProbeModel(channel, ChannelProbeAvailability, 0))
-	for slot, expected := range map[int64]string{0: "gpt-6-sol", 7200: "gpt-6.1-sol", 14400: "gpt-6.2-sol", 21600: "gpt-6-sol"} {
-		require.Equal(t, expected, ChannelProbeModel(channel, ChannelProbeIntelligence, slot))
-		require.Equal(t, expected, ChannelProbeModel(channel, ChannelProbeIntelligence, slot+300))
-	}
+	channel := &Channel{Id: 3, Group: "default", Models: "gpt-6-sol,gpt-6.1-sol,gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-astra,gpt-6.1-sol,codex-auto-review,gpt-image-1", TestModel: &configured, Status: common.ChannelStatusEnabled}
+	require.Equal(t, configured, ChannelProbeModel(channel, ChannelProbeAvailability))
+	allowed := []string{"gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-astra"}
+	require.Equal(t, allowed, channelIntelligenceProbeModels(channel))
+	require.Contains(t, allowed, ChannelProbeModel(channel, ChannelProbeIntelligence))
+	channel.Models = "claude-sonnet,gpt-6.2-astra"
+	require.Equal(t, "gpt-6.2-astra", ChannelProbeModel(channel, ChannelProbeIntelligence))
+	channel.Models = "gpt-6-sol,gpt-4o"
+	require.Empty(t, ChannelProbeModel(channel, ChannelProbeIntelligence))
 }
 
 func TestChannelProbeDatabaseMatrix(t *testing.T) {
@@ -249,6 +253,21 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			since, err = ChannelProbeFailureSince(ctx, &failed, 6601)
 			require.NoError(t, err)
 			require.Zero(t, since, "new configuration never inherits old failures")
+			identified := Channel{Type: 1, Key: "model-fixture", Group: "shared", Models: "gpt-6.1-sol,gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-astra", Status: common.ChannelStatusEnabled}
+			require.NoError(t, db.Create(&identified).Error)
+			for i, name := range identified.GetModels() {
+				at := int64(i) * ChannelProbeIntelligenceInterval
+				selected, claimed, err := ClaimChannelProbe(ctx, &identified, ChannelProbeIntelligence, at, at, name)
+				require.NoError(t, err)
+				require.True(t, claimed, "a chosen candidate must not be randomized again when claiming")
+				require.Equal(t, name, selected.ModelName)
+				_, claimed, err = ClaimChannelProbe(ctx, &identified, ChannelProbeIntelligence, at, at, name)
+				require.NoError(t, err)
+				require.False(t, claimed, "a dispatch still has one durable claim")
+			}
+			_, claimed, err = ClaimChannelProbe(ctx, &identified, ChannelProbeIntelligence, 5*ChannelProbeIntelligenceInterval, 5*ChannelProbeIntelligenceInterval, "gpt-4o")
+			require.NoError(t, err)
+			require.False(t, claimed)
 		})
 	}
 }

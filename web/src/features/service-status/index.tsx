@@ -82,8 +82,30 @@ export function ServiceStatus(props: ServiceStatusProps) {
         DEFAULT_REFRESH_INTERVAL_MS / 1000) * 1000,
   })
   const data = statusQuery.data
+  const hybrid = data?.coverage_kind === 'hybrid'
+  const automaticChecks = hybrid || data?.coverage_kind === 'active_probes'
   const refreshIntervalMs =
     (data?.probe_interval_seconds ?? DEFAULT_REFRESH_INTERVAL_MS / 1000) * 1000
+  let monitoringCadence = t('Measured on live requests')
+  let monitoringDescription = t(
+    'Availability and latency of the model groups your account can use, measured on live requests.'
+  )
+  if (hybrid) {
+    monitoringCadence = t(
+      'Live requests first · idle checks every {{seconds}} seconds',
+      { seconds: refreshIntervalMs / 1000 }
+    )
+    monitoringDescription = t(
+      'Availability and first-token latency from live requests, with automatic checks while idle.'
+    )
+  } else if (automaticChecks) {
+    monitoringCadence = t('Active checks every {{seconds}} seconds', {
+      seconds: refreshIntervalMs / 1000,
+    })
+    monitoringDescription = t(
+      'Availability and first-token latency from active checks.'
+    )
+  }
   const { secondsLeft, start } = useCountdown({
     initialSeconds: refreshIntervalMs / 1000,
   })
@@ -153,17 +175,16 @@ export function ServiceStatus(props: ServiceStatusProps) {
   } else {
     content = (
       <div className='space-y-7'>
-        {data.overall.request_count === 0 &&
-          data.coverage_kind !== 'active_probes' && (
-            <p
-              role='status'
-              className='text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-3 text-sm'
-            >
-              <Activity aria-hidden='true' className='size-4 shrink-0' />
-              <span>{t('No traffic in this period yet')}</span> ·{' '}
-              <span>{t('No data is different from an outage.')}</span>
-            </p>
-          )}
+        {data.overall.request_count === 0 && !automaticChecks && (
+          <p
+            role='status'
+            className='text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-3 text-sm'
+          >
+            <Activity aria-hidden='true' className='size-4 shrink-0' />
+            <span>{t('No traffic in this period yet')}</span> ·{' '}
+            <span>{t('No data is different from an outage.')}</span>
+          </p>
+        )}
         {sections.map((section) => (
           <section
             key={section.platform}
@@ -195,8 +216,7 @@ export function ServiceStatus(props: ServiceStatusProps) {
                     platform={section.platform}
                     label={groupInfo?.[group.group]?.label}
                     activeProbes={
-                      data.coverage_kind === 'active_probes' &&
-                      group.active_probe_enabled !== false
+                      automaticChecks && group.active_probe_enabled !== false
                     }
                     countdownSeconds={secondsLeft}
                     free_fast_enabled={
@@ -236,13 +256,7 @@ export function ServiceStatus(props: ServiceStatusProps) {
                 <TabsTrigger value='30d'>{t('30 days')}</TabsTrigger>
               </TabsList>
             </Tabs>
-            <p className='text-muted-foreground text-xs'>
-              {data?.coverage_kind === 'active_probes'
-                ? t('Active checks every {{seconds}} seconds', {
-                    seconds: refreshIntervalMs / 1000,
-                  })
-                : t('Measured on live requests')}
-            </p>
+            <p className='text-muted-foreground text-xs'>{monitoringCadence}</p>
           </div>
           <div className='flex flex-wrap items-center gap-4'>
             {data && <StatusSummary data={data} />}
@@ -273,13 +287,7 @@ export function ServiceStatus(props: ServiceStatusProps) {
       <SectionPageLayout.Content>
         <div className='w-full'>
           <div className='text-muted-foreground mb-5 flex flex-wrap items-center justify-between gap-2 text-xs'>
-            <p>
-              {data?.coverage_kind === 'active_probes'
-                ? t('Availability and first-token latency from active checks.')
-                : t(
-                    'Availability and latency of the model groups your account can use, measured on live requests.'
-                  )}
-            </p>
+            <p>{monitoringDescription}</p>
             {statusQuery.dataUpdatedAt > 0 && (
               <p className='tabular-nums'>
                 {t('Updated {{time}} · refreshes every {{seconds}} seconds', {

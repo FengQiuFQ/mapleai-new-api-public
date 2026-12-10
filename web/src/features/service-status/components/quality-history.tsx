@@ -102,7 +102,13 @@ export const QualityHistory = memo(function QualityHistory(props: {
                       />
                     }
                   >
-                    <Icon className='size-3' aria-hidden='true' />
+                    <Icon
+                      className={cn(
+                        'size-3',
+                        event.status === 'healthy' && 'text-(--service-healthy)'
+                      )}
+                      aria-hidden='true'
+                    />
                     <span>{checkedAt}</span>
                   </PopoverTrigger>
                   <PopoverContent

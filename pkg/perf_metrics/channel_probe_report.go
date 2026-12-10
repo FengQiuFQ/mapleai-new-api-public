@@ -35,14 +35,13 @@ func (samples *probeStatusSamples) merge(other probeStatusSamples) {
 	samples.firstTokenMs = append(samples.firstTokenMs, other.firstTokenMs...)
 }
 
-// Cache facts continue to describe customer traffic. Availability and latency
-// describe independent probes; a tiny probe prompt cannot measure cache use.
+// Cache facts always describe customer traffic. Availability and timing use
+// real requests where present and independent probes during idle minutes.
 func probeStatusStats(samples probeStatusSamples, traffic ServiceStatusStats) ServiceStatusStats {
 	stats := statusStatsFromSamples([]model.ServiceStatusMetric{samples.ServiceStatusMetric})
-	// Active probes retain individual measurements, so their p50 need not use
-	// the coarse histogram bounds used for high-volume customer traffic.
-	stats.P50TtftMs = nil
-	if len(samples.firstTokenMs) > 0 {
+	// An all-probe set has exact measurements; mixed traffic retains the
+	// request-weighted histogram used by the passive monitor.
+	if len(samples.firstTokenMs) > 0 && int64(len(samples.firstTokenMs)) == samples.TtftCount {
 		slices.Sort(samples.firstTokenMs)
 		value := samples.firstTokenMs[(len(samples.firstTokenMs)-1)/2]
 		stats.P50TtftMs = &value
@@ -61,6 +60,7 @@ func probeSampleMetric(run model.ChannelProbeRun) probeStatusSamples {
 		return value
 	}
 	value.RequestCount = 1
+	value.FirstSampleAt, value.LastSampleAt = run.StartedAt, run.FinishedAt
 	if run.Status == "available" {
 		value.SuccessCount, value.LatencyCount, value.LatencySumMs = 1, 1, run.LatencyMs
 		value.LatencyHistogram = sampleHistogram(run.LatencyMs)
@@ -75,6 +75,10 @@ func probeSampleMetric(run model.ChannelProbeRun) probeStatusSamples {
 
 func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, now time.Time, result ServiceStatus) (ServiceStatus, error) {
 	probeInterval := operation_setting.GetChannelProbeIntervalSeconds()
+	result.Groups = slices.Clone(result.Groups)
+	for i := range result.Groups {
+		result.Groups[i].Buckets = slices.Clone(result.Groups[i].Buckets)
+	}
 	if result.Range == "90m" {
 		// The live view uses minute slots. Longer report ranges
 		// retain their aggregate widths so a month does not create 43,200 cells.
@@ -94,6 +98,27 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 	}
 	buckets := map[bucketKey]probeStatusSamples{}
 	current := map[string]probeStatusSamples{}
+	trafficBuckets := map[bucketKey]probeStatusSamples{}
+	currentTraffic := map[string]probeStatusSamples{}
+	rows, err := readServiceStatusSamples(ctx, siteID, result.WindowStart, now.Unix(), groups)
+	if err != nil {
+		return ServiceStatus{}, err
+	}
+	for _, row := range rows {
+		// Legacy hour/5-minute aggregates cannot establish minute observations.
+		if row.FirstSampleAt < row.BucketTs || row.LastSampleAt >= row.BucketTs+60 {
+			continue
+		}
+		key := bucketKey{row.Group, row.BucketTs}
+		value := trafficBuckets[key]
+		value.merge(probeStatusSamples{ServiceStatusMetric: row})
+		trafficBuckets[key] = value
+		if row.FirstSampleAt >= now.Unix()-probeInterval {
+			value = currentTraffic[row.Group]
+			value.merge(probeStatusSamples{ServiceStatusMetric: row})
+			currentTraffic[row.Group] = value
+		}
+	}
 	latest := map[string]int64{}
 	seen := map[string]map[int]bool{}
 	channels, err := model.CurrentProbeChannels(ctx, siteID, groups)
@@ -113,7 +138,6 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 			identificationGroups[group] = true
 		}
 	}
-	var coverageStart, dataThrough int64
 	err = model.WalkChannelProbeSamples(ctx, siteID, groups, model.ChannelProbeAvailability, min(result.WindowStart, now.Unix()-2*probeInterval-45), now.Unix(), func(sample model.ChannelProbeSample) {
 		if !availabilityGroups[sample.GroupName] {
 			return
@@ -123,15 +147,13 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		}
 		metric := probeSampleMetric(sample.ChannelProbeRun)
 		if sample.StartedAt >= result.WindowStart {
-			at := sample.StartedAt - sample.StartedAt%result.StepSeconds
-			key := bucketKey{sample.GroupName, at}
-			value := buckets[key]
-			value.merge(metric)
-			buckets[key] = value
-			if coverageStart == 0 || sample.StartedAt < coverageStart {
-				coverageStart = sample.StartedAt
+			minute := sample.StartedAt - sample.StartedAt%60
+			if trafficBuckets[bucketKey{sample.GroupName, minute}].RequestCount == 0 {
+				key := bucketKey{sample.GroupName, sample.StartedAt - sample.StartedAt%result.StepSeconds}
+				value := buckets[key]
+				value.merge(metric)
+				buckets[key] = value
 			}
-			dataThrough = max(dataThrough, sample.FinishedAt)
 		}
 		latest[sample.GroupName] = max(latest[sample.GroupName], sample.FinishedAt)
 		if sample.FinishedAt < now.Unix()-2*probeInterval {
@@ -157,15 +179,17 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 	if err != nil {
 		return ServiceStatus{}, err
 	}
-	result.CoverageKind, result.ProbeIntervalSeconds = "active_probes", probeInterval
+	// Choose the source per minute before rolling up longer ranges. One busy
+	// minute must not erase the idle checks from the rest of an hour or day.
+	for minute, sample := range trafficBuckets {
+		key := bucketKey{minute.group, minute.at - minute.at%result.StepSeconds}
+		value := buckets[key]
+		value.merge(sample)
+		buckets[key] = value
+	}
+	result.CoverageKind, result.ProbeIntervalSeconds = "hybrid", probeInterval
 	result.QualityIntervalSeconds = model.ChannelProbeIntelligenceInterval
 	result.CoverageStart, result.DataThrough = nil, nil
-	if coverageStart > 0 {
-		result.CoverageStart = &coverageStart
-	}
-	if dataThrough > 0 {
-		result.DataThrough = &dataThrough
-	}
 	var overall probeStatusSamples
 	qualityEnabled := operation_setting.GetMonitorSetting().IntelligenceEnabled
 	byName := map[string]*ServiceStatusGroup{}
@@ -175,9 +199,6 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		group.QualityHistory = nil
 		group.ActiveProbeEnabled = availabilityGroups[group.Group]
 		byName[group.Group] = group
-		if !availabilityGroups[group.Group] {
-			continue
-		}
 		var total probeStatusSamples
 		traffic := group.ServiceStatusStats
 		latestTraffic := traffic
@@ -186,20 +207,31 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		}
 		for j := range group.Buckets {
 			bucket := &group.Buckets[j]
-			sample := buckets[bucketKey{group.Group, bucket.Start}]
+			key := bucketKey{group.Group, bucket.Start}
+			sample := buckets[key]
 			bucket.ServiceStatusStats = probeStatusStats(sample, bucket.ServiceStatusStats)
 			bucket.Aggregated = sample.RequestCount > 0
 			total.merge(sample)
 		}
 		group.ServiceStatusStats = probeStatusStats(total, traffic)
 		overall.merge(total)
-		currentStats := probeStatusStats(current[group.Group], latestTraffic)
+		currentSample := currentTraffic[group.Group]
+		if currentSample.RequestCount == 0 && availabilityGroups[group.Group] {
+			currentSample = current[group.Group]
+		}
+		currentStats := probeStatusStats(currentSample, latestTraffic)
 		group.Current = &currentStats
-		if at := latest[group.Group]; at > 0 {
+		if at := max(latest[group.Group], currentSample.LastSampleAt); at > 0 {
 			group.LastProbeAt = &at
 		}
 	}
 	result.Overall = probeStatusStats(overall, result.Overall)
+	if overall.FirstSampleAt > 0 {
+		result.CoverageStart = &overall.FirstSampleAt
+	}
+	if overall.LastSampleAt > 0 {
+		result.DataThrough = &overall.LastSampleAt
+	}
 	if !qualityEnabled {
 		return result, nil
 	}

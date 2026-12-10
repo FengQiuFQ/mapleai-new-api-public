@@ -41,7 +41,8 @@ func flushLoop(ctx context.Context) {
 func flushCompletedBuckets() {
 	flushGroupNotificationHealth(time.Now().Unix())
 	currentBucket := bucketStart(time.Now().Unix())
-	flushServiceStatusSamples(currentBucket)
+	now := time.Now().Unix()
+	flushServiceStatusSamples(now - now%60)
 	hotBuckets.Range(func(key, value any) bool {
 		k := key.(bucketKey)
 		if k.bucketTs >= currentBucket {

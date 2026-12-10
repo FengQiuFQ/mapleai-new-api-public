@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Live requests first · idle checks every {{seconds}} seconds": "Live requests first · idle checks every {{seconds}} seconds",
+    "Availability and first-token latency from live requests, with automatic checks while idle.": "Availability and first-token latency from live requests, with automatic checks while idle.",
     "Custom amount gateway": "Custom amount gateway",
     "Custom amount maximum": "Custom amount maximum",
     "Custom amount minimum": "Custom amount minimum",

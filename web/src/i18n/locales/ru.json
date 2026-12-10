@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Live requests first · idle checks every {{seconds}} seconds": "Приоритет реальных запросов · проверка каждые {{seconds}} с при простое",
+    "Availability and first-token latency from live requests, with automatic checks while idle.": "Доступность и время до первого токена измеряются по реальным запросам; при простое выполняются автоматические проверки.",
     "Custom amount gateway": "Шлюз для произвольной суммы",
     "Custom amount maximum": "Максимальная произвольная сумма",
     "Custom amount minimum": "Минимальная произвольная сумма",
