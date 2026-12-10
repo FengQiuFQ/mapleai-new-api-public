@@ -43,6 +43,7 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	settings := operation_setting.GetMonitorSetting()
 	previousSettings := *settings
 	settings.IntelligenceEnabled = true
+	settings.AutoTestChannelMinutes = 5
 	previousCatalog := config.GlobalConfig.ExportAllConfigs()["group_catalog.entries"]
 	t.Cleanup(func() {
 		model.DB = previous
@@ -84,6 +85,7 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	require.NoError(t, err)
 	require.Equal(t, "active_probes", result.CoverageKind)
 	require.EqualValues(t, 60, result.StepSeconds)
+	require.EqualValues(t, 300, result.ProbeIntervalSeconds)
 	require.EqualValues(t, 7200, result.QualityIntervalSeconds)
 	group := result.Groups[0]
 	require.Len(t, group.Buckets, 90)
@@ -110,9 +112,20 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	for _, private := range []string{"private-provider-fixture", "private-credential-fixture", "private-model-fixture", "channel_id", "fingerprint", "dispatch_id", "base_url"} {
 		require.NotContains(t, string(encoded), private)
 	}
-	stale, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6200, 0), base)
+	fresh, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6200, 0), base)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, fresh.Groups[0].Current.RequestCount, "evidence remains current between configured checks")
+	stale, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6663, 0), base)
 	require.NoError(t, err)
 	require.Zero(t, stale.Groups[0].Current.RequestCount)
+	settings.AutoTestChannelMinutes = 1440
+	longInterval, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(60000, 0), base)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, longInterval.Groups[0].Current.RequestCount, "current evidence can precede the selected history window")
+	require.Zero(t, longInterval.Groups[0].RequestCount)
+	require.Nil(t, longInterval.CoverageStart)
+	require.Nil(t, longInterval.DataThrough)
+	settings.AutoTestChannelMinutes = 5
 	channelSettings := channel.GetOtherSettings()
 	no := false
 	channelSettings.ModelDetectionEnabled = &no

@@ -9185,6 +9185,12 @@
     "API Address": "API Address",
     "Public address for model requests and client configurations. Uses the server address when empty.": "Public address for model requests and client configurations. Uses the server address when empty.",
     "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments",
-    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result."
+    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.",
+    "Active checks every {{seconds}} seconds": "Active checks every {{seconds}} seconds",
+    "Updated {{time}} · refreshes every {{seconds}} seconds": "Updated {{time}} · refreshes every {{seconds}} seconds",
+    "Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.": "Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.",
+    "Interval must be between 1 and 1440 minutes": "Interval must be between 1 and 1440 minutes",
+    "The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.": "The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.",
+    "All usable groups are included automatically.": "All usable groups are included automatically."
   }
 }

@@ -49,17 +49,22 @@ function formItemOf(control: HTMLElement) {
 }
 
 describe('channel health layout', () => {
-  it('nests only the test mode and interval under the scheduled channel tests switch', () => {
+  it('keeps the shared interval outside the legacy scheduled test options', () => {
     show()
     const options = screen.getByRole('group', {
       name: 'Scheduled test options',
     })
     expect(within(options).getByRole('combobox')).toBeVisible()
     expect(
-      within(options).getByRole('spinbutton', {
+      screen.getByRole('spinbutton', {
         name: 'Test interval (minutes)',
       })
     ).toBeVisible()
+    expect(
+      within(options).queryByRole('spinbutton', {
+        name: 'Test interval (minutes)',
+      })
+    ).not.toBeInTheDocument()
     expect(
       within(options).queryByRole('spinbutton', {
         name: 'Channel test concurrency',

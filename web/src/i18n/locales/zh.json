@@ -9185,6 +9185,12 @@
     "API Address": "API 调用地址",
     "Public address for model requests and client configurations. Uses the server address when empty.": "用于模型调用和客户端配置的公开地址，留空时使用站点地址。",
     "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "请输入完整的 HTTP(S) 域名地址，不含凭据、路径、查询参数或片段",
-    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "每轮拿到首个有效样本即停止；零样本最多重测 3 次，不符最多复测 2 次，优先采用相符结果。"
+    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "每轮拿到首个有效样本即停止；零样本最多重测 3 次，不符最多复测 2 次，优先采用相符结果。",
+    "Active checks every {{seconds}} seconds": "每 {{seconds}} 秒主动检测",
+    "Updated {{time}} · refreshes every {{seconds}} seconds": "更新于 {{time}} · 每 {{seconds}} 秒刷新",
+    "Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.": "按设置的间隔，使用各渠道的测试模型主动检测。结果用于服务状态和分组自动显示。",
+    "Interval must be between 1 and 1440 minutes": "间隔须为 1 至 1440 分钟的整数",
+    "The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.": "渠道变动后自动更新分组链。已配置的分组保留优先顺序，其余可用分组自动加入。",
+    "All usable groups are included automatically.": "自动纳入所有可用分组。"
   }
 }

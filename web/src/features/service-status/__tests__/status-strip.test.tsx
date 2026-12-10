@@ -40,6 +40,9 @@ const buckets: ServiceStatusBucket[] = [
     success_count: 20,
     avg_latency_ms: 1200,
     avg_ttft_ms: 300,
+    p50_ttft_ms: 300,
+    latency_sample_count: 20,
+    ttft_sample_count: 20,
   },
   {
     start: start + 2 * step,
@@ -66,15 +69,15 @@ function renderStrip() {
 }
 
 describe('StatusStrip', () => {
-  it('names every period with its time span, health, availability and request count', () => {
+  it('names measured periods with their time, health, availability and first token only', () => {
     const segments = renderStrip()
 
     expect(segments).toHaveLength(3)
     expect(segments[0]).toHaveAccessibleName(
-      '09-14 11:10 – 11:15, No data, No requests'
+      '09-14 11:10 – 11:15, No data, Availability —, First token —'
     )
     expect(segments[1]).toHaveAccessibleName(
-      '09-14 11:15 – 11:20, Healthy, Availability 100%, Requests 20'
+      '09-14 11:15 – 11:20, Healthy, Availability 100%, First token 300ms'
     )
   })
 
@@ -82,7 +85,7 @@ describe('StatusStrip', () => {
     const segments = renderStrip()
 
     expect(segments[2]).toHaveAccessibleName(
-      '09-14 11:20 – 11:22, Down, Availability 20%, Requests 5'
+      '09-14 11:20 – 11:22, Down, Availability 20%, First token —'
     )
   })
 
@@ -125,7 +128,12 @@ describe('StatusStrip', () => {
     const user = userEvent.setup()
     const segments = renderStrip()
     await user.click(segments[1])
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('100%')
+    const tooltip = await screen.findByRole('tooltip')
+    expect(tooltip).toHaveTextContent('Availability 100%')
+    expect(tooltip).toHaveTextContent('First token 300ms')
+    expect(tooltip).not.toHaveTextContent(
+      /requests|latency samples|first-token samples/i
+    )
     await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()

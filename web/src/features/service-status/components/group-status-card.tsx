@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { GroupFreeFastBadge } from '@/components/fast-badge'
@@ -30,6 +31,7 @@ import { formatPercent } from '@/lib/format'
 import type { FreeFastSchedule } from '@/lib/free-fast'
 import { GROUP_PLATFORM_INFO, type GroupPlatform } from '@/lib/group-provider'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { cn } from '@/lib/utils'
 
 import {
   getAvailability,
@@ -61,6 +63,13 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
   const latest = getLatestMeasuredStats(props.group)
   const health = getServiceHealth(latest)
   const availability = getAvailability(latest)
+  const buckets = useMemo(
+    () =>
+      props.group.buckets
+        .filter((bucket) => getAvailability(bucket) != null)
+        .slice(-30),
+    [props.group.buckets]
+  )
   const ratio = Number(props.ratio)
   const showRatio = props.ratio != null && Number.isFinite(ratio)
   const label = props.label || props.group.group
@@ -113,7 +122,10 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
             variant={SERVICE_HEALTH_BADGE_VARIANT[health]}
             copyable={false}
             type='text'
-            className='shrink-0 pt-0.5'
+            className={cn(
+              'shrink-0 pt-0.5',
+              health === 'healthy' && 'text-(--service-healthy)'
+            )}
           />
         </div>
       </div>
@@ -130,57 +142,44 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
         />
       </dl>
 
-      {props.activeProbes ? (
+      {props.activeProbes && (
         <p className='text-muted-foreground mb-3 text-[11px] tabular-nums'>
           {t('Latest check')} ·{' '}
           {props.group.last_probe_at
             ? dayjs.unix(props.group.last_probe_at).format('HH:mm:ss')
             : '—'}
         </p>
-      ) : (
-        <p className='text-muted-foreground mb-3 flex flex-wrap justify-between gap-1 text-[11px]'>
-          <span>
-            {t(props.activeProbes ? 'Latest check' : 'Latest time window')} ·{' '}
-            {t('{{count}} latency samples', {
-              count: latest.latency_sample_count ?? 0,
-            })}
-          </span>
-        </p>
       )}
 
-      <div className='mt-auto border-t pt-4'>
-        <div className='text-muted-foreground mb-2 flex items-center justify-between gap-2 text-xs'>
-          <span>
-            {props.activeProbes
-              ? t('Recent {{count}} records', {
-                  count: props.group.buckets.length,
-                })
-              : t('{{count}} time windows', {
-                  count: props.group.buckets.length,
-                })}
-          </span>
-          <span className='tabular-nums'>
-            {props.activeProbes
-              ? t('Refresh in {{seconds}}s', {
+      {buckets.length > 0 && (
+        <div className='mt-auto border-t pt-4'>
+          <div className='text-muted-foreground mb-2 flex items-center justify-between gap-2 text-xs'>
+            <span>
+              {t('Recent {{count}} records', { count: buckets.length })}
+            </span>
+            {props.activeProbes && (
+              <span className='tabular-nums'>
+                {t('Refresh in {{seconds}}s', {
                   seconds: props.countdownSeconds ?? 60,
-                })
-              : t('{{count}} requests', { count: props.group.request_count })}
-          </span>
+                })}
+              </span>
+            )}
+          </div>
+          <StatusStrip
+            group={props.group.group}
+            buckets={buckets}
+            stepSeconds={props.stepSeconds}
+            windowEnd={props.windowEnd}
+          />
+          <div
+            aria-hidden='true'
+            className='text-muted-foreground mt-1.5 flex justify-between text-[11px]'
+          >
+            <span>{t('Past')}</span>
+            <span>{t('Now')}</span>
+          </div>
         </div>
-        <StatusStrip
-          group={props.group.group}
-          buckets={props.group.buckets}
-          stepSeconds={props.stepSeconds}
-          windowEnd={props.windowEnd}
-        />
-        <div
-          aria-hidden='true'
-          className='text-muted-foreground mt-1.5 flex justify-between text-[11px]'
-        >
-          <span>{t('Past')}</span>
-          <span>{t('Now')}</span>
-        </div>
-      </div>
+      )}
       <QualityHistory
         enabled={props.group.quality_enabled}
         events={props.group.quality_history}

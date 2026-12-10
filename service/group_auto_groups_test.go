@@ -47,6 +47,19 @@ func TestGetRequestAutoGroupsInheritedListIsNotLimited(t *testing.T) {
 	assert.Equal(t, []string{"vip", "default", "svip"}, groups)
 }
 
+func TestInheritedAutoGroupsFollowUsableGroupChangesWithoutRewritingPriority(t *testing.T) {
+	configureRequestAutoGroupsTest(t)
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["vip"]`))
+	ctx := newRequestAutoGroupsContext()
+	assert.Equal(t, []string{"vip", "default", "svip"}, GetRequestAutoGroups(ctx, "default"))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","svip":"SVIP","new-route":"New"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1,"svip":1,"new-route":1}`))
+	assert.Equal(t, []string{"default", "new-route", "svip"}, GetRequestAutoGroups(ctx, "default"))
+	assert.JSONEq(t, `["vip"]`, setting.AutoGroups2JsonString(), "automatic updates preserve administrator priority")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"svip"})
+	assert.Equal(t, []string{"svip"}, GetRequestAutoGroups(ctx, "default"), "explicit token choices stay explicit")
+}
+
 func TestGetRequestAutoGroupsFiltersBeforeApplyingCurrentLimit(t *testing.T) {
 	configureRequestAutoGroupsTest(t)
 	ctx := newRequestAutoGroupsContext()

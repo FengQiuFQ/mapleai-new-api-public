@@ -307,6 +307,10 @@ describe('request policy settings', () => {
     expect(active).not.toBeChecked()
     expect(identification).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(active)
+    const interval = screen.getByRole('spinbutton', {
+      name: 'Test interval (minutes)',
+    })
+    fireEvent.change(interval, { target: { value: '3' } })
     expect(identification).not.toHaveAttribute('aria-disabled', 'true')
     expect(
       screen.queryByRole('group', { name: 'Scheduled test options' })
@@ -325,6 +329,7 @@ describe('request policy settings', () => {
           options: {
             'monitor_setting.active_monitor_enabled': 'true',
             'monitor_setting.intelligence_enabled': 'true',
+            'monitor_setting.auto_test_channel_minutes': '3',
           },
         }
       )

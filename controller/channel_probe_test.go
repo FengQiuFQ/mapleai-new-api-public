@@ -29,6 +29,7 @@ func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *te
 	settings := operation_setting.GetMonitorSetting()
 	previous := *settings
 	settings.ActiveMonitorEnabled = true
+	settings.AutoTestChannelMinutes = 2
 	t.Cleanup(func() { *settings = previous })
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{}`, "group_catalog.auto_hidden": `{}`}))
 	db := model.DB
@@ -48,7 +49,7 @@ func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *te
 		require.NoError(t, model.FinishChannelProbe(ctx, run))
 	}
 	for elapsed := int64(0); elapsed <= 600; elapsed += 30 {
-		if elapsed%60 == 0 {
+		if elapsed%120 == 0 {
 			write(anchor+elapsed, "unavailable")
 		}
 		require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+elapsed))
@@ -57,13 +58,31 @@ func TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic(t *te
 	require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+720))
 	require.False(t, service.IsGroupPubliclyVisible("default"), "a gap preserves hiding and interrupts a recovery streak")
 	for elapsed := int64(0); elapsed <= 120; elapsed += 30 {
-		if elapsed%60 == 0 {
+		if elapsed%120 == 0 {
 			write(anchor+750+elapsed, "available")
 		}
 		require.NoError(t, service.RefreshGroupVisibility(ctx, anchor+750+elapsed))
 		require.Equal(t, elapsed < 120, system_setting.IsGroupAutomaticallyHidden("0:default"))
 	}
 	require.True(t, service.IsGroupPubliclyVisible("default"))
+}
+
+func TestAvailabilityProbeIntervalFollowsAdministratorSetting(t *testing.T) {
+	settings := operation_setting.GetMonitorSetting()
+	previous := *settings
+	t.Cleanup(func() { *settings = previous })
+	for _, tc := range []struct {
+		minutes float64
+		want    time.Duration
+	}{
+		{0, 2 * time.Minute},
+		{2, 2 * time.Minute},
+		{5, 5 * time.Minute},
+	} {
+		settings.AutoTestChannelMinutes = tc.minutes
+		require.Equal(t, tc.want, (channelProbeHandler{kind: model.ChannelProbeAvailability}).Interval())
+		require.Equal(t, 2*time.Hour, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
+	}
 }
 
 func TestChannelProbeResponseRequiresSuccessfulTerminalAnswer(t *testing.T) {

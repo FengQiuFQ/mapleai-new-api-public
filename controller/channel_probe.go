@@ -137,7 +137,7 @@ func (h channelProbeHandler) Interval() time.Duration {
 	if h.kind == model.ChannelProbeIntelligence {
 		return time.Duration(model.ChannelProbeIntelligenceInterval) * time.Second
 	}
-	return time.Minute
+	return time.Duration(operation_setting.GetChannelProbeIntervalSeconds()) * time.Second
 }
 func (h channelProbeHandler) ScheduleFromStart() bool { return true }
 func (h channelProbeHandler) ScheduleAligned() bool   { return h.kind == model.ChannelProbeIntelligence }
@@ -153,11 +153,10 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
 		return
 	}
-	interval := int64(60)
+	interval := operation_setting.GetChannelProbeIntervalSeconds()
 	concurrency := operation_setting.GetMonitorSetting().ChannelTestConcurrency
 	if h.kind == model.ChannelProbeAvailability {
-		// Availability has a one-minute cadence independent of the legacy
-		// bulk-test worker setting. Keep network fan-out bounded.
+		// Keep availability network fan-out bounded independently of cadence.
 		concurrency = min(max(concurrency, len(channels)), 128)
 	}
 	if h.kind == model.ChannelProbeIntelligence {

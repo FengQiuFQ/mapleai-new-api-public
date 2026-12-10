@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! go test -json -count=2 -timeout=8m -run '^TestChannelProbeDatabaseMatrix$' ./model > monitor-model.jsonl; then
+          if ! go test -json -count=2 -timeout=8m -run '^(TestChannelProbeDatabaseMatrix|TestRequestPolicyDatabaseMatrix)$' ./model > monitor-model.jsonl; then
             cat monitor-model.jsonl
             exit 1
           fi
@@ -89,7 +89,7 @@ jobs:
             fi
           done
       - name: Check aligned scheduling, protocol selection and GPT category boundaries
-        run: go test -count=1 -timeout=8m -run 'TestChannelProbe|TestSystemTaskScheduler' ./controller ./model ./service
+        run: go test -count=1 -timeout=8m -run 'TestChannelProbe|TestAvailabilityProbeInterval|TestSystemTaskScheduler|Test.*AutoGroup' ./controller ./model ./service
       - name: Check model fingerprint reference parity and sampling bounds
         run: go test -count=1 -timeout=8m ./pkg/modelfingerprint
       - name: Require two actual passes on every database
@@ -105,7 +105,7 @@ jobs:
               counts = collections.Counter(event['Test'] for event in events if event.get('Action') == 'pass' and event.get('Test'))
               required = ['TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic']
               if name == 'monitor-model.jsonl':
-                  required = [f'TestChannelProbeDatabaseMatrix/{dialect}' for dialect in ['sqlite', 'mysql', 'postgres']]
+                  required = [f'{test}/{dialect}' for test in ['TestChannelProbeDatabaseMatrix', 'TestRequestPolicyDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']]
               elif name.startswith('monitor-report-'):
                   required = ['TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity']
               assert all(counts[test] == 2 for test in required), (name, counts)

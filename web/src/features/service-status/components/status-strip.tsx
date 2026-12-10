@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -25,8 +25,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { formatLatency } from '@/features/performance-metrics/lib/format'
-import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber, formatPercent } from '@/lib/format'
+import { formatPercent } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import {
@@ -48,12 +47,11 @@ interface StatusStripProps {
 /**
  * Status history of one group, oldest first. The strip is a single tab stop
  * (the newest period); arrow keys, Home and End move between periods. Every
- * period carries its time span, health, availability and request count as
+ * period carries its time span, health, availability and first token as
  * text, so colour is never the only signal.
  */
-export function StatusStrip(props: StatusStripProps) {
-  const { t, i18n } = useTranslation()
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+export const StatusStrip = memo(function StatusStrip(props: StatusStripProps) {
+  const { t } = useTranslation()
   const segmentRefs = useRef<(HTMLLIElement | null)[]>([])
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null)
   const [pinnedIndex, setPinnedIndex] = useState<number | null>(null)
@@ -63,6 +61,7 @@ export function StatusStrip(props: StatusStripProps) {
   const activeIndex = Math.min(focusedIndex ?? lastIndex, lastIndex)
 
   useEffect(() => {
+    if (openIndex == null) return
     const dismiss = () => {
       setPinnedIndex(null)
       setOpenIndex(null)
@@ -86,7 +85,7 @@ export function StatusStrip(props: StatusStripProps) {
       document.removeEventListener('keydown', escape)
       window.removeEventListener('scroll', dismiss, true)
     }
-  }, [])
+  }, [openIndex])
 
   const handleKeyDown = (event: KeyboardEvent<HTMLOListElement>) => {
     let next: number
@@ -131,32 +130,10 @@ export function StatusStrip(props: StatusStripProps) {
           bucket.start,
           Math.min(bucket.start + props.stepSeconds, props.windowEnd)
         )
-        const details =
-          availability == null
-            ? [t(bucket.aggregated === false ? 'No samples' : 'No requests')]
-            : [
-                `${t('Availability')} ${formatPercent(availability)}`,
-                `${t('Requests')} ${formatNumber(bucket.request_count, locale)}`,
-              ]
-        if ((bucket.latency_sample_count ?? 0) > 0) {
-          details.push(
-            t('{{count}} latency samples', {
-              count: bucket.latency_sample_count,
-            })
-          )
-        }
-        if ((bucket.ttft_sample_count ?? 0) > 0) {
-          details.push(
-            t('{{count}} first-token samples', {
-              count: bucket.ttft_sample_count,
-            })
-          )
-        }
-        if (bucket.p50_ttft_ms != null) {
-          details.push(
-            `${t('First token')} ${formatLatency(bucket.p50_ttft_ms)}`
-          )
-        }
+        const details = [
+          `${t('Availability')} ${availability == null ? '—' : formatPercent(availability)}`,
+          `${t('First token')} ${formatLatency(bucket.p50_ttft_ms ?? Number.NaN)}`,
+        ]
         return (
           <Tooltip
             key={bucket.start}
@@ -231,4 +208,4 @@ export function StatusStrip(props: StatusStripProps) {
       })}
     </ol>
   )
-}
+})

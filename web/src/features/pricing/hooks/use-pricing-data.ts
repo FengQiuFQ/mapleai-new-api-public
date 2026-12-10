@@ -40,14 +40,16 @@ export function usePricingData(enabled = true) {
         ).data
       ),
     staleTime: 60_000,
+    refetchInterval: 60_000,
     enabled,
     meta: { errorToast: false },
   })
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['pricing'],
+    queryKey: ['pricing', actor],
     queryFn: async () => requireServerSuccess(await getPricing()),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
     enabled,
   })
 

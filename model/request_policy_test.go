@@ -92,6 +92,12 @@ func TestRequestPolicyDatabaseMatrix(t *testing.T) {
 			LoadOptionsFromDatabase()
 			assert.Equal(t, "strict", CurrentRequestPolicy().Affinity.SessionMode)
 			assert.Equal(t, rules, CurrentRequestPolicy().Options["channel_affinity_setting.rules"], "a global mode never rewrites rule fields")
+			require.NoError(t, UpdateRequestPolicyOptions(map[string]string{"monitor_setting.active_monitor_enabled": "true", "monitor_setting.auto_test_channel_minutes": "3"}))
+			assert.EqualValues(t, 180, operation_setting.GetChannelProbeIntervalSeconds())
+			for _, value := range []string{"0", "1.5", "1441"} {
+				assert.Error(t, UpdateRequestPolicyOptions(map[string]string{"monitor_setting.auto_test_channel_minutes": value}))
+				assert.EqualValues(t, 180, operation_setting.GetChannelProbeIntervalSeconds())
+			}
 			snapshot := CurrentRequestPolicy()
 			assert.Error(t, UpdateRequestPolicyOptions(map[string]string{"channel_affinity_setting.session_mode": "unknown"}))
 			assert.Same(t, snapshot, CurrentRequestPolicy())

@@ -27,8 +27,10 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import { actorScope } from '@/hooks/use-actor-scope'
 import en from '@/i18n/locales/en.json'
 import zh from '@/i18n/locales/zh.json'
+import { useAuthStore } from '@/stores/auth-store'
 import {
   DEFAULT_CURRENCY_CONFIG,
   useSystemConfigStore,
@@ -112,7 +114,7 @@ beforeEach(async () => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['status'], {}, { updatedAt: Date.now() + 60_000 })
   client.setQueryData(
-    ['pricing'],
+    ['pricing', actorScope(useAuthStore.getState().auth)],
     { data: [], vendors: [] },
     { updatedAt: Date.now() + 60_000 }
   )
@@ -379,7 +381,7 @@ test.each([
 ])(
   'task expression $tier shows its recorded unit price',
   ({ expression, tier, expected }) => {
-    client.setQueryData(['pricing'], {
+    client.setQueryData(['pricing', actorScope(useAuthStore.getState().auth)], {
       data: [
         {
           model_name: 'wan2.5-i2v-preview',
@@ -408,7 +410,7 @@ test.each([
 )
 
 test('task log prices use localized unit labels from pricing metadata', async () => {
-  client.setQueryData(['pricing'], {
+  client.setQueryData(['pricing', actorScope(useAuthStore.getState().auth)], {
     data: [
       {
         model_name: 'wan2.5-i2v-preview',
@@ -437,7 +439,7 @@ test('task log prices use localized unit labels from pricing metadata', async ()
 })
 
 test('task log prices select the executing provider’s schema', () => {
-  client.setQueryData(['pricing'], {
+  client.setQueryData(['pricing', actorScope(useAuthStore.getState().auth)], {
     data: [
       {
         model_name: 'wan2.5-i2v-preview',
@@ -476,15 +478,20 @@ test.each(['missing schema', 'unsupported expression', 'unknown tier'])(
   'task pricing with %s preserves the saved tier without guessing prices',
   (scenario) => {
     if (scenario !== 'missing schema') {
-      client.setQueryData(['pricing'], {
-        data: [
-          {
-            model_name: 'wan2.5-i2v-preview',
-            billing_usage_schema: { clips: { type: 'number', unit: 'count' } },
-          },
-        ],
-        vendors: [],
-      })
+      client.setQueryData(
+        ['pricing', actorScope(useAuthStore.getState().auth)],
+        {
+          data: [
+            {
+              model_name: 'wan2.5-i2v-preview',
+              billing_usage_schema: {
+                clips: { type: 'number', unit: 'count' },
+              },
+            },
+          ],
+          vendors: [],
+        }
+      )
     }
     const expression =
       scenario === 'unsupported expression'

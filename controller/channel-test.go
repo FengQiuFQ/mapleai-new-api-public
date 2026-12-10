@@ -620,7 +620,7 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 		service.MapleResetChannelCircuit(channel.Id)
 	}
 	var firstTokenMs *int64
-	if isStream && info.FirstResponseTime.After(info.StartTime) {
+	if isStream && !info.FirstResponseTime.Before(info.StartTime) {
 		value := info.FirstResponseTime.Sub(info.StartTime).Milliseconds()
 		firstTokenMs = &value
 	}

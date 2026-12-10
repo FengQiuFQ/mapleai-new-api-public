@@ -102,7 +102,7 @@ export function getServiceHealthLabel(
 
 /** Theme tokens only; every use is paired with a text label. */
 export const SERVICE_HEALTH_SEGMENT_CLASS: Record<ServiceHealth, string> = {
-  healthy: 'bg-success',
+  healthy: 'bg-(--service-healthy)',
   degraded: 'bg-warning',
   down: 'bg-destructive',
   no_data: 'bg-muted-foreground/15',

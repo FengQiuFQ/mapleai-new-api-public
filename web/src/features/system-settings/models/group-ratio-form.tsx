@@ -354,7 +354,7 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                   </FormControl>
                   <FormDescription>
                     {t(
-                      'Priority order for tokens in the auto group. The system tries groups from top to bottom.'
+                      'The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.'
                     )}
                   </FormDescription>
                   <FormMessage />
