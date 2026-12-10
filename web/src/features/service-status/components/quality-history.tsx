@@ -49,7 +49,7 @@ export const QualityHistory = memo(function QualityHistory(props: {
   )
   return (
     <section
-      className='mt-4 border-t pt-3'
+      className='row-start-5 mt-4 self-start border-t pt-3'
       aria-label={t('Real-time model integrity monitoring')}
     >
       <div className='text-muted-foreground mb-2 flex items-center justify-between gap-2 text-xs'>

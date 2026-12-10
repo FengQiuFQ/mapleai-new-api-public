@@ -78,9 +78,9 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
   return (
     <Card
       size='sm'
-      className='h-full gap-0 overflow-hidden rounded-lg px-5 py-5 shadow-none'
+      className='row-span-5 grid h-full min-w-0 grid-cols-1 grid-rows-subgrid gap-0 overflow-hidden rounded-lg px-5 py-5 shadow-none'
     >
-      <div className='flex items-start justify-between gap-3 border-b pb-4'>
+      <div className='row-start-1 flex items-start justify-between gap-3 border-b pb-4'>
         <div
           aria-hidden='true'
           className='bg-muted flex size-11 shrink-0 items-center justify-center rounded-lg border'
@@ -130,7 +130,7 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
         </div>
       </div>
 
-      <dl className='grid grid-cols-2 gap-3 py-6'>
+      <dl className='row-start-2 grid grid-cols-2 gap-3 py-6'>
         <GroupMetric
           label={t('Availability')}
           value={availability == null ? '—' : formatPercent(availability)}
@@ -143,7 +143,7 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
       </dl>
 
       {props.activeProbes && (
-        <p className='text-muted-foreground mb-3 text-[11px] tabular-nums'>
+        <p className='text-muted-foreground row-start-3 mb-3 text-[11px] tabular-nums'>
           {t('Latest check')} ·{' '}
           {props.group.last_probe_at
             ? dayjs.unix(props.group.last_probe_at).format('HH:mm:ss')
@@ -152,7 +152,7 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
       )}
 
       {buckets.length > 0 && (
-        <div className='mt-auto border-t pt-4'>
+        <div className='row-start-4 self-start border-t pt-4'>
           <div className='text-muted-foreground mb-2 flex items-center justify-between gap-2 text-xs'>
             <span>
               {t('Recent {{count}} records', { count: buckets.length })}

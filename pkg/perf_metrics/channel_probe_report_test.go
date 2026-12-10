@@ -66,7 +66,7 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 		require.NoError(t, err)
 		require.True(t, claimed)
 		run.Status, run.FinishedAt, run.LatencyMs = status, at+1, 250
-		first := int64(100)
+		first := int64(1237)
 		run.FirstTokenMs = &first
 		if kind == model.ChannelProbeIntelligence {
 			confidence := .96
@@ -101,7 +101,13 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	require.EqualValues(t, 1, group.Current.RequestCount)
 	require.Zero(t, group.Current.SuccessCount)
 	require.Equal(t, cache, *group.CacheRate)
-	require.EqualValues(t, 100, *group.P50TtftMs)
+	require.EqualValues(t, 1237, *group.P50TtftMs)
+	require.EqualValues(t, 1237, *group.Buckets[88].P50TtftMs)
+	require.EqualValues(t, 1237, *result.Overall.P50TtftMs)
+	require.Nil(t, group.Current.P50TtftMs, "a failed probe is not a first-token sample")
+	healthy, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6030, 0), base)
+	require.NoError(t, err)
+	require.EqualValues(t, 1237, *healthy.Groups[0].Current.P50TtftMs)
 	require.Equal(t, "suspect", group.QualityStatus)
 	require.Len(t, group.QualityHistory, 1)
 	require.Equal(t, "gpt-4o", group.QualityHistory[0].CandidateModel)
@@ -144,4 +150,41 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	require.NoError(t, err)
 	require.False(t, claude.Groups[0].QualityEnabled)
 	require.Empty(t, claude.Groups[0].QualityHistory)
+}
+
+func TestProbeFirstTokenUsesRawSamplesInsteadOfHistogramBounds(t *testing.T) {
+	value := int64(1237)
+	for _, tc := range []struct {
+		name     string
+		values   []int64
+		expected int64
+	}{
+		{name: "single measurement", values: []int64{1237}, expected: 1237},
+		{name: "median differs from average and histogram", values: []int64{5999, 1237, 2501}, expected: 2501},
+		{name: "even sample count keeps nearest-rank p50", values: []int64{2999, 1237}, expected: 1237},
+		{name: "zero is a measured value", values: []int64{0}, expected: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			samples := probeStatusSamples{}
+			for _, ms := range tc.values {
+				samples.merge(probeSampleMetric(model.ChannelProbeRun{Status: "available", FirstTokenMs: &ms}))
+			}
+			// Failed and non-streaming checks must never create timing samples.
+			samples.merge(probeSampleMetric(model.ChannelProbeRun{Status: "unavailable", FirstTokenMs: &value}))
+			samples.merge(probeSampleMetric(model.ChannelProbeRun{Status: "available"}))
+			stats := probeStatusStats(samples, ServiceStatusStats{})
+			require.NotNil(t, stats.P50TtftMs)
+			require.EqualValues(t, tc.expected, *stats.P50TtftMs)
+			require.EqualValues(t, len(tc.values), stats.TtftSampleCount)
+		})
+	}
+	t.Run("no timing samples", func(t *testing.T) {
+		samples := probeSampleMetric(model.ChannelProbeRun{Status: "available"})
+		samples.merge(probeSampleMetric(model.ChannelProbeRun{Status: "unavailable", FirstTokenMs: &value}))
+		samples.merge(probeSampleMetric(model.ChannelProbeRun{Status: "running", FirstTokenMs: &value}))
+		samples.merge(probeSampleMetric(model.ChannelProbeRun{Status: "unsupported", FirstTokenMs: &value}))
+		stats := probeStatusStats(samples, ServiceStatusStats{})
+		require.Nil(t, stats.P50TtftMs)
+		require.Zero(t, stats.TtftSampleCount)
+	})
 }
