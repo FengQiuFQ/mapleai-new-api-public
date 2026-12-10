@@ -247,6 +247,80 @@ func TestMapleWriteRelayErrorByProtocol(t *testing.T) {
 	}
 }
 
+func TestMapleBalanceErrorByProtocol(t *testing.T) {
+	mapleShieldTestSetup(t)
+	for _, tc := range []struct {
+		name    string
+		err     *types.NewAPIError
+		status  int
+		balance bool
+	}{
+		{"wallet balance", types.NewErrorWithStatusCode(errors.New("Insufficient balance"), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden), http.StatusForbidden, true},
+		{"key pre-consume quota", types.NewErrorWithStatusCode(errors.New("API key quota is insufficient"), types.ErrorCodePreConsumeTokenQuotaFailed, http.StatusForbidden), http.StatusForbidden, true},
+		{"other permission error", types.NewErrorWithStatusCode(errors.New("Access denied"), types.ErrorCodeAccessDenied, http.StatusForbidden), http.StatusForbidden, false},
+		{"provider balance is not caller balance", upstreamError(t, http.StatusPaymentRequired, `{"error":{"message":"quota exhausted at relay-a.test","code":"INSUFFICIENT_BALANCE"}}`), http.StatusServiceUnavailable, false},
+	} {
+		for _, format := range []types.RelayFormat{types.RelayFormatClaude, types.RelayFormatGemini} {
+			for _, streaming := range []bool{false, true} {
+				mode := "json"
+				if streaming {
+					mode = "mid-stream"
+				}
+				t.Run(tc.name+"/"+string(format)+"/"+mode, func(t *testing.T) {
+					recorder := httptest.NewRecorder()
+					c, _ := gin.CreateTestContext(recorder)
+					c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+					c.Set(common.RequestIdKey, "req-balance")
+					c.Header("Content-Type", "text/event-stream")
+					const prefix = "data: {}\n\n"
+					if streaming {
+						_, err := c.Writer.WriteString(prefix)
+						require.NoError(t, err)
+					}
+					MapleWriteRelayError(c, format, nil, tc.err)
+					body := recorder.Body.Bytes()
+					if streaming {
+						assert.Equal(t, http.StatusOK, recorder.Code)
+						assert.Contains(t, recorder.Header().Get("Content-Type"), "text/event-stream")
+						frame := []byte(strings.TrimPrefix(string(body), prefix))
+						assert.True(t, MapleIsErrorFrame(frame))
+						if format == types.RelayFormatClaude {
+							assert.True(t, strings.HasPrefix(string(frame), "event: error\ndata: "))
+						}
+						body = mapleFramePayload(frame)
+					} else {
+						assert.Equal(t, tc.status, recorder.Code)
+						assert.Contains(t, recorder.Header().Get("Content-Type"), "application/json")
+					}
+					require.True(t, gjson.ValidBytes(body))
+					assert.Contains(t, gjson.GetBytes(body, "error.message").String(), "req-balance")
+					assert.NotContains(t, string(body), "relay-a")
+					if format == types.RelayFormatClaude {
+						assert.Equal(t, "error", gjson.GetBytes(body, "type").String())
+						if tc.balance {
+							assert.Equal(t, "permission_error", gjson.GetBytes(body, "error.type").String())
+							assert.Equal(t, "INSUFFICIENT_BALANCE", gjson.GetBytes(body, "error.code").String())
+						} else {
+							assert.False(t, gjson.GetBytes(body, "error.code").Exists())
+						}
+					} else {
+						assert.Equal(t, gjson.Number, gjson.GetBytes(body, "error.code").Type)
+						assert.Equal(t, int64(tc.status), gjson.GetBytes(body, "error.code").Int())
+						if tc.balance {
+							assert.Equal(t, "PERMISSION_DENIED", gjson.GetBytes(body, "error.status").String())
+							assert.Equal(t, "type.googleapis.com/google.rpc.ErrorInfo", gjson.GetBytes(body, "error.details.0.@type").String())
+							assert.Equal(t, "INSUFFICIENT_BALANCE", gjson.GetBytes(body, "error.details.0.reason").String())
+							assert.Equal(t, "mapleai.dev", gjson.GetBytes(body, "error.details.0.domain").String())
+						} else {
+							assert.False(t, gjson.GetBytes(body, "error.details").Exists())
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestMapleStreamErrorReplacement(t *testing.T) {
 	mapleShieldTestSetup(t)
 	relayFailure := "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"relay_stream_error\",\"message\":\"stream relay failure: dial tcp 192.0.2.7:443: i/o timeout\"}}\n\n"
