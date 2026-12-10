@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -38,7 +40,10 @@ func GetAgentSetupPrompt(c *gin.Context) {
 	if name == "" {
 		name = strings.TrimPrefix(console, "https://")
 	}
-	body := strings.NewReplacer("{{SITE_NAME}}", name, "{{CONSOLE}}", console, "{{API}}", inference).Replace(agentSetupPrompt)
+	destination := sha256.Sum256([]byte(console + "\x00" + inference))
+	providerID := fmt.Sprintf("site_%x", destination[:8])
+	credentialEnv := strings.ToUpper(providerID) + "_API_KEY"
+	body := strings.NewReplacer("{{SITE_NAME}}", name, "{{CONSOLE}}", console, "{{API}}", inference, "{{PROVIDER_ID}}", providerID, "{{PROVIDER_ENV}}", credentialEnv).Replace(agentSetupPrompt)
 	c.Header("Content-Type", "text/markdown; charset=utf-8")
 	c.Header("Content-Length", strconv.Itoa(len(body)))
 	if c.Request.Method == http.MethodHead {

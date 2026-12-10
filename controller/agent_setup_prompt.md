@@ -96,6 +96,14 @@ creation contract (all URLs are under **{{CONSOLE}}**):
    A replay receipt is masked; do not treat it as a usable plaintext credential
    or create repeated keys to recover a lost receipt.
 
+If the create response times out or its outcome is uncertain, retain the original
+`request_id`, exact JSON bytes, operation, and context. Reconcile that same
+request through the existing create contract and its required verification;
+do not start a second issuance with a new ID. A masked replay can identify the
+created key but cannot restore its plaintext. Report its ID/name and the console
+key page to the user, and let them choose verified rotation or revocation before
+creating another key. Keep any local reconciliation record private.
+
 For smart grouping only when the user requests it, use `group: "auto"`,
 `auto_groups: ["<real-group>", "<real-group>"]`, and the chosen
 `cross_group_retry` setting. Keep single-group routing as the default.
@@ -114,6 +122,12 @@ Use a real discovered model as `<MODEL_ID>` and the inference credential as
 `<INFERENCE_KEY>`. Resolve the installed tool version and merge its existing
 configuration. The manual guides at {{CONSOLE}}/connect provide selectable
 keys/models, platform-specific commands, and supported one-click app imports.
+
+The provider ID and credential variable below are specific to this destination.
+Reuse them only after verifying that the existing entry uses this same API
+address. If either identifier is already used for a different destination,
+choose a new provider ID and a matching unused credential variable together.
+Never overwrite a credential variable still used by another endpoint.
 
 ### Claude Code / Anthropic SDK
 
@@ -139,16 +153,16 @@ Merge the provider into `~/.codex/config.toml`:
 
 ```toml
 model = "<MODEL_ID>"
-model_provider = "custom_api"
+model_provider = "{{PROVIDER_ID}}"
 
-[model_providers.custom_api]
+[model_providers.{{PROVIDER_ID}}]
 name = "{{SITE_NAME}}"
 base_url = "{{API}}/v1"
 wire_api = "responses"
-env_key = "MAPLE_AGENT_API_KEY"
+env_key = "{{PROVIDER_ENV}}"
 ```
 
-Set `MAPLE_AGENT_API_KEY` locally to the inference key. The provider must use
+Set `{{PROVIDER_ENV}}` locally to the inference key. The provider must use
 Responses (`POST /v1/responses`), not Chat Completions.
 Manual guide: {{CONSOLE}}/connect/codex.
 
@@ -166,21 +180,21 @@ Merge a provider into the installed version's `opencode.json`:
 {
   "$schema": "https://opencode.ai/config.json",
   "provider": {
-    "custom_api": {
+    "{{PROVIDER_ID}}": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "{{SITE_NAME}}",
       "options": {
         "baseURL": "{{API}}/v1",
-        "apiKey": "{env:MAPLE_AGENT_API_KEY}"
+        "apiKey": "{env:{{PROVIDER_ENV}}}"
       },
       "models": { "<MODEL_ID>": { "name": "<MODEL_ID>" } }
     }
   },
-  "model": "custom_api/<MODEL_ID>"
+  "model": "{{PROVIDER_ID}}/<MODEL_ID>"
 }
 ```
 
-Set `MAPLE_AGENT_API_KEY` locally. Manual guide: {{CONSOLE}}/connect/opencode.
+Set `{{PROVIDER_ENV}}` locally. Manual guide: {{CONSOLE}}/connect/opencode.
 
 ### Gemini CLI / Google GenAI SDK
 

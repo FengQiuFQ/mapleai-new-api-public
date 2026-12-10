@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -69,6 +70,24 @@ func TestAgentSetupPrompt(t *testing.T) {
 		require.Equal(t, http.StatusOK, response.Code)
 		require.NotContains(t, response.Body.String(), "\n# heading")
 		require.NotContains(t, response.Body.String(), "[`link`]")
+	})
+	t.Run("provider and credential slots are stable and distinct per destination", func(t *testing.T) {
+		providerPattern := regexp.MustCompile(`model_provider = "([a-z][a-z0-9_]+)"`)
+		envPattern := regexp.MustCompile(`env_key = "([A-Z][A-Z0-9_]+)"`)
+		first := request(http.MethodGet, nil).Body.String()
+		second := request(http.MethodGet, nil).Body.String()
+		other := request(http.MethodGet, &service.SubsiteTenant{ID: 4, Domain: "branch.example", SiteName: "Branch AI"}).Body.String()
+		provider, env := providerPattern.FindStringSubmatch(first), envPattern.FindStringSubmatch(first)
+		require.Len(t, provider, 2)
+		require.Len(t, env, 2)
+		require.Equal(t, provider, providerPattern.FindStringSubmatch(second))
+		require.Equal(t, env, envPattern.FindStringSubmatch(second))
+		require.NotEqual(t, provider, providerPattern.FindStringSubmatch(other))
+		require.NotEqual(t, env, envPattern.FindStringSubmatch(other))
+		require.Contains(t, first, `"model": "`+provider[1]+`/<MODEL_ID>"`)
+		require.Contains(t, first, "{env:"+env[1]+"}")
+		require.NotContains(t, first, "MAPLE_AGENT_API_KEY")
+		require.NotContains(t, first, "custom_api")
 	})
 	t.Run("misconfigured addresses return an error without guessing a host", func(t *testing.T) {
 		for _, address := range []string{"http://public.example", "https://user:secret@api.example", "https://api.example/a?token=private", ""} {
