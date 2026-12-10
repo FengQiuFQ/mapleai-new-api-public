@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/modelfingerprint"
+	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -71,8 +72,8 @@ func applyChannelProbeRequest(request dto.Request, probe *channelProbeRequest) {
 
 // Use the channel's configured test model and protocol/conversion rules. A
 // Responses-only route must not be marked down by a Chat Completions probe.
-func channelProbeTarget(channel *model.Channel, kind string, slots ...int64) (string, string, bool) {
-	name := model.ChannelProbeModel(channel, kind, slots...)
+func channelProbeTarget(channel *model.Channel, kind string) (string, string, bool) {
+	name := model.ChannelProbeModel(channel, kind)
 	if name == "" {
 		return "", "", false
 	}
@@ -170,7 +171,16 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		if !model.ChannelProbeEnabled(channel, h.kind) {
 			return channelTestSummary{}
 		}
-		name, endpoint, textModel := channelProbeTarget(channel, h.kind, slot)
+		if h.kind == model.ChannelProbeAvailability {
+			needed, err := channelNeedsAvailabilityProbe(ctx, channel, now, interval)
+			if err != nil {
+				storageErrors <- err
+				return channelTestSummary{}
+			} else if !needed {
+				return channelTestSummary{}
+			}
+		}
+		name, endpoint, textModel := channelProbeTarget(channel, h.kind)
 		run, claimed, err := model.ClaimChannelProbe(ctx, channel, h.kind, slot, common.GetTimestamp(), name)
 		if err != nil {
 			storageErrors <- err
@@ -219,6 +229,21 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		status = model.SystemTaskStatusFailed
 	}
 	finishSystemTaskHandler(task, runnerID, status, summary, storageErr)
+}
+
+// Recent eligible traffic supplies the public group's health. Idle groups and
+// auto-disabled routes still need probes, including recovery checks.
+func channelNeedsAvailabilityProbe(ctx context.Context, channel *model.Channel, now, interval int64) (bool, error) {
+	if channel.Status != common.ChannelStatusEnabled {
+		return true, nil
+	}
+	for _, group := range model.ChannelProbeGroups(channel, model.ChannelProbeAvailability) {
+		requests, _, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, channel.SubsiteID, group, now, interval)
+		if err != nil || requests == 0 {
+			return true, err
+		}
+	}
+	return false, nil
 }
 
 func probeChannel(ctx context.Context, channel *model.Channel, userID int, endpoint string, textModel bool, run *model.ChannelProbeRun) {

@@ -249,7 +249,7 @@ describe('ServiceStatus page', () => {
     expect(within(card).getByText('No data')).toBeVisible()
   })
 
-  it('shows active probe metrics even without customer traffic', async () => {
+  it('shows hybrid metrics and automatic refresh without customer traffic', async () => {
     const row = group('line-b', 1, 1)
     row.current = {
       request_count: 1,
@@ -269,12 +269,14 @@ describe('ServiceStatus page', () => {
       },
     ]
     const report = statusData([row])
-    report.coverage_kind = 'active_probes'
+    report.coverage_kind = 'hybrid'
     report.probe_interval_seconds = 180
     mockStatus([report])
     renderPage()
     expect(
-      await screen.findByText('Active checks every 180 seconds')
+      await screen.findByText(
+        'Live requests first · idle checks every 180 seconds'
+      )
     ).toBeVisible()
     const card = screen
       .getByRole('heading', { level: 4, name: 'line-b' })

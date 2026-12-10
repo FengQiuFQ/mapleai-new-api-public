@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -426,4 +427,41 @@ func TestGroupNotificationAvailabilityUsesMinuteEvidence(t *testing.T) {
 	state, err = groupNotificationAvailability(context.Background(), "default", now)
 	require.NoError(t, err)
 	require.Equal(t, "available", state)
+}
+
+func TestGroupNotificationHybridHealthPrefersTrafficAndFallsBackWhenIdle(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	for _, entity := range append([]any{&model.GroupNotificationHealthMetric{}}, model.ChannelProbeMigrationModels()...) {
+		require.NoError(t, db.AutoMigrate(entity))
+	}
+	settings := operation_setting.GetMonitorSetting()
+	previous := *settings
+	settings.ActiveMonitorEnabled, settings.AutoTestChannelMinutes = true, 2
+	t.Cleanup(func() { *settings = previous })
+	ctx := context.Background()
+	const now = int64(45000)
+	channel := model.Channel{Type: 1, Key: "hybrid-health-fixture", Group: "hybrid-health-fixture", Models: "gpt-6.1-sol", Status: common.ChannelStatusEnabled}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: channel.Group, Model: channel.Models, ChannelId: channel.Id, Enabled: true}).Error)
+	run, claimed, err := model.ClaimChannelProbe(ctx, &channel, model.ChannelProbeAvailability, now-60, now-60, channel.Models)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	run.Status, run.FinishedAt = "available", now-59
+	require.NoError(t, model.FinishChannelProbe(ctx, run))
+	state, observedAt, err := groupTenantAvailabilityEvidence(ctx, 0, channel.Group, now, 120)
+	require.NoError(t, err)
+	require.Equal(t, "available", state)
+	require.EqualValues(t, now-60, observedAt)
+	require.NoError(t, model.UpsertGroupNotificationHealthMetric(ctx, &model.GroupNotificationHealthMetric{GroupName: channel.Group, MinuteTs: now - 60, SourceID: "hybrid-health-fixture", RequestCount: 1}))
+	state, observedAt, err = groupTenantAvailabilityEvidence(ctx, 0, channel.Group, now, 120)
+	require.NoError(t, err)
+	require.Equal(t, "unavailable", state, "a successful probe never overrides a failed real request")
+	require.EqualValues(t, now, observedAt)
+	state, _, err = groupTenantAvailabilityEvidence(ctx, 9, channel.Group, now, 120)
+	require.NoError(t, err)
+	require.Equal(t, "available", state, "another tenant's failed traffic is excluded")
+	state, observedAt, err = groupTenantAvailabilityEvidence(ctx, 0, channel.Group, now+61, 120)
+	require.NoError(t, err)
+	require.Equal(t, "available", state, "idle groups resume using the latest fresh probe")
+	require.EqualValues(t, now-60, observedAt)
 }

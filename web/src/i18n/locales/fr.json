@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Live requests first · idle checks every {{seconds}} seconds": "Requêtes réelles prioritaires · vérification toutes les {{seconds}} secondes au repos",
+    "Availability and first-token latency from live requests, with automatic checks while idle.": "Disponibilité et délai du premier token mesurés sur les requêtes réelles, avec vérifications automatiques au repos.",
     "Custom amount gateway": "Passerelle des montants libres",
     "Custom amount maximum": "Montant libre maximum",
     "Custom amount minimum": "Montant libre minimum",

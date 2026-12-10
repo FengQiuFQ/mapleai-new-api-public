@@ -44,7 +44,7 @@ func sampleHistogram(value int64) []int64 {
 }
 
 func recordServiceStatusSample(sample Sample, at int64) {
-	key := statusSampleKey{site: sample.SubsiteID, user: sample.UserID, group: sample.Group, model: sample.Model, bucket: bucketStart(at)}
+	key := statusSampleKey{site: sample.SubsiteID, user: sample.UserID, group: sample.Group, model: sample.Model, bucket: at - at%60}
 	delta := model.ServiceStatusMetric{SubsiteID: key.site, UserID: key.user, Group: key.group, ModelName: key.model, BucketTs: key.bucket, RequestCount: 1, FirstSampleAt: at, LastSampleAt: at}
 	delta.PerformanceLatencySumMs = max(sample.LatencyMs, 0)
 	if sample.HasTtft && sample.TtftMs >= 0 {

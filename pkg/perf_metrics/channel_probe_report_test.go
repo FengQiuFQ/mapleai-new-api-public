@@ -38,6 +38,10 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	require.NoError(t, err)
 	conn.SetMaxOpenConns(1)
 	previous, previousType := model.DB, common.MainDatabaseType()
+	statusSamples.Lock()
+	previousHot, previousPending := statusSamples.hot, statusSamples.pending
+	statusSamples.hot, statusSamples.pending = map[statusSampleKey]model.ServiceStatusMetric{}, nil
+	statusSamples.Unlock()
 	model.DB = db
 	common.SetMainDatabaseType(common.DatabaseType(dialect))
 	settings := operation_setting.GetMonitorSetting()
@@ -46,18 +50,21 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	settings.AutoTestChannelMinutes = 5
 	previousCatalog := config.GlobalConfig.ExportAllConfigs()["group_catalog.entries"]
 	t.Cleanup(func() {
+		statusSamples.Lock()
+		statusSamples.hot, statusSamples.pending = previousHot, previousPending
+		statusSamples.Unlock()
 		model.DB = previous
 		common.SetMainDatabaseType(previousType)
 		*settings = previousSettings
 		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": previousCatalog}))
 		require.NoError(t, conn.Close())
 	})
-	for _, entity := range append([]any{&model.Channel{}, &model.Ability{}}, model.ChannelProbeMigrationModels()...) {
+	for _, entity := range append(append([]any{&model.Channel{}, &model.Ability{}}, model.ChannelProbeMigrationModels()...), model.ServiceStatusMigrationModels()...) {
 		require.NoError(t, db.AutoMigrate(entity))
 		t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(entity)) })
 	}
 	privateModel := "private-model-fixture"
-	channel := model.Channel{Type: constant.ChannelTypeOpenAI, Name: "private-provider-fixture", Key: "private-credential-fixture", Group: "public-fixture", Models: "gpt-4o-mini", TestModel: &privateModel, Status: common.ChannelStatusEnabled}
+	channel := model.Channel{Type: constant.ChannelTypeOpenAI, Name: "private-provider-fixture", Key: "private-credential-fixture", Group: "public-fixture", Models: "gpt-6.1-sol", TestModel: &privateModel, Status: common.ChannelStatusEnabled}
 	require.NoError(t, db.Create(&channel).Error)
 	require.NoError(t, db.Create(&model.Ability{ChannelId: channel.Id, Group: channel.Group, Model: channel.Models, Enabled: true}).Error)
 	ctx := context.Background()
@@ -83,7 +90,7 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	base := ServiceStatus{Range: "90m", StepSeconds: 300, WindowStart: 5700, WindowEnd: 6075, Groups: []ServiceStatusGroup{{Group: "public-fixture", ServiceStatusStats: ServiceStatusStats{CacheRate: &cache}, Buckets: []ServiceStatusBucket{{Start: 6000}}}}}
 	result, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6075, 0), base)
 	require.NoError(t, err)
-	require.Equal(t, "active_probes", result.CoverageKind)
+	require.Equal(t, "hybrid", result.CoverageKind)
 	require.EqualValues(t, 60, result.StepSeconds)
 	require.EqualValues(t, 300, result.ProbeIntervalSeconds)
 	require.EqualValues(t, 7200, result.QualityIntervalSeconds)
@@ -150,6 +157,47 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	require.NoError(t, err)
 	require.False(t, claude.Groups[0].QualityEnabled)
 	require.Empty(t, claude.Groups[0].QualityHistory)
+
+	t.Run("real failures override successful probes without counting them twice", func(t *testing.T) {
+		recordServiceStatusSample(Sample{Group: channel.Group, Model: channel.Models, UserID: 1, Success: false}, 6005)
+		mixed, err := buildActiveServiceStatus(ctx, 0, []string{channel.Group}, time.Unix(6030, 0), base)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, mixed.Groups[0].RequestCount)
+		require.Zero(t, mixed.Groups[0].SuccessCount)
+		require.Zero(t, mixed.Groups[0].Current.SuccessCount)
+		require.EqualValues(t, 1, mixed.Groups[0].Current.MinimumSample)
+		require.Nil(t, mixed.Groups[0].Current.AvgTtftMs)
+	})
+	t.Run("minute traffic remains tenant scoped and survives persistence", func(t *testing.T) {
+		recordServiceStatusSample(Sample{Group: channel.Group, Model: channel.Models, UserID: 1, Success: true, LatencyMs: 4731, HasTtft: true, TtftMs: 2337}, 6065)
+		recordServiceStatusSample(Sample{SubsiteID: 9, Group: channel.Group, Model: channel.Models, UserID: 1, Success: false}, 6066)
+		mixed, err := buildActiveServiceStatus(ctx, 0, []string{channel.Group}, time.Unix(6075, 0), base)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, mixed.Groups[0].RequestCount)
+		require.EqualValues(t, 1, mixed.Groups[0].SuccessCount)
+		require.EqualValues(t, 1, mixed.Groups[0].Buckets[89].SuccessCount)
+		require.EqualValues(t, 2337, *mixed.Groups[0].Current.AvgTtftMs)
+		require.EqualValues(t, 6065, *mixed.Groups[0].LastProbeAt)
+		require.EqualValues(t, 6005, *mixed.CoverageStart)
+		require.EqualValues(t, 6065, *mixed.DataThrough)
+		flushServiceStatusSamples(6120)
+		saved, err := buildActiveServiceStatus(ctx, 0, []string{channel.Group}, time.Unix(6075, 0), base)
+		require.NoError(t, err)
+		require.Equal(t, mixed, saved)
+		// Expired traffic no longer masks a fresh idle/recovery probe.
+		write(model.ChannelProbeAvailability, 6361, "available")
+		idle, err := buildActiveServiceStatus(ctx, 0, []string{channel.Group}, time.Unix(6376, 0), base)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, idle.Groups[0].Current.RequestCount)
+		require.EqualValues(t, 1, idle.Groups[0].Current.SuccessCount)
+		require.EqualValues(t, 1237, *idle.Groups[0].Current.P50TtftMs)
+		longBase := ServiceStatus{Range: "24h", StepSeconds: 3600, WindowStart: 3600, WindowEnd: 6376,
+			Groups: []ServiceStatusGroup{{Group: channel.Group, Buckets: []ServiceStatusBucket{{Start: 3600}}}}}
+		longReport, err := buildActiveServiceStatus(ctx, 0, []string{channel.Group}, time.Unix(6376, 0), longBase)
+		require.NoError(t, err)
+		require.EqualValues(t, 3, longReport.Groups[0].RequestCount, "minute selection preserves idle probes inside the same hourly aggregate")
+		require.EqualValues(t, 2, longReport.Groups[0].SuccessCount)
+	})
 }
 
 func TestProbeFirstTokenUsesRawSamplesInsteadOfHistogramBounds(t *testing.T) {

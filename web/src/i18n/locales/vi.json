@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Live requests first · idle checks every {{seconds}} seconds": "Ưu tiên yêu cầu thực · kiểm tra mỗi {{seconds}} giây khi không có lưu lượng",
+    "Availability and first-token latency from live requests, with automatic checks while idle.": "Độ khả dụng và độ trễ token đầu tiên từ yêu cầu thực, tự động kiểm tra khi không có lưu lượng.",
     "Custom amount gateway": "Cổng cho số tiền tùy chọn lớn",
     "Custom amount maximum": "Số tiền tùy chọn tối đa",
     "Custom amount minimum": "Số tiền tùy chọn tối thiểu",

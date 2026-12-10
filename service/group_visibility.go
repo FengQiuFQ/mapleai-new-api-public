@@ -125,7 +125,7 @@ func RefreshGroupVisibility(ctx context.Context, now int64) (err error) {
 			return err
 		}
 		key := groupVisibilityKey(item.siteID, item.group)
-		availability, err := groupTenantAvailability(ctx, item.siteID, item.group, now, 2*60)
+		availability, observedAt, err := groupTenantAvailabilityEvidence(ctx, item.siteID, item.group, now, 2*60)
 		if err != nil {
 			return err
 		}
@@ -152,15 +152,8 @@ func RefreshGroupVisibility(ctx context.Context, now int64) (err error) {
 		}
 		active[key] = true
 		state := groupVisibilityMonitor.states[key]
-		observedAt, gap := now, int64(90)
+		gap := int64(90)
 		if operation_setting.GetMonitorSetting().ActiveMonitorEnabled {
-			probeState, probeAt, probeErr := model.GroupProbeEvidence(ctx, item.siteID, item.group, now)
-			if probeErr != nil {
-				return probeErr
-			}
-			if probeState == availability {
-				observedAt = probeAt
-			}
 			gap = 2 * operation_setting.GetChannelProbeIntervalSeconds()
 		}
 		if state.observe(availability, observedAt, hidden[key], gap) {

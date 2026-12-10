@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Live requests first · idle checks every {{seconds}} seconds": "真实请求优先 · 空闲时每 {{seconds}} 秒检测",
+    "Availability and first-token latency from live requests, with automatic checks while idle.": "可用率与首 Token 取自真实请求，空闲时自动检测。",
     "Custom amount gateway": "大额自定义支付接口",
     "Custom amount maximum": "自定义金额上限",
     "Custom amount minimum": "自定义金额下限",
