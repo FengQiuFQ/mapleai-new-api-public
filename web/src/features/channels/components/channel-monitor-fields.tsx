@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useEffect } from 'react'
 import { useFormContext } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
@@ -37,16 +38,43 @@ import { getChannelIdentificationModel } from '../lib/channel-monitor'
 export function ChannelMonitorFields(props: { disabled: boolean }) {
   const { t } = useTranslation()
   const form = useFormContext<ChannelFormValues>()
-  const [models, group, identificationEnabled] = form.watch([
-    'models',
-    'group',
-    'model_detection_enabled',
-  ])
+  const [models, group, identificationEnabled, identificationInterval] =
+    form.watch([
+      'models',
+      'group',
+      'model_detection_enabled',
+      'model_detection_interval_minutes',
+    ])
   const catalog = useChannelGroupCatalog()
   const identificationModel = getChannelIdentificationModel(
     { models, group },
     catalog.data?.data.groups
   )
+
+  useEffect(() => {
+    if (
+      props.disabled ||
+      (identificationModel && identificationEnabled !== false) ||
+      identificationInterval === undefined
+    ) {
+      return
+    }
+    if (
+      !Number.isInteger(identificationInterval) ||
+      identificationInterval < 1 ||
+      identificationInterval > 1440
+    ) {
+      form.setValue('model_detection_interval_minutes', 120, {
+        shouldValidate: true,
+      })
+    }
+  }, [
+    form,
+    identificationEnabled,
+    identificationInterval,
+    identificationModel,
+    props.disabled,
+  ])
 
   return (
     <fieldset

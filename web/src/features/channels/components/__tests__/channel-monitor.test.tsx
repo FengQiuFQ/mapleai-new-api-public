@@ -16,12 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { zodResolver } from '@hookform/resolvers/zod'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useForm } from 'react-hook-form'
 import { expect, test, vi } from 'vitest'
 
 import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
 
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
@@ -55,6 +57,7 @@ function Harness(props: {
   onSave?: (values: ChannelFormValues) => void
 }) {
   const form = useForm<ChannelFormValues>({
+    resolver: zodResolver(channelFormSchema),
     defaultValues: {
       ...CHANNEL_FORM_DEFAULT_VALUES,
       name: 'Fixture',
@@ -66,6 +69,7 @@ function Harness(props: {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit((values) => props.onSave?.(values))}>
+        <Input aria-label='Models' {...form.register('models')} />
         <ChannelMonitorFields disabled={props.disabled ?? false} />
         <Button type='submit'>Save</Button>
       </form>
@@ -143,6 +147,53 @@ test('locked channel settings disable both monitoring switches', () => {
   expect(
     screen.getByRole('switch', { name: 'Model identification' })
   ).toHaveAttribute('aria-disabled', 'true')
+})
+
+test.each(['remove model', 'disable identification'])(
+  'an invalid interval no longer blocks saving after %s',
+  async (action) => {
+    const save = vi.fn()
+    render(<Harness onSave={save} />)
+    fireEvent.change(
+      screen.getByRole('spinbutton', {
+        name: 'Model identification interval (minutes)',
+      }),
+      { target: { value: '2000' } }
+    )
+    if (action === 'remove model') {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Models' }), {
+        target: { value: 'gpt-4o-mini' },
+      })
+    } else {
+      fireEvent.click(
+        screen.getByRole('switch', { name: 'Model identification' })
+      )
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ model_detection_interval_minutes: 120 })
+      )
+    )
+  }
+)
+
+test('a valid custom interval is preserved when identification is disabled', async () => {
+  const save = vi.fn()
+  render(<Harness onSave={save} />)
+  fireEvent.change(
+    screen.getByRole('spinbutton', {
+      name: 'Model identification interval (minutes)',
+    }),
+    { target: { value: '60' } }
+  )
+  fireEvent.click(screen.getByRole('switch', { name: 'Model identification' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ model_detection_interval_minutes: 60 })
+    )
+  )
 })
 
 test.each([

@@ -263,6 +263,9 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 			if previousReference && !currentReference {
 				return
 			}
+			if currentReference == previousReference && previous.Confidence == nil && sample.Confidence == nil {
+				return
+			}
 			if currentReference == previousReference && previous.Confidence != nil && (sample.Confidence == nil || *previous.Confidence >= *sample.Confidence) {
 				return
 			}

@@ -4,12 +4,36 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	lmfpd "github.com/Ikaleio/dubias/sdk/go"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDetectionRetriesInitializationAfterTemporaryFailure(t *testing.T) {
+	if os.Getenv("MAPLE_DETECTOR_RETRY_TEST") != "1" {
+		command := exec.Command(os.Args[0], "-test.run=^TestDetectionRetriesInitializationAfterTemporaryFailure$")
+		command.Env = append(os.Environ(), "MAPLE_DETECTOR_RETRY_TEST=1")
+		output, err := command.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return
+	}
+	directory := filepath.Join(t.TempDir(), "temporary-unavailable")
+	for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(variable, directory)
+	}
+	_, err := currentDetector()
+	require.Error(t, err)
+	require.NoError(t, os.Mkdir(directory, 0o700))
+	detector, err := currentDetector()
+	require.NoError(t, err)
+	shared, err := currentDetector()
+	require.NoError(t, err)
+	require.Same(t, detector, shared)
+}
 
 type detectionFixture struct {
 	answers   []string

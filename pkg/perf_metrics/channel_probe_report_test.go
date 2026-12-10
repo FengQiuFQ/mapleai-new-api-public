@@ -248,6 +248,24 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 		require.Equal(t, "healthy", partial.Groups[0].QualityHistory[0].Status)
 		require.Nil(t, partial.Groups[0].QualityHistory[0].Confidence, "partial reference rankings have no calibrated confidence")
 		require.Equal(t, "unknown", partial.Groups[0].QualityStatus)
+		for i, candidate := range []string{"gpt-6.1-astra", "gpt-6.2-sol"} {
+			physical := channel
+			physical.Id = 0
+			require.NoError(t, db.Create(&physical).Error)
+			require.NoError(t, db.Create(&model.Ability{ChannelId: physical.Id, Group: groupName, Model: channel.Models, Enabled: true}).Error)
+			run, claimed, err := model.ClaimChannelProbe(ctx, &physical, model.ChannelProbeIntelligence, anchor, anchor+10+int64(i), channel.Models)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			run.Status, run.Reason, run.CandidateModel = "inconclusive", "partial_ranking", candidate
+			run.UsedSamples, run.FinishedAt = 1, anchor+12+int64(i)
+			run.ReferenceVersion, run.PublicModelName = modelfingerprint.ReferenceVersion, channel.Models
+			require.NoError(t, model.FinishChannelProbe(ctx, run))
+		}
+		tied, err := buildActiveServiceStatus(ctx, 0, []string{groupName}, time.Unix(anchor+30, 0), base)
+		require.NoError(t, err)
+		require.EqualValues(t, anchor+11, tied.Groups[0].QualityHistory[0].CheckedAt)
+		require.Equal(t, "gpt-6.2-sol", tied.Groups[0].QualityHistory[0].CandidateModel)
+		require.Equal(t, "healthy", tied.Groups[0].QualityHistory[0].Status)
 	})
 	encoded, err := common.Marshal(result)
 	require.NoError(t, err)

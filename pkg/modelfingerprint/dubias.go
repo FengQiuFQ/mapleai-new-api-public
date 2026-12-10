@@ -18,7 +18,15 @@ import (
 //go:embed data/unified_bank.json data/shared_detector.bin
 var detectorAssets embed.FS
 
-var currentDetector = sync.OnceValues(func() (*lmfpd.Detector, error) {
+var detectorMutex sync.Mutex
+var loadedDetector *lmfpd.Detector
+
+func currentDetector() (*lmfpd.Detector, error) {
+	detectorMutex.Lock()
+	defer detectorMutex.Unlock()
+	if loadedDetector != nil {
+		return loadedDetector, nil
+	}
 	directory, err := os.MkdirTemp("", "maple-model-detector-")
 	if err != nil {
 		return nil, err
@@ -36,5 +44,10 @@ var currentDetector = sync.OnceValues(func() (*lmfpd.Detector, error) {
 			return nil, err
 		}
 	}
-	return lmfpd.Load(context.Background(), lmfpd.LoadOptions{Sources: []string{directory}})
-})
+	detector, err := lmfpd.Load(context.Background(), lmfpd.LoadOptions{Sources: []string{directory}})
+	if err != nil {
+		return nil, err
+	}
+	loadedDetector = detector
+	return detector, nil
+}
