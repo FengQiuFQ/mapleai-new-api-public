@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -14,6 +15,7 @@ import (
 
 func SetRouter(router *gin.Engine, assets WebAssets) {
 	router.Use(middleware.BackupRestoreMaintenance(), middleware.SubsiteTenant())
+	router.Match([]string{http.MethodGet, http.MethodHead}, "/agent-setup/prompt.md", middleware.RouteTag("web"), middleware.GlobalAPIRateLimit(), controller.GetAgentSetupPrompt)
 	SetApiRouter(router)
 	RegisterAppContentWebRoutes(router)
 	SetDashboardRouter(router)

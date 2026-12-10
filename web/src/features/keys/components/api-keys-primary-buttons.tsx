@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
 import type { Table } from '@tanstack/react-table'
-import { Plus, RefreshCw } from 'lucide-react'
+import { BookOpen, Plus, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableViewOptions } from '@/components/data-table'
@@ -28,6 +28,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { AgentSetupButton } from '@/features/connect/components/agent-setup-button'
 import { useMediaQuery } from '@/hooks'
 import { cn } from '@/lib/utils'
 
@@ -69,8 +70,10 @@ export function ApiKeysPrimaryButtons(props: ApiKeysPrimaryButtonsProps) {
       </Tooltip>
       {!isMobile && <DataTableViewOptions table={props.table} />}
       <Button variant='outline' render={<Link to='/connect' />}>
+        <BookOpen aria-hidden='true' />
         {t('Agent setup guide')}
       </Button>
+      <AgentSetupButton />
       <Button onClick={() => apiKeys.setOpen('create')}>
         <Plus aria-hidden='true' />
         {t('Create key')}
