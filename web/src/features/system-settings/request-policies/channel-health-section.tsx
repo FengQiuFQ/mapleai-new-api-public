@@ -104,14 +104,14 @@ const createChannelHealthSchema = (
     })
     .superRefine((values, ctx) => {
       if (
-        !values.monitor_setting.active_monitor_enabled &&
-        (!Number.isInteger(values.monitor_setting.auto_test_channel_minutes) ||
-          values.monitor_setting.auto_test_channel_minutes < 1)
+        !Number.isInteger(values.monitor_setting.auto_test_channel_minutes) ||
+        values.monitor_setting.auto_test_channel_minutes < 1 ||
+        values.monitor_setting.auto_test_channel_minutes > 1440
       ) {
         ctx.addIssue({
           code: 'custom',
           path: ['monitor_setting', 'auto_test_channel_minutes'],
-          message: t('Interval must be at least 1 minute'),
+          message: t('Interval must be between 1 and 1440 minutes'),
         })
       }
       const disableParsed = parseHttpStatusCodeRules(
@@ -358,7 +358,7 @@ export function ChannelHealthSection({
                       <FormLabel>{t('Active service monitoring')}</FormLabel>
                       <FormDescription>
                         {t(
-                          'Check every channel every 60 seconds using its test model. Results update service status and automatic group visibility.'
+                          'Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.'
                         )}
                       </FormDescription>
                     </SettingsSwitchContent>
@@ -487,35 +487,32 @@ export function ChannelHealthSection({
                         </FormItem>
                       )}
                     />
-
-                    <FormField
-                      control={form.control}
-                      name='monitor_setting.auto_test_channel_minutes'
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t('Test interval (minutes)')}</FormLabel>
-                          <FormControl>
-                            <Input
-                              type='number'
-                              min={1}
-                              step={1}
-                              {...safeNumberFieldProps(field)}
-                            />
-                          </FormControl>
-                          <FormDescription>
-                            {channelTestMode === 'passive_recovery'
-                              ? t(
-                                  'How frequently the system checks auto-disabled channels for recovery'
-                                )
-                              : t('Time between scheduled channel checks')}
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
                   </SettingsControlChildren>
                 </SettingsControlGroup>
               )}
+
+              <FormField
+                control={form.control}
+                name='monitor_setting.auto_test_channel_minutes'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Test interval (minutes)')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={1}
+                        max={1440}
+                        step={1}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t('Time between scheduled channel checks')}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
               <FormField
                 control={form.control}

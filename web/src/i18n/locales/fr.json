@@ -9185,6 +9185,12 @@
     "API Address": "Adresse API",
     "Public address for model requests and client configurations. Uses the server address when empty.": "Adresse publique des requêtes de modèles et des configurations clientes. Utilise l’adresse du serveur si vide.",
     "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "Saisissez une origine HTTP(S) absolue sans identifiants, chemin, paramètres ni fragment",
-    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "Arrêter chaque vérification au premier échantillon valide. Réessayer jusqu’à trois fois sans échantillon et vérifier deux fois de plus en cas d’écart ; privilégier un résultat conforme."
+    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "Arrêter chaque vérification au premier échantillon valide. Réessayer jusqu’à trois fois sans échantillon et vérifier deux fois de plus en cas d’écart ; privilégier un résultat conforme.",
+    "Active checks every {{seconds}} seconds": "Vérification active toutes les {{seconds}} secondes",
+    "Updated {{time}} · refreshes every {{seconds}} seconds": "Mis à jour à {{time}} · actualisation toutes les {{seconds}} secondes",
+    "Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.": "Vérifie chaque canal avec son modèle de test à l’intervalle configuré. Les résultats mettent à jour l’état du service et la visibilité automatique des groupes.",
+    "Interval must be between 1 and 1440 minutes": "L’intervalle doit être un entier entre 1 et 1440 minutes",
+    "The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.": "La chaîne se met à jour automatiquement lorsque les canaux changent. Les groupes configurés conservent leur priorité ; les autres groupes disponibles sont ajoutés.",
+    "All usable groups are included automatically.": "Tous les groupes disponibles sont inclus automatiquement."
   }
 }

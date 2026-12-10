@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -53,11 +54,21 @@ func IsUserSelectableGroup(userGroup, groupName string) bool {
 	return GroupInUserUsableGroups(userGroup, groupName) && ratio_setting.ContainsGroupRatio(groupName)
 }
 
-// GetUserAutoGroup 根据用户分组获取自动分组设置
+// GetUserAutoGroup preserves configured priority and discovers newly usable
+// groups on every resolution. Model availability is applied by the selector.
 func GetUserAutoGroup(userGroup string) []string {
+	candidates := slices.Clone(setting.GetAutoGroups())
+	additional := make([]string, 0)
+	for group := range GetUserUsableGroups(userGroup) {
+		if !slices.Contains(candidates, group) {
+			additional = append(additional, group)
+		}
+	}
+	slices.Sort(additional)
+	candidates = append(candidates, additional...)
 	autoGroups := make([]string, 0)
 	seen := make(map[string]struct{})
-	for _, group := range setting.GetAutoGroups() {
+	for _, group := range candidates {
 		if !IsUserSelectableGroup(userGroup, group) {
 			continue
 		}

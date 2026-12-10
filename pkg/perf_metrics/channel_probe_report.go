@@ -54,8 +54,9 @@ func probeSampleMetric(run model.ChannelProbeRun) model.ServiceStatusMetric {
 }
 
 func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, now time.Time, result ServiceStatus) (ServiceStatus, error) {
+	probeInterval := operation_setting.GetChannelProbeIntervalSeconds()
 	if result.Range == "90m" {
-		// The live view has one cell per active probe. Longer report ranges
+		// The live view uses minute slots. Longer report ranges
 		// retain their aggregate widths so a month does not create 43,200 cells.
 		result.StepSeconds, result.BucketSeconds = 60, 60
 		result.Anchor = now.Unix() - now.Unix()%60
@@ -93,25 +94,27 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		}
 	}
 	var coverageStart, dataThrough int64
-	err = model.WalkChannelProbeSamples(ctx, siteID, groups, model.ChannelProbeAvailability, result.WindowStart, now.Unix(), func(sample model.ChannelProbeSample) {
+	err = model.WalkChannelProbeSamples(ctx, siteID, groups, model.ChannelProbeAvailability, min(result.WindowStart, now.Unix()-2*probeInterval-45), now.Unix(), func(sample model.ChannelProbeSample) {
 		if !availabilityGroups[sample.GroupName] {
 			return
 		}
 		if sample.Status == "running" {
 			return
 		}
-		at := sample.StartedAt - sample.StartedAt%result.StepSeconds
-		key := bucketKey{sample.GroupName, at}
-		value := buckets[key]
 		metric := probeSampleMetric(sample.ChannelProbeRun)
-		model.MergeServiceStatusMetric(&value, metric)
-		buckets[key] = value
-		if coverageStart == 0 || sample.StartedAt < coverageStart {
-			coverageStart = sample.StartedAt
+		if sample.StartedAt >= result.WindowStart {
+			at := sample.StartedAt - sample.StartedAt%result.StepSeconds
+			key := bucketKey{sample.GroupName, at}
+			value := buckets[key]
+			model.MergeServiceStatusMetric(&value, metric)
+			buckets[key] = value
+			if coverageStart == 0 || sample.StartedAt < coverageStart {
+				coverageStart = sample.StartedAt
+			}
+			dataThrough = max(dataThrough, sample.FinishedAt)
 		}
-		dataThrough = max(dataThrough, sample.FinishedAt)
 		latest[sample.GroupName] = max(latest[sample.GroupName], sample.FinishedAt)
-		if sample.FinishedAt < now.Unix()-120 {
+		if sample.FinishedAt < now.Unix()-2*probeInterval {
 			return
 		}
 		if identities[sample.ChannelID] != sample.Fingerprint {
@@ -127,14 +130,14 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		if sample.Status == "available" && statuses[sample.ChannelID] != common.ChannelStatusEnabled {
 			return
 		}
-		value = current[sample.GroupName]
+		value := current[sample.GroupName]
 		model.MergeServiceStatusMetric(&value, metric)
 		current[sample.GroupName] = value
 	})
 	if err != nil {
 		return ServiceStatus{}, err
 	}
-	result.CoverageKind, result.ProbeIntervalSeconds = "active_probes", 60
+	result.CoverageKind, result.ProbeIntervalSeconds = "active_probes", probeInterval
 	result.QualityIntervalSeconds = model.ChannelProbeIntelligenceInterval
 	result.CoverageStart, result.DataThrough = nil, nil
 	if coverageStart > 0 {

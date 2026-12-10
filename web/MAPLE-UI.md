@@ -29,6 +29,7 @@
 - **图标一律单色**，跟随文字颜色（`currentColor`）。Lucide / Hugeicons 不加颜色类；厂商图标只通过 `getLobeIcon`（`@/lib/lobe-icon`）取，它会强制使用单色变体。不要直接从 `@lobehub/icons` 引彩色组件，不要给图标加彩色底。
 - **不要新增彩色类名**（`text-emerald-600`、`bg-blue-50` 等）。存量代码里的彩色类名由 `src/styles/maple-palette.css` 在主题层统一折叠：红、玫红、橙、琥珀、黄 → 强调色色阶，其余色相 → 中性色阶。新代码直接用上表的语义类。
 - **状态不能只靠颜色区分**：成功、警告、错误都要配图标或文字。成功用墨色（`text-success`），不用绿色。
+- **服务状态的可用状态**按运营要求使用绿色 `--service-healthy`，同时保留状态文字；其余成功状态沿用 `text-success`。
 - **图表**只用 `@/lib/colors` 的 `CHART_COLORS` / `getChartColor`（强调色与灰阶交替）或 CSS 变量 `--chart-1…5`。单序列图表用强调色。
 - **头像**：`bg-primary/10 text-primary` 加首字母，不按用户名取色。
 - **品牌渐变**（`--maple-gradient`）只用于 Logo 与字标，界面元素不用渐变。

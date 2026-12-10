@@ -195,6 +195,7 @@ export function ApiKeysMutateDialog(props: ApiKeysMutateDialogProps) {
     queryFn: async () => requireServerSuccess(await getUserGroups()),
     enabled: props.open,
     staleTime: 0,
+    refetchInterval: 60_000,
   })
 
   const {
@@ -218,6 +219,7 @@ export function ApiKeysMutateDialog(props: ApiKeysMutateDialogProps) {
     queryFn: async () => requireServerSuccess(await getTokenAutoGroups()),
     enabled: props.open,
     staleTime: 0,
+    refetchInterval: 60_000,
   })
 
   const models = modelsData?.data || []

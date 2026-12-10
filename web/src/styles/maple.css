@@ -72,6 +72,7 @@ For commercial licensing, please contact support@quantumnous.com
   --info: oklch(0.45 0.006 286);
   /* Success is stated in ink, warnings in the accent. */
   --success: oklch(0.37 0.005 286);
+  --service-healthy: oklch(0.5 0.15 150);
   --success-foreground: oklch(0.985 0 0);
   --warning: oklch(0.565 0.185 37);
   --warning-foreground: oklch(1 0 0);
@@ -119,6 +120,7 @@ For commercial licensing, please contact support@quantumnous.com
   --destructive: oklch(0.68 0.17 36);
   --info: oklch(0.78 0.006 286);
   --success: oklch(0.87 0.004 286);
+  --service-healthy: oklch(0.76 0.16 150);
   --success-foreground: oklch(0.17 0.02 40);
   --warning: oklch(0.7 0.165 42);
   --warning-foreground: oklch(0.17 0.02 40);

@@ -9185,6 +9185,12 @@
     "API Address": "Адрес API",
     "Public address for model requests and client configurations. Uses the server address when empty.": "Публичный адрес запросов к моделям и настроек клиентов. Если пусто, используется адрес сервера.",
     "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "Введите полный HTTP(S) адрес без учётных данных, пути, параметров и фрагмента",
-    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "Останавливать проверку после первого пригодного образца. При отсутствии образца повторять до трёх раз, при несоответствии — ещё два раза; выбирать совпавший результат."
+    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "Останавливать проверку после первого пригодного образца. При отсутствии образца повторять до трёх раз, при несоответствии — ещё два раза; выбирать совпавший результат.",
+    "Active checks every {{seconds}} seconds": "Активная проверка каждые {{seconds}} секунд",
+    "Updated {{time}} · refreshes every {{seconds}} seconds": "Обновлено {{time}} · каждые {{seconds}} секунд",
+    "Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.": "Проверяет каждый канал с его тестовой моделью через заданный интервал. Результаты обновляют состояние сервиса и автоматическую видимость групп.",
+    "Interval must be between 1 and 1440 minutes": "Интервал должен быть целым числом от 1 до 1440 минут",
+    "The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.": "Цепочка автоматически обновляется при изменении каналов. Настроенные группы сохраняют приоритет, остальные доступные группы добавляются в конец.",
+    "All usable groups are included automatically.": "Все доступные группы включаются автоматически."
   }
 }

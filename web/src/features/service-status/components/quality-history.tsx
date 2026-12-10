@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Check, Minus, TriangleAlert } from 'lucide-react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -34,7 +35,7 @@ import { cn } from '@/lib/utils'
 
 import type { ServiceQualityEvent } from '../types'
 
-export function QualityHistory(props: {
+export const QualityHistory = memo(function QualityHistory(props: {
   enabled?: boolean
   events?: ServiceQualityEvent[]
 }) {
@@ -178,4 +179,4 @@ export function QualityHistory(props: {
       )}
     </section>
   )
-}
+})

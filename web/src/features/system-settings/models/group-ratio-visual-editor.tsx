@@ -394,7 +394,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
             <CardTitle>{t('Auto group order')}</CardTitle>
             <CardDescription>
               {t(
-                'Priority order for tokens in the auto group. The system tries groups from top to bottom.'
+                'The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.'
               )}
             </CardDescription>
           </CardHeader>
@@ -410,10 +410,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
               {autoGroupsList.length === 0 ? (
                 <EmptyState
                   className='min-h-40'
-                  title={t('No auto groups configured')}
-                  description={t(
-                    'Add groups in the order they should be tried.'
-                  )}
+                  title={t('All usable groups are included automatically.')}
                 />
               ) : (
                 <Reorder.Group

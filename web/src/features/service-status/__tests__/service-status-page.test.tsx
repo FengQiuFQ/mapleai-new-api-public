@@ -144,6 +144,47 @@ afterEach(() => {
 })
 
 describe('ServiceStatus page', () => {
+  it('shows the latest 30 measured records without gaps and keeps failed checks', async () => {
+    const row = group('line-b', 39, 38)
+    row.buckets = Array.from({ length: 80 }, (_, index) => ({
+      start: windowStart + index * 60,
+      request_count: index % 2 === 0 ? 1 : 0,
+      success_count: index % 2 === 0 && index !== 70 ? 1 : 0,
+      aggregated: index !== 76,
+      avg_latency_ms: null,
+      avg_ttft_ms: null,
+      p50_ttft_ms: index % 2 === 0 ? index : null,
+    }))
+    row.current = row.buckets[79]
+    const report = statusData([row])
+    report.coverage_kind = 'active_probes'
+    report.step_seconds = 60
+    report.window_end = windowStart + 80 * 60
+    mockStatus([report])
+    renderPage()
+
+    const card = (
+      await screen.findByRole('heading', { level: 4, name: 'line-b' })
+    ).closest('[data-slot="card"]') as HTMLElement
+    const history = within(card).getByRole('list', {
+      name: 'Status history of line-b, oldest first',
+    })
+    const records = within(history).getAllByRole('listitem')
+    expect(records).toHaveLength(30)
+    expect(within(card).getByText('Recent 30 records')).toBeVisible()
+    expect(records[0]).toHaveAccessibleName(/First token 18ms/)
+    expect(records[29]).toHaveAccessibleName(/First token 78ms/)
+    expect(
+      within(history).getByRole('listitem', { name: /Down, Availability 0%/ })
+    ).toBeVisible()
+    expect(
+      within(history).queryByRole('listitem', {
+        name: /No data|First token 76ms/,
+      })
+    ).not.toBeInTheDocument()
+    expect(within(card).getByText('No data')).toBeVisible()
+  })
+
   it('shows active probe metrics even without customer traffic', async () => {
     const row = group('line-b', 1, 1)
     row.current = {
@@ -165,11 +206,11 @@ describe('ServiceStatus page', () => {
     ]
     const report = statusData([row])
     report.coverage_kind = 'active_probes'
-    report.probe_interval_seconds = 60
+    report.probe_interval_seconds = 180
     mockStatus([report])
     renderPage()
     expect(
-      await screen.findByText('Active checks every 60 seconds')
+      await screen.findByText('Active checks every 180 seconds')
     ).toBeVisible()
     const card = screen
       .getByRole('heading', { level: 4, name: 'line-b' })
@@ -179,7 +220,7 @@ describe('ServiceStatus page', () => {
     expect(within(card).getByText('First token')).toBeVisible()
     expect(within(card).queryByText('Cache hit rate')).not.toBeInTheDocument()
     expect(within(card).queryByText('P50 latency')).not.toBeInTheDocument()
-    expect(within(card).getByText('Refresh in 60s')).toBeVisible()
+    expect(within(card).getByText('Refresh in 180s')).toBeVisible()
     expect(
       within(card).getByRole('button', { name: /Model matches/ })
     ).toBeVisible()
@@ -244,6 +285,9 @@ describe('ServiceStatus page', () => {
     expect(within(card).queryByText('P50 latency')).not.toBeInTheDocument()
     expect(within(card).queryByText(/250ms/)).not.toBeInTheDocument()
     expect(within(card).queryByText(/9.2s|8.8s/)).not.toBeInTheDocument()
+    expect(
+      within(card).queryByText(/requests|latency samples|first-token samples/i)
+    ).not.toBeInTheDocument()
   })
 
   it('isolates a pending previous tenant response from the current account', async () => {
@@ -301,6 +345,9 @@ describe('ServiceStatus page', () => {
       await screen.findByRole('heading', { level: 4, name: 'line-b' })
     ).closest('[data-slot="card"]') as HTMLElement
     expect(within(card).getByText('Healthy')).toBeVisible()
+    expect(
+      within(card).getByText('Healthy').closest('[data-slot="status-badge"]')
+    ).toHaveClass('text-(--service-healthy)')
     expect(await within(card).findByText('Fast line')).toBeVisible()
     expect(within(card).getByText('1.5x')).toBeVisible()
   })
@@ -316,6 +363,10 @@ describe('ServiceStatus page', () => {
       screen.getByRole('heading', { level: 4, name: 'line-a' })
     ).toBeVisible()
     expect(screen.getByText('No data')).toBeVisible()
+    const card = screen
+      .getByRole('heading', { level: 4, name: 'line-a' })
+      .closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).queryByRole('list')).not.toBeInTheDocument()
   })
 
   it('shows the no-groups state when the account can use no group', async () => {

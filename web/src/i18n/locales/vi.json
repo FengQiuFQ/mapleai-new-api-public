@@ -9185,6 +9185,12 @@
     "API Address": "Địa chỉ API",
     "Public address for model requests and client configurations. Uses the server address when empty.": "Địa chỉ công khai cho yêu cầu mô hình và cấu hình ứng dụng. Để trống để dùng địa chỉ máy chủ.",
     "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "Nhập địa chỉ gốc HTTP(S) đầy đủ, không chứa thông tin đăng nhập, đường dẫn, tham số hoặc phân đoạn",
-    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "Dừng mỗi lượt khi có mẫu hợp lệ đầu tiên. Thử lại tối đa ba lần nếu không có mẫu và kiểm tra thêm tối đa hai lần khi không khớp; ưu tiên kết quả khớp."
+    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "Dừng mỗi lượt khi có mẫu hợp lệ đầu tiên. Thử lại tối đa ba lần nếu không có mẫu và kiểm tra thêm tối đa hai lần khi không khớp; ưu tiên kết quả khớp.",
+    "Active checks every {{seconds}} seconds": "Kiểm tra chủ động mỗi {{seconds}} giây",
+    "Updated {{time}} · refreshes every {{seconds}} seconds": "Cập nhật {{time}} · làm mới mỗi {{seconds}} giây",
+    "Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.": "Kiểm tra từng kênh bằng mô hình thử nghiệm theo chu kỳ đã cấu hình. Kết quả cập nhật trạng thái dịch vụ và hiển thị nhóm tự động.",
+    "Interval must be between 1 and 1440 minutes": "Chu kỳ phải là số nguyên từ 1 đến 1440 phút",
+    "The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.": "Chuỗi tự cập nhật khi kênh thay đổi. Các nhóm đã cấu hình giữ thứ tự ưu tiên; những nhóm khả dụng khác được thêm vào cuối.",
+    "All usable groups are included automatically.": "Tất cả nhóm khả dụng đều được tự động thêm vào."
   }
 }

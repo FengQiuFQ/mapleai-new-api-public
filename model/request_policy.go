@@ -148,6 +148,7 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 	if err := operation_setting.ValidateChannelTestConcurrency(raw["monitor_setting.channel_test_concurrency"]); err != nil {
 		return nil, err
 	}
+	activeMonitor, _ := strconv.ParseBool(raw["monitor_setting.active_monitor_enabled"])
 	for _, key := range []string{"ChannelDisableThreshold", "monitor_setting.auto_test_channel_minutes"} {
 		if raw[key] == "" && key == "ChannelDisableThreshold" {
 			continue
@@ -155,6 +156,10 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 		value, err := strconv.ParseFloat(raw[key], 64)
 		if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
 			return nil, fmt.Errorf("invalid numeric value: %s", key)
+		}
+		if key == "monitor_setting.auto_test_channel_minutes" && activeMonitor &&
+			(value < 1 || value > 1440 || math.Trunc(value) != value) {
+			return nil, fmt.Errorf("Interval must be between 1 and 1440 minutes")
 		}
 	}
 	switch raw["monitor_setting.channel_test_mode"] {

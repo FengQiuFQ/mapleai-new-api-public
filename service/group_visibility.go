@@ -145,7 +145,7 @@ func RefreshGroupVisibility(ctx context.Context, now int64) (err error) {
 			if probeState == availability {
 				observedAt = probeAt
 			}
-			gap = 120
+			gap = 2 * operation_setting.GetChannelProbeIntervalSeconds()
 		}
 		if state.observe(availability, observedAt, hidden[key], gap) {
 			hidden[key] = true

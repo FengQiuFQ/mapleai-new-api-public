@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
@@ -85,6 +86,10 @@ func TestChannelProbeRotatesDeclaredModelsAndPinsSamplesToTheSameSlot(t *testing
 }
 
 func TestChannelProbeDatabaseMatrix(t *testing.T) {
+	settings := operation_setting.GetMonitorSetting()
+	previous := *settings
+	settings.AutoTestChannelMinutes = 2
+	t.Cleanup(func() { *settings = previous })
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			var driver gorm.Dialector
@@ -137,6 +142,9 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "available", state)
 			state, err = GroupProbeAvailability(ctx, 0, "shared", 6200)
+			require.NoError(t, err)
+			require.Equal(t, "available", state, "evidence stays current between two-minute probes")
+			state, err = GroupProbeAvailability(ctx, 0, "shared", 6243)
 			require.NoError(t, err)
 			require.Equal(t, "unknown", state, "stale results cannot establish availability")
 

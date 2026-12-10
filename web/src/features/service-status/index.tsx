@@ -47,7 +47,7 @@ import { VendorStatus } from './components/vendor-status'
 import { isServiceStatusRange, orderGroupsForDisplay } from './lib/status'
 import type { ServiceStatusRange } from './types'
 
-const REFRESH_INTERVAL_MS = 60_000
+const DEFAULT_REFRESH_INTERVAL_MS = 120_000
 const SKELETON_CARDS = [0, 1, 2, 3]
 interface ServiceStatusProps {
   range: ServiceStatusRange
@@ -60,7 +60,9 @@ export function ServiceStatus(props: ServiceStatusProps) {
   const statusQuery = useQuery({
     queryKey: ['service-status', actor, props.range],
     queryFn: ({ signal }) => getServiceStatus(props.range, signal),
-    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchInterval: (query) =>
+      (query.state.data?.probe_interval_seconds ??
+        DEFAULT_REFRESH_INTERVAL_MS / 1000) * 1000,
     meta: { errorToast: false },
   })
   const groupsQuery = useQuery({
@@ -75,10 +77,16 @@ export function ServiceStatus(props: ServiceStatusProps) {
         ).data
       ),
     meta: { errorToast: false },
-    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchInterval:
+      (statusQuery.data?.probe_interval_seconds ??
+        DEFAULT_REFRESH_INTERVAL_MS / 1000) * 1000,
   })
   const data = statusQuery.data
-  const { secondsLeft, start } = useCountdown({ initialSeconds: 60 })
+  const refreshIntervalMs =
+    (data?.probe_interval_seconds ?? DEFAULT_REFRESH_INTERVAL_MS / 1000) * 1000
+  const { secondsLeft, start } = useCountdown({
+    initialSeconds: refreshIntervalMs / 1000,
+  })
   const lastRefreshAt = Math.max(
     statusQuery.dataUpdatedAt,
     statusQuery.errorUpdatedAt
@@ -88,11 +96,11 @@ export function ServiceStatus(props: ServiceStatusProps) {
       start(
         Math.max(
           1,
-          Math.ceil((REFRESH_INTERVAL_MS - (Date.now() - lastRefreshAt)) / 1000)
+          Math.ceil((refreshIntervalMs - (Date.now() - lastRefreshAt)) / 1000)
         )
       )
     }
-  }, [lastRefreshAt, start])
+  }, [lastRefreshAt, refreshIntervalMs, start])
   const groupInfo = groupsQuery.data?.data
   const sections = useMemo(() => {
     const groups = orderGroupsForDisplay(data?.groups ?? [])
@@ -230,7 +238,9 @@ export function ServiceStatus(props: ServiceStatusProps) {
             </Tabs>
             <p className='text-muted-foreground text-xs'>
               {data?.coverage_kind === 'active_probes'
-                ? t('Active checks every 60 seconds')
+                ? t('Active checks every {{seconds}} seconds', {
+                    seconds: refreshIntervalMs / 1000,
+                  })
                 : t('Measured on live requests')}
             </p>
           </div>
@@ -272,8 +282,9 @@ export function ServiceStatus(props: ServiceStatusProps) {
             </p>
             {statusQuery.dataUpdatedAt > 0 && (
               <p className='tabular-nums'>
-                {t('Updated {{time}} · refreshes every minute', {
+                {t('Updated {{time}} · refreshes every {{seconds}} seconds', {
                   time: dayjs(statusQuery.dataUpdatedAt).format('HH:mm:ss'),
+                  seconds: refreshIntervalMs / 1000,
                 })}
               </p>
             )}

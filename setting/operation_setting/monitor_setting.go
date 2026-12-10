@@ -2,6 +2,7 @@ package operation_setting
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 
@@ -30,7 +31,7 @@ const (
 // 默认配置
 var monitorSetting = MonitorSetting{
 	AutoTestChannelEnabled: false,
-	AutoTestChannelMinutes: 10,
+	AutoTestChannelMinutes: 2,
 	ChannelTestMode:        ChannelTestModeScheduledAll,
 	ChannelTestConcurrency: DefaultChannelTestConcurrency,
 }
@@ -62,6 +63,15 @@ func GetMonitorSetting() *MonitorSetting {
 	}
 	monitorSetting.ChannelTestConcurrency = NormalizeChannelTestConcurrency(monitorSetting.ChannelTestConcurrency)
 	return &monitorSetting
+}
+
+// The active probe, current evidence and UI refresh share the configured interval.
+func GetChannelProbeIntervalSeconds() int64 {
+	minutes := GetMonitorSetting().AutoTestChannelMinutes
+	if math.IsNaN(minutes) || minutes < 1 || minutes > 1440 || math.Trunc(minutes) != minutes {
+		return 120
+	}
+	return int64(minutes) * 60
 }
 
 func NormalizeChannelTestConcurrency(concurrency int) int {

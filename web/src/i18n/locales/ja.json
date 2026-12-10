@@ -9185,6 +9185,12 @@
     "API Address": "API アドレス",
     "Public address for model requests and client configurations. Uses the server address when empty.": "モデルの呼び出しとクライアント設定に使用する公開アドレス。空の場合はサーバーアドレスを使用します。",
     "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "認証情報、パス、クエリ、フラグメントを含まない完全な HTTP(S) オリジンを入力してください",
-    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "各検査は最初の有効サンプルで停止します。サンプルなしは最大3回、不一致は追加で最大2回再検査し、一致した結果を優先します。"
+    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "各検査は最初の有効サンプルで停止します。サンプルなしは最大3回、不一致は追加で最大2回再検査し、一致した結果を優先します。",
+    "Active checks every {{seconds}} seconds": "{{seconds}} 秒ごとに能動チェック",
+    "Updated {{time}} · refreshes every {{seconds}} seconds": "{{time}} 更新 · {{seconds}} 秒ごとに更新",
+    "Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.": "設定した間隔で各チャネルのテストモデルを使って確認し、サービス状態とグループの自動表示に反映します。",
+    "Interval must be between 1 and 1440 minutes": "間隔は 1～1440 分の整数で指定してください",
+    "The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.": "チャネルの変更に合わせてグループ順序を自動更新します。設定済みの優先順位を保ち、ほかの利用可能なグループを末尾に追加します。",
+    "All usable groups are included automatically.": "利用可能なすべてのグループが自動的に含まれます。"
   }
 }

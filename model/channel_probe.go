@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -275,8 +276,9 @@ func GroupProbeEvidence(ctx context.Context, siteID int, group string, now int64
 		return "disabled", now, nil
 	}
 	latest := map[int]ChannelProbeRun{}
-	err = WalkChannelProbeSamples(ctx, siteID, []string{group}, ChannelProbeAvailability, now-165, now, func(sample ChannelProbeSample) {
-		if sample.Status == "running" || sample.FinishedAt < now-120 || latest[sample.ChannelID].ID != 0 {
+	freshness := 2 * operation_setting.GetChannelProbeIntervalSeconds()
+	err = WalkChannelProbeSamples(ctx, siteID, []string{group}, ChannelProbeAvailability, now-freshness-45, now, func(sample ChannelProbeSample) {
+		if sample.Status == "running" || sample.FinishedAt < now-freshness || latest[sample.ChannelID].ID != 0 {
 			return
 		}
 		if identities[sample.ChannelID] == sample.Fingerprint {

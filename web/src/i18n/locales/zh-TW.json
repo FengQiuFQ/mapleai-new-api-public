@@ -9185,6 +9185,12 @@
     "API Address": "API 呼叫位址",
     "Public address for model requests and client configurations. Uses the server address when empty.": "用於模型呼叫和用戶端設定的公開位址，留空時使用網站位址。",
     "Enter an absolute HTTP(S) origin without credentials, path, query parameters, or fragments": "請輸入完整的 HTTP(S) 網域位址，不含憑證、路徑、查詢參數或片段",
-    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "每輪取得首個有效樣本即停止；零樣本最多重測 3 次，不符最多複測 2 次，優先採用相符結果。"
+    "Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.": "每輪取得首個有效樣本即停止；零樣本最多重測 3 次，不符最多複測 2 次，優先採用相符結果。",
+    "Active checks every {{seconds}} seconds": "每 {{seconds}} 秒主動檢測",
+    "Updated {{time}} · refreshes every {{seconds}} seconds": "更新於 {{time}} · 每 {{seconds}} 秒重新整理",
+    "Check every channel using its test model at the configured interval. Results update service status and automatic group visibility.": "依設定的間隔，使用各渠道的測試模型主動檢測。結果用於服務狀態和分組自動顯示。",
+    "Interval must be between 1 and 1440 minutes": "間隔須為 1 至 1440 分鐘的整數",
+    "The chain updates automatically when channels change. Configured groups keep their priority; other usable groups are appended.": "渠道變動後自動更新分組鏈。已設定的分組保留優先順序，其餘可用分組自動加入。",
+    "All usable groups are included automatically.": "自動納入所有可用分組。"
   }
 }

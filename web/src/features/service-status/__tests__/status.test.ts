@@ -66,7 +66,7 @@ describe('getAvailability', () => {
   it('colors history only by availability regardless of cached traffic', () => {
     for (const cache_rate of [0, 0.299, 0.3, 1, null]) {
       expect(getStatusSegmentClass({ ...stats(5, 5), cache_rate })).toBe(
-        'bg-success'
+        'bg-(--service-healthy)'
       )
       expect(getStatusSegmentClass({ ...stats(5, 0), cache_rate })).toBe(
         'bg-destructive'
