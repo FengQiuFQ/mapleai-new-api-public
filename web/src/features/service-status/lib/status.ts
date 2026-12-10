@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import type { TFunction } from 'i18next'
 
 import type { StatusVariant } from '@/components/status-badge'
-import { getSuccessRateLevel } from '@/features/performance-metrics/lib/format'
 import dayjs from '@/lib/dayjs'
 
 import {
@@ -66,10 +65,7 @@ export function getStatusSegmentClass(stats: ServiceStatusStats): string {
   return SERVICE_HEALTH_SEGMENT_CLASS[getServiceHealth(stats)]
 }
 
-/**
- * Grades a period on the success-rate scale the model plaza already uses
- * (`getSuccessRateLevel`), so both pages read the same data the same way.
- */
+/** A measured period with both successes and failures is unstable. */
 export function getServiceHealth(stats: ServiceStatusStats): ServiceHealth {
   const availability = getAvailability(stats)
   if (
@@ -78,9 +74,8 @@ export function getServiceHealth(stats: ServiceStatusStats): ServiceHealth {
   ) {
     return 'no_data'
   }
-  const level = getSuccessRateLevel(availability)
-  if (level === 'excellent' || level === 'good') return 'healthy'
-  if (level === 'warning') return 'degraded'
+  if (availability >= 100) return 'healthy'
+  if (availability > 0) return 'degraded'
   return 'down'
 }
 
@@ -92,7 +87,7 @@ export function getServiceHealthLabel(
     case 'healthy':
       return t('Healthy')
     case 'degraded':
-      return t('Degraded')
+      return t('Unstable')
     case 'down':
       return t('Down')
     default:
@@ -103,7 +98,7 @@ export function getServiceHealthLabel(
 /** Theme tokens only; every use is paired with a text label. */
 export const SERVICE_HEALTH_SEGMENT_CLASS: Record<ServiceHealth, string> = {
   healthy: 'bg-(--service-healthy)',
-  degraded: 'bg-warning',
+  degraded: 'bg-(--service-unstable)',
   down: 'bg-destructive',
   no_data: 'bg-muted-foreground/15',
 }

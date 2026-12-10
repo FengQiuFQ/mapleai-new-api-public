@@ -47,6 +47,7 @@ import { getApiKeys } from '@/features/keys/api'
 import { API_KEY_STATUS } from '@/features/keys/constants'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { getServiceStatus } from '@/features/service-status/api'
+import { useActorScope } from '@/hooks/use-actor-scope'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatCompactNumber, formatNumber } from '@/lib/format'
@@ -80,6 +81,7 @@ import { AnnouncementsPanel } from './announcements-panel'
 import { ApiInfoPanel } from './api-info-panel'
 import { FAQPanel } from './faq-panel'
 import { PerformanceHealthPanel } from './performance-health-panel'
+import { DashboardSetupGuide } from './setup-guide'
 import { UptimePanel } from './uptime-panel'
 
 const MODEL_ROWS = 6
@@ -101,6 +103,7 @@ export function OverviewDashboard() {
   const queryClient = useQueryClient()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const user = useAuthStore((state) => state.auth.user)
+  const actor = useActorScope()
   const isAdmin = Boolean(user?.role && user.role >= ROLE.ADMIN)
   const panels = useDashboardContentVisibility()
   const [rangeId, setRangeId] = useState<DashboardRangeId>(
@@ -120,7 +123,7 @@ export function OverviewDashboard() {
 
   const usageQuery = useQuery(dashboardUsageQueryOptions(rangeId))
   const keysQuery = useQuery({
-    queryKey: ['dashboard', 'api-keys'],
+    queryKey: ['dashboard', 'api-keys', actor],
     queryFn: async () =>
       requireServerSuccess(await getApiKeys({ p: 1, size: 100 })).data,
     staleTime: 60 * 1000,
@@ -358,6 +361,13 @@ export function OverviewDashboard() {
       </SectionPageLayout.Toolbar>
       <SectionPageLayout.Content>
         <div className='flex w-full flex-col gap-5'>
+          {user && (
+            <DashboardSetupGuide
+              key={`${user.subsite_id ?? 0}:${user.id}`}
+              user={user}
+              hasEnabledKey={activeKeys > 0}
+            />
+          )}
           <DashboardStatGrid stats={stats} />
           <DashboardQuickActions />
           <TokenTrendCard

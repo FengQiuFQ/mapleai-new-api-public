@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	appcommon "github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/stretchr/testify/assert"
@@ -103,4 +104,98 @@ func TestStreamScannerMultilinePayloadAtEOF(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.JSONEq(t, `{"type":"response.output_text.delta","delta":"answer"}`, got[0])
 	assert.Equal(t, 1, info.ReceivedResponseCount)
+}
+
+func TestIsStreamFirstResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name, data string
+		want       bool
+	}{
+		{"empty", "", false},
+		{"done", "[DONE]", false},
+		{"malformed", `{broken`, false},
+		{"heartbeat", `{"type":"ping"}`, false},
+		{"created", `{"type":"response.created","response":{"status":"in_progress"}}`, false},
+		{"role only", `{"choices":[{"delta":{"role":"assistant","content":""}}]}`, false},
+		{"whitespace output", `{"choices":[{"delta":{"content":" \n "}}]}`, true},
+		{"empty content parts", `{"choices":[{"delta":{"content":[{"type":"text","text":""}]}}]}`, false},
+		{"finish only", `{"choices":[{"delta":{},"finish_reason":"stop"}]}`, false},
+		{"usage only", `{"choices":[],"usage":{"completion_tokens":1}}`, false},
+		{"error", `{"error":{"message":"request failed"}}`, false},
+		{"responses failed", `{"type":"response.failed","response":{"error":{"message":"failed"}}}`, false},
+		{"responses empty terminal", `{"type":"response.completed","response":{"output":[]}}`, false},
+		{"responses output metadata", `{"type":"response.output_item.added","item":{"type":"message","role":"assistant","content":[]}}`, false},
+		{"claude start", `{"type":"message_start","message":{"role":"assistant"}}`, false},
+		{"claude empty block", `{"type":"content_block_start","content_block":{"type":"text","text":""}}`, false},
+		{"claude usage", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`, false},
+		{"gemini empty", `{"candidates":[{"content":{"parts":[{"text":""}]},"finishReason":"STOP"}]}`, false},
+		{"chat text", `{"choices":[{"delta":{"content":"answer"}}]}`, true},
+		{"chat reasoning", `{"choices":[{"delta":{"reasoning_content":"thinking"}}]}`, true},
+		{"chat content parts", `{"choices":[{"delta":{"content":[{"type":"text","text":"answer"}]}}]}`, true},
+		{"chat tool", `{"choices":[{"delta":{"tool_calls":[{"function":{"name":"weather","arguments":"{"}}]}}]}`, true},
+		{"responses text", `{"type":"response.output_text.delta","delta":"answer"}`, true},
+		{"responses reasoning", `{"type":"response.reasoning_text.delta","delta":"thinking"}`, true},
+		{"responses final fallback", `{"type":"response.completed","response":{"error":null,"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}]}}`, true},
+		{"claude delta", `{"type":"content_block_delta","delta":{"type":"text_delta","text":"answer"}}`, true},
+		{"gemini text", `{"candidates":[{"content":{"parts":[{"text":"answer"}]}}]}`, true},
+		{"provider-specific", `{"result":{"response":"answer"}}`, true},
+		{"provider text and usage", `{"text":"answer","usage":{"completion_tokens":1}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, IsStreamFirstResponse(tc.data))
+		})
+	}
+}
+
+func TestStreamScannerFirstResponsePrecedesBlockedDownstreamHandler(t *testing.T) {
+	c, resp, _ := setupStreamTest(t, strings.NewReader("data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\n"))
+	appcommon.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now().Add(-time.Second))
+	info := relaycommon.GenRelayInfoOpenAI(c, nil)
+	info.DisablePing = true
+	type observation struct{ first, handled time.Time }
+	observed := make(chan observation, 1)
+	release, finished := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	go func() {
+		defer close(finished)
+		StreamScannerHandler(c, resp, info, func(string, *StreamResult) {
+			observed <- observation{info.FirstResponseTime, time.Now()}
+			<-release
+		})
+	}()
+	select {
+	case got := <-observed:
+		assert.True(t, got.first.After(info.StartTime), "recorded before forwarding enters the handler")
+		assert.False(t, got.first.After(got.handled))
+		select {
+		case <-finished:
+			t.Fatal("handler did not remain blocked")
+		default:
+		}
+		// Releasing the downstream must not change the upstream receipt time.
+		release <- struct{}{}
+		select {
+		case <-finished:
+			assert.Equal(t, got.first, info.FirstResponseTime)
+		case <-time.After(time.Second):
+			t.Fatal("scanner did not finish")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stream did not reach the handler")
+	}
+}
+
+func TestStreamScannerNoOutputHasNoFirstResponse(t *testing.T) {
+	for _, wire := range []string{
+		"",
+		": ping\n\ndata: {}\n\ndata: [DONE]\n\n",
+		"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"completion_tokens\":0}}\n\ndata: [DONE]\n\n",
+		"event: error\ndata: {\"error\":{\"message\":\"failed\"}}\n\n",
+	} {
+		c, resp, _ := setupStreamTest(t, strings.NewReader(wire))
+		info := relaycommon.GenRelayInfoOpenAI(c, nil)
+		info.DisablePing = true
+		StreamScannerHandler(c, resp, info, func(string, *StreamResult) {})
+		assert.False(t, info.HasSendResponse(), wire)
+	}
 }

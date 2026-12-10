@@ -85,7 +85,7 @@ describe('StatusStrip', () => {
     const segments = renderStrip()
 
     expect(segments[2]).toHaveAccessibleName(
-      '09-14 11:20 – 11:22, Down, Availability 20%, First token —'
+      '09-14 11:20 – 11:22, Unstable, Availability 20%, First token —'
     )
   })
 

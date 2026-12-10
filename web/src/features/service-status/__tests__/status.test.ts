@@ -71,6 +71,9 @@ describe('getAvailability', () => {
       expect(getStatusSegmentClass({ ...stats(5, 0), cache_rate })).toBe(
         'bg-destructive'
       )
+      expect(getStatusSegmentClass({ ...stats(3, 2), cache_rate })).toBe(
+        'bg-(--service-unstable)'
+      )
       expect(getStatusSegmentClass({ ...stats(0, 0), cache_rate })).toContain(
         'bg-muted'
       )
@@ -106,12 +109,12 @@ describe('getServiceHealth', () => {
   it.each([
     ['no requests', 0, 0, 'no_data'],
     ['every request succeeding', 20, 20, 'healthy'],
-    ['exactly 90% succeeding', 10, 9, 'healthy'],
-    ['just under 90% succeeding', 100, 89, 'degraded'],
-    ['exactly 70% succeeding', 10, 7, 'degraded'],
-    ['just under 70% succeeding', 10, 6, 'down'],
+    ['one failure among many successes', 1000, 999, 'degraded'],
+    ['exactly 90% succeeding', 10, 9, 'degraded'],
+    ['two out of three succeeding', 3, 2, 'degraded'],
+    ['one success among many failures', 1000, 1, 'degraded'],
     ['every request failing', 5, 0, 'down'],
-  ])('grades %s as %s', (_label, requests, successes, expected) => {
+  ])('grades %s', (_label, requests, successes, expected) => {
     expect(getServiceHealth(stats(requests, successes))).toBe(expected)
   })
 })
@@ -140,7 +143,7 @@ describe('countGroupsByHealth', () => {
         group('a', 10, 10),
         group('b', 10, 10),
         group('c', 10, 8),
-        group('d', 10, 1),
+        group('d', 10, 0),
         group('e', 0, 0),
       ])
     ).toEqual({ healthy: 2, degraded: 1, down: 1, no_data: 1 })

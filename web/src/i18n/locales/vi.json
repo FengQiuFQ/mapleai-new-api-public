@@ -1,5 +1,7 @@
 {
   "translation": {
+    "After first token": "Sau token đầu tiên",
+    "Unstable": "Không ổn định",
     "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "Tên công khai và mô tả thống nhất với cài đặt kênh và khóa API. Hệ số tính phí áp dụng theo nhóm định tuyến; hệ số nạp tiền áp dụng theo nhóm tài khoản.",
     "Manage provider categories, public names, descriptions, visibility and group ratios.": "Quản lý danh mục, tên công khai, mô tả, hiển thị và hệ số nhóm.",
     "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "Dùng chung hệ số với cài đặt giá nhóm. Hệ số riêng của nhóm người dùng và phương tiện vẫn áp dụng.",

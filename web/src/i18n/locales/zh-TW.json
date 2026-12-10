@@ -1,5 +1,7 @@
 {
   "translation": {
+    "After first token": "首 Token 後",
+    "Unstable": "不穩定",
     "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "公開名稱和簡介與渠道設定及 API 金鑰保持一致。計費倍率依路由分組生效；儲值倍率依使用者所屬分組生效。",
     "Manage provider categories, public names, descriptions, visibility and group ratios.": "管理供應商品類、公開名稱、簡介、顯示狀態與分組倍率。",
     "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "與分組定價共用同一倍率；使用者群組專屬倍率和獨立媒體倍率繼續生效。",

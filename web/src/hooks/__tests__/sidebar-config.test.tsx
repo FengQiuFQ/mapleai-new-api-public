@@ -221,11 +221,16 @@ describe('audit log sidebar entry', () => {
 })
 
 describe('sidebar entries inside a submenu', () => {
-  it('Task Logs stays under its submenu while only drawing logs are enabled', () => {
+  it('task and drawing flags do not add a Task Logs sidebar entry', () => {
     const { result } = sidebarFor({
-      console: { enabled: true, task: false, midjourney: true },
+      console: { enabled: true, task: true, midjourney: true, log: true },
     })
-    expect(visibleTitles(result.current)).toContain('Task Logs')
+    const links = visibleLinks(result.current)
+    expect(links.map((item) => item.title)).not.toContain('Task Logs')
+    expect(links.map((item) => item.url)).not.toContain('/usage-logs/task')
+    expect(links.map((item) => item.url)).not.toContain('/usage-logs/drawing')
+    expect(visibleTitles(result.current)).toContain('Security records')
+    expect(visibleTitles(result.current)).toContain('All clients')
   })
 
   it('the account group disappears once every page in it is disabled', () => {

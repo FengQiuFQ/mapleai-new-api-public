@@ -262,6 +262,30 @@ it.each([false, true])(
   }
 )
 
+it('uses the precise generation interval for streaming speed in mobile cards', () => {
+  renderLogs({
+    logs: [
+      {
+        ...log,
+        is_stream: true,
+        use_time: 2,
+        completion_tokens: 9,
+        other: JSON.stringify({ frt: 1900, duration_ms: 2050 }),
+      },
+    ],
+  })
+  expect(screen.getAllByText('60 t/s')).toHaveLength(2)
+  expect(screen.getByText('1.90s')).toBeVisible()
+  expect(screen.getByText('2.05s')).toBeVisible()
+  expect(screen.queryByText('5 t/s')).not.toBeInTheDocument()
+})
+
+it('keeps stream mode but omits speed when a first token was not recorded', () => {
+  renderLogs({ logs: [{ ...log, is_stream: true }] })
+  expect(screen.getByText('Stream')).toBeVisible()
+  expect(screen.queryByText(/t\/s/)).not.toBeInTheDocument()
+})
+
 it('retains the user avatar and model badge in the mobile summary', () => {
   renderLogs()
   expect(screen.getByText('P')).toBeVisible()

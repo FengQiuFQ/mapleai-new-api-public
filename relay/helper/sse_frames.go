@@ -134,3 +134,101 @@ func IsStreamHeartbeat(data string) bool {
 	}
 	return false
 }
+
+// IsStreamFirstResponse excludes protocol metadata and failed/empty events from
+// first-token timing. It does not filter forwarding or change idle deadlines.
+func IsStreamFirstResponse(data string) bool {
+	if IsStreamHeartbeat(data) || !ojson.Valid(data) {
+		return false
+	}
+	root := ojson.Parse(data)
+	if !root.IsObject() || (root.Get("error").Exists() && root.Get("error").Type != ojson.Null) ||
+		(root.Get("response.error").Exists() && root.Get("response.error").Type != ojson.Null) {
+		return false
+	}
+	kind := root.Get("type").String()
+	switch kind {
+	case "error", "response.failed", "response.error", "response.cancelled", "response.canceled",
+		"message_start", "message_delta", "message_stop", "content_block_stop":
+		return false
+	case "content_block_start":
+		return streamDeltaHasOutput(root.Get("content_block"))
+	case "content_block_delta":
+		return streamDeltaHasOutput(root.Get("delta"))
+	}
+	if choices := root.Get("choices"); choices.IsArray() {
+		for _, choice := range choices.Array() {
+			if streamDeltaHasOutput(choice.Get("delta")) || streamDeltaHasOutput(choice.Get("message")) || streamValueHasOutput(choice.Get("text")) {
+				return true
+			}
+		}
+		return false
+	}
+	if strings.HasPrefix(kind, "response.") {
+		switch {
+		case strings.HasSuffix(kind, ".delta"):
+			return streamValueHasOutput(root.Get("delta"))
+		case kind == "response.image_generation_call.partial_image":
+			return streamValueHasOutput(root.Get("partial_image_b64"))
+		case kind == "response.output_item.added" || kind == "response.output_item.done":
+			return streamDeltaHasOutput(root.Get("item"))
+		case kind == "response.content_part.added" || kind == "response.content_part.done":
+			return streamDeltaHasOutput(root.Get("part"))
+		case kind == "response.completed" || kind == "response.done" || kind == "response.incomplete":
+			for _, item := range root.Get("response.output").Array() {
+				if streamDeltaHasOutput(item) {
+					return true
+				}
+			}
+		case strings.HasSuffix(kind, ".done"):
+			return streamDeltaHasOutput(root)
+		}
+		return false
+	}
+	if candidates := root.Get("candidates"); candidates.IsArray() {
+		for _, candidate := range candidates.Array() {
+			for _, part := range candidate.Get("content.parts").Array() {
+				if streamDeltaHasOutput(part) || streamValueHasOutput(part.Get("functionCall")) || streamValueHasOutput(part.Get("inlineData.data")) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if streamDeltaHasOutput(root) {
+		return true
+	}
+	if root.Get("usage").Exists() || root.Get("usageMetadata").Exists() {
+		return false
+	}
+	// Other adapters have provider-specific output shapes. Preserve their
+	// existing first-event timing once a nonempty valid document arrives.
+	return len(root.Map()) > 0
+}
+
+func streamDeltaHasOutput(delta ojson.Result) bool {
+	for _, path := range []string{"content", "text", "thinking", "reasoning_content", "reasoning", "reasoning_summary", "refusal", "transcript", "audio.data", "audio.transcript", "tool_calls", "function_call", "function.name", "function.arguments", "name", "arguments", "input", "partial_json"} {
+		if streamValueHasOutput(delta.Get(path)) {
+			return true
+		}
+	}
+	return false
+}
+
+func streamValueHasOutput(value ojson.Result) bool {
+	switch {
+	case value.IsArray():
+		for _, item := range value.Array() {
+			if streamValueHasOutput(item) {
+				return true
+			}
+		}
+		return false
+	case value.IsObject():
+		return streamDeltaHasOutput(value)
+	case value.Type == ojson.String:
+		return value.String() != ""
+	default:
+		return false
+	}
+}

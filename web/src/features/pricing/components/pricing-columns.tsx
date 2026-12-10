@@ -44,6 +44,7 @@ const COLUMN_GROUP_STARTS = new Set([
   'list',
   'list_input',
   'multiplier',
+  'real_multiplier',
 ])
 
 /**
@@ -60,7 +61,8 @@ export function getPricingColumnClassName(
     COLUMN_GROUP_STARTS.has(columnId) && 'border-l',
     COLUMN_GROUP_TITLES.has(columnId) && 'border-b',
     columnId === 'model' && 'pl-4',
-    columnId === 'multiplier' && 'pr-4 text-right'
+    (columnId === 'multiplier' || columnId === 'real_multiplier') &&
+      'pr-4 text-right'
   )
 }
 
@@ -73,6 +75,7 @@ export function usePricingColumns(
 ): ColumnDef<PricingModel>[] {
   const { t } = useTranslation()
   const tokenUnit = options.tokenUnit
+  const showRealMultiplier = (options.priceRate ?? 1) === 1
 
   return useMemo(() => {
     const unitLabel =
@@ -106,6 +109,9 @@ export function usePricingColumns(
         columns: priceColumns('list'),
       },
       { id: 'multiplier', header: t('Multiplier'), size: 100 },
+      ...(showRealMultiplier
+        ? [{ id: 'real_multiplier', header: t('Real multiplier'), size: 120 }]
+        : []),
     ]
-  }, [t, tokenUnit])
+  }, [t, tokenUnit, showRealMultiplier])
 }

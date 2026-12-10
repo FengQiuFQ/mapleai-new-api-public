@@ -77,6 +77,9 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 		run.FirstTokenMs = &first
 		if kind == model.ChannelProbeIntelligence {
 			confidence := .96
+			if status == "inconclusive" {
+				confidence, run.Reason, run.LowConfidence = .49, "low_confidence", true
+			}
 			run.DetectionMethod, run.CandidateModel = "numeric", "gpt-4o"
 			run.Confidence, run.UsedSamples = &confidence, 3
 		}
@@ -115,10 +118,15 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	healthy, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6030, 0), base)
 	require.NoError(t, err)
 	require.EqualValues(t, 1237, *healthy.Groups[0].Current.P50TtftMs)
-	require.Equal(t, "suspect", group.QualityStatus)
-	require.Len(t, group.QualityHistory, 1)
-	require.Equal(t, "gpt-4o", group.QualityHistory[0].CandidateModel)
-	require.Equal(t, .96, *group.QualityHistory[0].Confidence)
+	require.Equal(t, "unknown", group.QualityStatus)
+	require.Len(t, group.QualityHistory, 2)
+	require.EqualValues(t, 6001, group.QualityHistory[0].CheckedAt)
+	require.Equal(t, "observed", group.QualityHistory[0].Status)
+	require.Equal(t, "low_confidence", group.QualityHistory[0].Reason)
+	require.True(t, group.QualityHistory[0].LowConfidence)
+	require.Equal(t, .49, *group.QualityHistory[0].Confidence)
+	require.Equal(t, "gpt-4o", group.QualityHistory[1].CandidateModel)
+	require.Equal(t, .96, *group.QualityHistory[1].Confidence)
 	require.Empty(t, group.QualityHistory[0].TestedModel)
 	t.Run("historical higher versions use the current policy without rewriting observations", func(t *testing.T) {
 		var stored model.ChannelProbeRun
@@ -136,13 +144,13 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 			{"gpt-6.2-sol", "healthy", "healthy", .96},
 			{"gpt-6-sol", "degraded", "suspect", .96},
 			{"gpt-6.2-astra", "degraded", "suspect", .96},
-			{"gpt-6.2-sol", "degraded", "suspect", .60},
+			{"gpt-6.2-sol", "observed", "unknown", .60},
 		} {
 			require.NoError(t, db.Model(&model.ChannelProbeRun{}).Where("id = ?", stored.ID).Updates(map[string]any{
 				"candidate_model": tc.candidate, "confidence": tc.confidence,
 				"reason": "model_mismatch", "public_model_name": stored.ModelName,
 			}).Error)
-			report, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6075, 0), base)
+			report, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(5900, 0), base)
 			require.NoError(t, err)
 			require.Equal(t, tc.overall, report.Groups[0].QualityStatus)
 			require.Len(t, report.Groups[0].QualityHistory, 1)
@@ -156,6 +164,79 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 			require.Equal(t, "degraded", unchanged.Status)
 			require.Equal(t, "model_mismatch", unchanged.Reason)
 		}
+	})
+	t.Run("one highest real candidate per round preserves the latest thirty rounds", func(t *testing.T) {
+		const groupName = "candidate-fixture"
+		channel := model.Channel{Type: constant.ChannelTypeOpenAI, Key: "candidate-fixture-key", Group: groupName, Models: "gpt-6.1-sol", Status: common.ChannelStatusEnabled}
+		require.NoError(t, db.Create(&channel).Error)
+		require.NoError(t, db.Create(&model.Ability{ChannelId: channel.Id, Group: groupName, Model: channel.Models, Enabled: true}).Error)
+		anchor := int64(32) * model.ChannelProbeIntelligenceInterval
+		for i := range 31 {
+			at := int64(i+1) * model.ChannelProbeIntelligenceInterval
+			run, claimed, err := model.ClaimChannelProbe(ctx, &channel, model.ChannelProbeIntelligence, at, at+1, channel.Models)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			confidence := .91
+			run.Status, run.FinishedAt, run.CandidateModel, run.Confidence, run.UsedSamples = "healthy", at+2, channel.Models, &confidence, 1
+			require.NoError(t, model.FinishChannelProbe(ctx, run))
+		}
+		for i, tc := range []struct {
+			confidence                float64
+			status, reason, candidate string
+			samples                   int
+		}{
+			{.49, "inconclusive", "low_confidence", "gpt-6.2-sol", 1},
+			{.28, "inconclusive", "low_confidence", "gpt-6-astra", 1},
+			{.99, "inconclusive", "request_failed", "gpt-6.1-sol", 0},
+			{.99, "inconclusive", "configuration_changed", "gpt-6.1-sol", 1},
+			{.99, "healthy", "", "", 1},
+			{0, "healthy", "", "gpt-6.1-sol", 1},
+			{1.01, "healthy", "", "gpt-6.1-sol", 1},
+		} {
+			physical := channel
+			physical.Id = 0
+			require.NoError(t, db.Create(&physical).Error)
+			require.NoError(t, db.Create(&model.Ability{ChannelId: physical.Id, Group: groupName, Model: channel.Models, Enabled: true}).Error)
+			run, claimed, err := model.ClaimChannelProbe(ctx, &physical, model.ChannelProbeIntelligence, anchor, anchor+int64(i)+1, channel.Models)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			run.Status, run.Reason, run.FinishedAt = tc.status, tc.reason, anchor+int64(i)+2
+			run.CandidateModel, run.Confidence, run.UsedSamples = tc.candidate, &tc.confidence, tc.samples
+			run.LowConfidence, run.PublicModelName = tc.confidence <= .60, channel.Models
+			// Include old configuration diagnostics without having to change
+			// the current channel solely to construct that recorded observation.
+			if tc.reason == "configuration_changed" {
+				run.Fingerprint = "previous-configuration-fixture"
+			}
+			require.NoError(t, model.FinishChannelProbe(ctx, run))
+		}
+		base := ServiceStatus{Range: "90m", StepSeconds: 60, WindowStart: anchor - 5400, WindowEnd: anchor + 30, Groups: []ServiceStatusGroup{{Group: groupName}}}
+		report, err := buildActiveServiceStatus(ctx, 0, []string{groupName}, time.Unix(anchor+30, 0), base)
+		require.NoError(t, err)
+		group := report.Groups[0]
+		require.Len(t, group.QualityHistory, 30)
+		require.Equal(t, "observed", group.QualityHistory[0].Status)
+		require.Equal(t, "gpt-6.2-sol", group.QualityHistory[0].CandidateModel)
+		require.Equal(t, .49, *group.QualityHistory[0].Confidence)
+		require.EqualValues(t, anchor+1, group.QualityHistory[0].CheckedAt, "higher confidence wins even when another candidate was saved later")
+		require.Equal(t, "unknown", group.QualityStatus, "a low-confidence observation never becomes a verdict")
+		require.EqualValues(t, 3*model.ChannelProbeIntelligenceInterval+1, group.QualityHistory[29].CheckedAt)
+		for _, event := range group.QualityHistory {
+			require.NotEqual(t, "inconclusive", event.Status)
+		}
+		var saved model.ChannelProbeRun
+		require.NoError(t, db.Where("dispatch_id = ?", group.QualityHistory[0].EventID).First(&saved).Error)
+		require.Equal(t, "inconclusive", saved.Status, "candidate presentation never rewrites the original detection verdict")
+		require.Equal(t, .49, *saved.Confidence)
+		require.NoError(t, db.Model(&model.ChannelProbeRun{}).Where("id = ?", saved.ID).Updates(map[string]any{
+			"status": "healthy", "reason": "", "confidence": .81, "low_confidence": false,
+		}).Error)
+		reliable, err := buildActiveServiceStatus(ctx, 0, []string{groupName}, time.Unix(anchor+30, 0), base)
+		require.NoError(t, err)
+		require.Len(t, reliable.Groups[0].QualityHistory, 30)
+		require.Equal(t, "healthy", reliable.Groups[0].QualityHistory[0].Status)
+		require.Equal(t, .81, *reliable.Groups[0].QualityHistory[0].Confidence)
+		require.Equal(t, "healthy", reliable.Groups[0].QualityStatus)
 	})
 	encoded, err := common.Marshal(result)
 	require.NoError(t, err)

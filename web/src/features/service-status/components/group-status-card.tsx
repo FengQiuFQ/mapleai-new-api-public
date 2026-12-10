@@ -124,7 +124,8 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
             type='text'
             className={cn(
               'shrink-0 pt-0.5',
-              health === 'healthy' && 'text-(--service-healthy)'
+              health === 'healthy' && 'text-(--service-healthy)',
+              health === 'degraded' && 'text-(--service-unstable)'
             )}
           />
         </div>

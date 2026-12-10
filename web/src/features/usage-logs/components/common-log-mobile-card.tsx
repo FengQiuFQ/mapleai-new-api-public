@@ -33,6 +33,7 @@ import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
 
 import type { UsageLog } from '../data/schema'
 import { formatModelName, logTokenName, parseLogOther } from '../lib/format'
+import { getOutputTokenRate } from '../lib/throughput'
 import {
   getLogTypeConfig,
   isDisplayableLogType,
@@ -195,17 +196,20 @@ export function CommonLogMobileCard<TData>(props: {
                   isStream={log.is_stream}
                   isTask={other?.is_task === true}
                   isSyncTask={other?.task_sync === true}
-                  tokensPerSecond={
-                    log.use_time > 0 && log.completion_tokens > 0
-                      ? log.completion_tokens / log.use_time
-                      : null
-                  }
+                  tokensPerSecond={getOutputTokenRate(
+                    log.completion_tokens,
+                    log.is_stream,
+                    other?.frt,
+                    log.use_time,
+                    other?.duration_ms
+                  )}
                   streamStatus={other?.stream_status}
                 />
               )}
               {props.cells.has('use_time') && (
                 <TimingMetricsCell
                   useTimeSec={log.use_time}
+                  durationMs={other?.duration_ms}
                   completionTokens={log.completion_tokens}
                   frtMs={other?.frt}
                   isStream={log.is_stream}

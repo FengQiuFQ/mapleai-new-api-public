@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -111,7 +112,7 @@ func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, m
 	other.SetPublic("cache_ratio", cacheRatio)
 	other.SetPublic("model_price", modelPrice)
 	other.SetPublic("user_group_ratio", userGroupRatio)
-	other.SetPublic("frt", float64(relayInfo.FirstResponseTime.UnixMilli()-relayInfo.StartTime.UnixMilli()))
+	appendRelayTiming(other, relayInfo, time.Now())
 	if relayInfo.ReasoningEffort != "" {
 		other.SetPublic("reasoning_effort", relayInfo.ReasoningEffort)
 	}
@@ -141,6 +142,16 @@ func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, m
 	appendRequestPluginRecord(relayInfo, other)
 	appendStreamStatus(relayInfo, other)
 	return other
+}
+
+func appendRelayTiming(other *model.LogOther, info *relaycommon.RelayInfo, finishedAt time.Time) {
+	if info == nil || info.StartTime.IsZero() || finishedAt.Before(info.StartTime) {
+		return
+	}
+	other.SetPublic("duration_ms", float64(finishedAt.Sub(info.StartTime))/float64(time.Millisecond))
+	if info.HasSendResponse() && !info.FirstResponseTime.After(finishedAt) {
+		other.SetPublic("frt", float64(info.FirstResponseTime.Sub(info.StartTime))/float64(time.Millisecond))
+	}
 }
 
 func AppendResponseModelLogInfo(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {

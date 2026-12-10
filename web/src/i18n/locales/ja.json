@@ -1,5 +1,7 @@
 {
   "translation": {
+    "After first token": "最初のトークン後",
+    "Unstable": "不安定",
     "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "公開名と説明はチャネル設定および API キーと共通です。課金倍率はルーティンググループに、チャージ倍率はアカウントの所属グループに適用されます。",
     "Manage provider categories, public names, descriptions, visibility and group ratios.": "プロバイダーカテゴリ、公開名、説明、表示状態、グループ倍率を管理します。",
     "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "グループ料金設定と共通の倍率です。ユーザーグループ別の倍率とメディア専用倍率も適用されます。",

@@ -1,5 +1,7 @@
 {
   "translation": {
+    "After first token": "After first token",
+    "Unstable": "Unstable",
     "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.",
     "Manage provider categories, public names, descriptions, visibility and group ratios.": "Manage provider categories, public names, descriptions, visibility and group ratios.",
     "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "Shared with group pricing settings. User-group overrides and independent media rates still apply.",

@@ -27,7 +27,6 @@ import {
   Gift,
   KeyRound,
   LayoutGrid,
-  ListChecks,
   PlugZap,
   Radio,
   ServerCog,
@@ -170,13 +169,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
         id: 'ai-tools',
         title: t('AI tools'),
         items: [
-          {
-            title: t('Task Logs'),
-            url: '/usage-logs/task',
-            activeUrls: ['/usage-logs/drawing'],
-            configUrls: ['/usage-logs/drawing', '/usage-logs/task'],
-            icon: ListChecks,
-          },
           {
             title: t('Setup guide'),
             icon: Cable,

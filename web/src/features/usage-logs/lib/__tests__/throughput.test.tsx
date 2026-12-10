@@ -23,41 +23,62 @@ import {
   StreamTpsCell,
   TimingMetricsCell,
 } from '../../components/timing-metrics-cell'
-import { getPostFirstTokenRate } from '../throughput'
+import { getOutputTokenRate, getPostFirstTokenRate } from '../throughput'
 
 describe('post-first-token output rate', () => {
-  it('uses the generation interval while keeping whole-request TPS distinct', () => {
+  it('uses the generation interval for a real short streaming response', () => {
     expect(getPostFirstTokenRate(100, 200, 2)).toBeCloseTo(55.5556)
+    expect(getPostFirstTokenRate(9, 1900, 2)).toBe(90)
     render(
       <>
-        <StreamTpsCell isStream tokensPerSecond={50} />
+        <StreamTpsCell
+          isStream
+          tokensPerSecond={getOutputTokenRate(9, true, 1900, 2)}
+        />
         <TimingMetricsCell
           isStream
-          completionTokens={100}
-          frtMs={200}
+          completionTokens={9}
+          frtMs={1900}
           useTimeSec={2}
         />
       </>
     )
-    expect(screen.getByText('50 t/s')).toBeTruthy()
-    expect(screen.getByText('55.6 t/s')).toBeTruthy()
+    expect(screen.getAllByText('90 t/s')).toHaveLength(2)
     expect(screen.getByText('After first token')).toBeTruthy()
   })
+
+  it('prefers precise recorded milliseconds to rounded legacy seconds', () => {
+    expect(getPostFirstTokenRate(9, 1900, 2, 2050)).toBe(60)
+    expect(getOutputTokenRate(9, true, 1900, 2, 2050)).toBe(60)
+    expect(getOutputTokenRate(9, false, undefined, 2, 2050)).toBeCloseTo(
+      9 / 2.05
+    )
+  })
+
+  it.each([
+    [1, 0, 2, 0.5],
+    [100, 6900, 7.39, 100 / 0.49],
+    [100, 2710, 2.714, 25000],
+    [100, 200, 1, 125],
+  ])(
+    'keeps every positive generation interval (%s, %s, %s)',
+    (tokens, first, duration, rate) => {
+      expect(getPostFirstTokenRate(tokens, first, duration)).toBeCloseTo(rate)
+    }
+  )
 
   it.each([
     [100, undefined, 2],
     [100, null, 2],
-    [19, 0, 2],
-    [100, 6900, 7.39],
-    [100, 2710, 2.714],
-    [100, 200, 1],
+    [0, 0, 2],
+    [-1, 0, 2],
     [100, -1, 2],
     [100, Infinity, 2],
     [Infinity, 0, 2],
     [100, 0, Number.NaN],
     [100, 0, 0],
     [100, 3000, 2],
-    [100, 60_001, 60.6],
+    [100, 2000, 2],
   ])(
     'hides unreliable samples: %s tokens / %s ms first / %s seconds total',
     (tokens, first, duration) => {
@@ -76,5 +97,17 @@ describe('post-first-token output rate', () => {
       />
     )
     expect(screen.queryByText('After first token')).toBeNull()
+  })
+
+  it('does not show a made-up speed without a valid first token', () => {
+    render(
+      <StreamTpsCell
+        isStream
+        tokensPerSecond={getOutputTokenRate(9, true, undefined, 2)}
+      />
+    )
+    expect(screen.getByText('Stream')).toBeVisible()
+    expect(screen.queryByText(/t\/s/)).toBeNull()
+    expect(screen.queryByText('—')).toBeNull()
   })
 })

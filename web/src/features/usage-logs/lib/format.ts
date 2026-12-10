@@ -210,8 +210,8 @@ export function getTimeColor(
 export function getFirstResponseTimeColor(
   seconds: number
 ): 'success' | 'warning' | 'danger' {
-  if (seconds < 5) return 'success'
-  if (seconds < 10) return 'warning'
+  if (seconds < 10) return 'success'
+  if (seconds < 30) return 'warning'
   return 'danger'
 }
 
@@ -227,14 +227,34 @@ export function getThroughputColor(
 }
 
 /**
- * Get response color using throughput only when enough output tokens exist.
+ * Total request duration has its own thresholds, independent of token volume.
  */
 export function getResponseTimeColor(
-  seconds: number,
-  completionTokens: number
+  seconds: number
 ): 'success' | 'warning' | 'danger' {
-  if (completionTokens < 100 || seconds <= 0) return getTimeColor(seconds)
-  return getThroughputColor(completionTokens / seconds)
+  if (seconds < 60) return 'success'
+  if (seconds < 180) return 'warning'
+  return 'danger'
+}
+
+/** Compact timing with millisecond input and two-decimal second precision. */
+export function formatTimingDuration(
+  milliseconds: number,
+  locale?: string
+): string {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return '-'
+  const number = (value: number, digits = 0): string =>
+    new Intl.NumberFormat(locale, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: 2,
+    }).format(value)
+  if (milliseconds < 1000) return `${number(milliseconds)}ms`
+  if (milliseconds < 60_000) return `${number(milliseconds / 1000, 2)}s`
+  const seconds = Math.round(milliseconds / 1000)
+  if (seconds < 3600) {
+    return `${number(Math.floor(seconds / 60))}m ${number(seconds % 60)}s`
+  }
+  return `${number(Math.floor(seconds / 3600))}h ${number(Math.floor((seconds % 3600) / 60))}m`
 }
 
 /**
