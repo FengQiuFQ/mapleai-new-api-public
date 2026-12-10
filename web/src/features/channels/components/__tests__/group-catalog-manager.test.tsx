@@ -37,11 +37,16 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function openEditor(write = true, inspect = true, sibling = false) {
+async function openEditor(
+  write = true,
+  inspect = true,
+  sibling = false,
+  superAdmin = false
+) {
   useAuthStore.getState().auth.setUser({
     id: 2,
     username: 'administrator',
-    role: 10,
+    role: superAdmin ? 100 : 10,
     permissions: { admin_permissions: { channel: { read: true, write } } },
   })
   vi.spyOn(api, 'get').mockResolvedValue({
@@ -63,6 +68,7 @@ async function openEditor(write = true, inspect = true, sibling = false) {
             order: 0,
             hidden: false,
             selectable: true,
+            ratio: 1,
           },
           {
             value: 'route-b',
@@ -71,6 +77,7 @@ async function openEditor(write = true, inspect = true, sibling = false) {
             order: 0,
             hidden: false,
             selectable: true,
+            ratio: 2,
           },
           ...(sibling
             ? [
@@ -186,6 +193,7 @@ test('administrator saves multiline descriptions with display settings and reloa
           order: 10,
           hidden: true,
           selectable: true,
+          ratio: 1,
         },
         {
           value: 'route-b',
@@ -194,6 +202,7 @@ test('administrator saves multiline descriptions with display settings and reloa
           order: 0,
           hidden: false,
           selectable: true,
+          ratio: 2,
         },
       ],
     })
@@ -333,4 +342,56 @@ test('administrator with read permission can inspect settings but editing stays 
     'true'
   )
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+})
+
+test('super administrator changes the billing ratio without replacing sibling prices and sees the saved badge', async () => {
+  await openEditor(true, true, false, true)
+  const put = vi.spyOn(api, 'put').mockImplementation(async (_url, data) => ({
+    data: { success: true, data },
+  }))
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Group Ratio' }), {
+    target: { value: '0.15' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/channel/group-catalog',
+      expect.objectContaining({
+        groups: expect.arrayContaining([
+          expect.objectContaining({ value: 'route-a', ratio: 0.15 }),
+          expect.objectContaining({ value: 'route-b', ratio: 2 }),
+        ]),
+      })
+    )
+  )
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  )
+  expect(screen.getByLabelText('Group Ratio')).toHaveValue(0.15)
+  fireEvent.click(screen.getByRole('button', { name: 'Back to channels' }))
+  expect(
+    screen.getByRole('button', { name: 'Edit group Standard' })
+  ).toHaveTextContent('0.15x')
+})
+
+test('invalid billing ratios prevent saving while an explicit zero is accepted', async () => {
+  await openEditor(true, true, false, true)
+  const input = screen.getByRole('spinbutton', { name: 'Group Ratio' })
+  for (const value of ['-1', '']) {
+    fireEvent.change(input, { target: { value } })
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: '0' } })
+  expect(input).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+})
+
+test('channel editors can read billing ratios but only super administrators can edit them', async () => {
+  await openEditor()
+  expect(screen.getByRole('spinbutton', { name: 'Group Ratio' })).toBeDisabled()
+  expect(
+    screen.getByText(/Only the super administrator can change group ratios/)
+  ).toBeVisible()
+  expect(screen.getByLabelText('Display name')).toBeEnabled()
 })

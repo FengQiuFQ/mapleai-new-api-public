@@ -22,8 +22,9 @@ import (
 )
 
 type channelProbeRequest struct {
-	Prompt    string
-	MaxTokens uint
+	Prompt        string
+	MaxTokens     uint
+	RecoveryCycle int64
 }
 
 type channelProbeResponseRecorder struct {
@@ -260,7 +261,7 @@ func probeChannel(ctx context.Context, channel *model.Channel, userID int, endpo
 	attempt, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	started := time.Now()
-	result := testChannelWithProbe(attempt, channel, userID, run.ModelName, endpoint, textModel, &channelProbeRequest{Prompt: "Reply with only OK.", MaxTokens: 1024})
+	result := testChannelWithProbe(attempt, channel, userID, run.ModelName, endpoint, textModel, &channelProbeRequest{Prompt: "Reply with only OK.", MaxTokens: 1024, RecoveryCycle: run.Slot / operation_setting.GetChannelProbeIntervalSeconds()})
 	run.LatencyMs, run.FirstTokenMs = time.Since(started).Milliseconds(), result.firstTokenMs
 	if run.Kind == model.ChannelProbeAvailability && !service.ShouldDisableChannel(result.newAPIError) {
 		if responseTimeError := channelTestResponseTimeError(run.LatencyMs, int64(common.ChannelDisableThreshold*1000)); responseTimeError != nil {
@@ -268,6 +269,9 @@ func probeChannel(ctx context.Context, channel *model.Channel, userID int, endpo
 		}
 	}
 	if result.localErr != nil || result.newAPIError != nil || attempt.Err() != nil {
+		if result.newAPIError != nil && run.Reason == "probe_failed" {
+			run.Reason = channelProbeFailureReason(result.newAPIError)
+		}
 		if run.Kind == model.ChannelProbeAvailability {
 			run.Status = "unavailable"
 			if result.localErr != nil && result.newAPIError == nil {
@@ -297,9 +301,34 @@ func probeChannel(ctx context.Context, channel *model.Channel, userID int, endpo
 		if current, err := model.GetChannelById(channel.Id, true); err == nil && current.Status == common.ChannelStatusEnabled && model.ChannelProbeIdentity(current) == run.Fingerprint {
 			service.MapleResetChannelCircuit(channel.Id)
 		}
-		channel.UpdateResponseTime(run.LatencyMs)
 		return
 	}
+}
+
+// Store only stable categories from the relay error policy, never provider text.
+func channelProbeFailureReason(err *types.NewAPIError) string {
+	switch strings.ToLower(string(err.GetErrorCode())) {
+	case string(types.ErrorCodeChannelNoAvailableKey), "group_disabled", "channel_disabled":
+		return "channel_disabled"
+	case string(types.ErrorCodeChannelInvalidKey):
+		return "credential_error"
+	}
+	switch service.MapleClassifyRelayError(err).Code {
+	case service.MapleErrRateLimited:
+		return "rate_limited"
+	case service.MapleErrUpstreamTimeout:
+		return "probe_timeout"
+	case service.MapleErrUpstreamUnavailable:
+		if err.StatusCode == 401 || err.StatusCode == 403 || err.StatusCode == 407 {
+			return "credential_error"
+		}
+		return "provider_unavailable"
+	case service.MapleErrOverloaded, service.MapleErrUpstreamError:
+		return "provider_unavailable"
+	case service.MapleErrInvalidRequest, service.MapleErrModelNotFound, service.MapleErrRequestTooLarge:
+		return "probe_not_supported"
+	}
+	return "probe_failed"
 }
 
 type channelFingerprintCaller struct {

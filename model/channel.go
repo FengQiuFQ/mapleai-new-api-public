@@ -980,6 +980,12 @@ func updateChannelStatus(channelId int, usingKey string, status int, reason stri
 			if channel.Status != expectedStatus || channel.SubsiteID != tested.SubsiteID || ChannelProbeIdentity(channel) != ChannelProbeIdentity(tested) {
 				return nil, nil
 			}
+			if status == common.ChannelStatusEnabled && channel.ChannelInfo.IsMultiKey {
+				index := slices.Index(channel.GetKeys(), usingKey)
+				if index < 0 || channel.ChannelInfo.MultiKeyStatusList[index] == common.ChannelStatusManuallyDisabled {
+					return nil, nil
+				}
+			}
 		}
 		if status == common.ChannelStatusEnabled && HasChannelQualityPause(channel) {
 			return nil, nil

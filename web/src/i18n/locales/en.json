@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.",
+    "Manage provider categories, public names, descriptions, visibility and group ratios.": "Manage provider categories, public names, descriptions, visibility and group ratios.",
+    "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "Shared with group pricing settings. User-group overrides and independent media rates still apply.",
+    "Only the super administrator can change group ratios.": "Only the super administrator can change group ratios.",
     "Live requests first · idle checks every {{seconds}} seconds": "Live requests first · idle checks every {{seconds}} seconds",
     "Availability and first-token latency from live requests, with automatic checks while idle.": "Availability and first-token latency from live requests, with automatic checks while idle.",
     "Custom amount gateway": "Custom amount gateway",

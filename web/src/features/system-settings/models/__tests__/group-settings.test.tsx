@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   fireEvent,
   render,
@@ -27,8 +28,10 @@ import {
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+
+import type { ChannelGroupDisplay } from '@/features/channels/lib/channel-groups'
 
 import { SettingsPageProvider } from '../../components/settings-page-context'
 import { positiveIntegerSchema } from '../../utils/numeric-field'
@@ -56,29 +59,257 @@ const schema = z.object({
   GroupSpecialUsableGroup: z.string(),
 })
 
+let queryClient: QueryClient | undefined
+afterEach(() => queryClient?.clear())
+
 function Fixture(props: {
   onSave?: (values: typeof defaults) => Promise<void>
   initial?: Partial<typeof defaults>
   isSaving?: boolean
+  groupCatalog?: readonly ChannelGroupDisplay[]
 }) {
+  const [client] = useState(() => {
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    return queryClient
+  })
   const [actions, setActions] = useState<HTMLDivElement | null>(null)
   const form = useForm({
     defaultValues: { ...defaults, ...props.initial },
     resolver: zodResolver(schema),
   })
   return (
-    <SettingsPageProvider actionsContainer={actions}>
-      <div ref={setActions} />
-      <GroupRatioForm
-        form={form}
-        onSave={props.onSave ?? (async () => {})}
-        isSaving={props.isSaving ?? false}
-      />
-    </SettingsPageProvider>
+    <QueryClientProvider client={client}>
+      <SettingsPageProvider actionsContainer={actions}>
+        <div ref={setActions} />
+        <GroupRatioForm
+          form={form}
+          onSave={props.onSave ?? (async () => {})}
+          isSaving={props.isSaving ?? false}
+          groupCatalog={props.groupCatalog}
+        />
+      </SettingsPageProvider>
+    </QueryClientProvider>
   )
 }
 
 describe('group settings workspace', () => {
+  it('keeps a new routing draft editable after a visible save failure and locks it only after a successful retry', async () => {
+    const user = userEvent.setup()
+    const onSave = vi
+      .fn(async (_values: typeof defaults) => {})
+      .mockRejectedValueOnce(new Error('Failed to update setting'))
+    render(<Fixture onSave={onSave} />)
+    await user.click(screen.getByRole('button', { name: 'Add group' }))
+    const draftName = screen.getByDisplayValue('group_1')
+    await user.clear(draftName)
+    await user.type(draftName, 'draft-route')
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to update setting'
+    )
+    expect(screen.getByDisplayValue('draft-route')).not.toHaveAttribute(
+      'readonly'
+    )
+    await user.clear(draftName)
+    await user.type(draftName, 'retried-route')
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('retried-route')).toHaveAttribute(
+        'readonly'
+      )
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(onSave).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(onSave.mock.calls[1][0].GroupRatio)).toEqual({
+      'retried-route': 1,
+      default: 1,
+      vip: 0.8,
+    })
+  })
+
+  it('locks saved routing identifiers without a catalog and locks new identifiers after saving', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+    const savedName = screen.getAllByRole('textbox', { name: 'Group name' })[0]
+    expect(savedName).toHaveAttribute('readonly')
+    await user.type(savedName, 'Renamed')
+    expect(savedName).toHaveValue('default')
+
+    await user.click(screen.getByRole('button', { name: 'Add group' }))
+    const draftName = screen.getByDisplayValue('group_1')
+    expect(draftName).not.toHaveAttribute('readonly')
+    await user.clear(draftName)
+    await user.type(draftName, 'new-route')
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('new-route')).toHaveAttribute('readonly')
+    )
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupRatio)).toEqual({
+      'new-route': 1,
+      default: 1,
+      vip: 0.8,
+    })
+  })
+
+  it('uses public names and descriptions throughout group settings while keeping case-sensitive routing keys', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    const catalog: ChannelGroupDisplay[] = [
+      {
+        value: 'codex',
+        label: 'Codex Pro',
+        description: 'Public pro access\nPriority pool',
+        platform: 'openai',
+        order: 0,
+        hidden: false,
+        selectable: true,
+      },
+      {
+        value: 'Codex',
+        label: 'Codex Enterprise',
+        description: 'Public enterprise access',
+        platform: 'openai',
+        order: 1,
+        hidden: false,
+        selectable: true,
+      },
+    ]
+    render(
+      <Fixture
+        onSave={onSave}
+        groupCatalog={catalog}
+        initial={{
+          GroupRatio: '{"codex":0.24,"Codex":0.32}',
+          TopupGroupRatio: '{}',
+          UserUsableGroups:
+            '{"codex":"Legacy pro text","Codex":"Legacy enterprise text"}',
+          GroupGroupRatio: '{"vip":{"codex":0.2}}',
+          AutoGroups: '["codex","Codex"]',
+          GroupSpecialUsableGroup: '{"vip":{"+:codex":"VIP route"}}',
+        }}
+      />
+    )
+
+    const pricing = screen.getByRole('table', { name: 'Pricing groups' })
+    expect(within(pricing).getByDisplayValue('Codex Pro')).toHaveAttribute(
+      'readonly'
+    )
+    expect(
+      within(pricing).getByDisplayValue('Codex Enterprise')
+    ).toHaveAttribute('readonly')
+    expect(
+      within(pricing).getByText('Public pro access Priority pool')
+    ).toBeVisible()
+    expect(screen.queryByText('Legacy pro text')).not.toBeInTheDocument()
+    const row = within(pricing).getByDisplayValue('Codex Pro').closest('tr')
+    assert(row)
+    fireEvent.change(within(row).getByRole('spinbutton', { name: 'Ratio' }), {
+      target: { value: '0.15' },
+    })
+
+    await user.click(within(row).getByRole('button', { name: 'Details' }))
+    const detail = screen.getByRole('dialog')
+    expect(
+      within(detail).getByRole('heading', { name: 'Group details: Codex Pro' })
+    ).toBeVisible()
+    expect(
+      within(detail).getByText('Public pro access Priority pool')
+    ).toBeVisible()
+    await user.click(within(detail).getByRole('button', { name: 'Close' }))
+
+    await user.click(screen.getByRole('tab', { name: 'Special ratio rules' }))
+    await user.click(screen.getByRole('button', { name: 'Rules for vip' }))
+    expect(
+      within(screen.getByRole('table')).getByText('Codex Pro')
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Add ratio override' }))
+    const override = screen.getByRole('dialog')
+    await user.click(
+      within(override).getByRole('combobox', { name: 'Select a group' })
+    )
+    await user.click(screen.getByRole('option', { name: 'Codex Enterprise' }))
+    expect(
+      within(override).getByRole('combobox', { name: 'Select a group' })
+    ).toHaveValue('Codex Enterprise')
+    fireEvent.change(within(override).getByPlaceholderText('0.32'), {
+      target: { value: '0.3' },
+    })
+    await user.click(within(override).getByRole('button', { name: 'Add' }))
+
+    await user.click(screen.getByRole('tab', { name: 'Group visibility' }))
+    expect(screen.getByRole('combobox', { name: 'Group name' })).toHaveValue(
+      'Codex Pro'
+    )
+    await user.click(screen.getByRole('tab', { name: 'Auto group order' }))
+    const list = screen.getByRole('list', { name: 'Auto group order' })
+    expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent(
+      'Codex Pro'
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Move Codex Enterprise up' })
+    )
+    expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent(
+      'Codex Enterprise'
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    const saved = onSave.mock.calls[0][0]
+    expect(JSON.parse(saved.GroupRatio)).toEqual({ codex: 0.15, Codex: 0.32 })
+    expect(JSON.parse(saved.GroupGroupRatio)).toEqual({
+      vip: { codex: 0.2, Codex: 0.3 },
+    })
+    expect(JSON.parse(saved.AutoGroups)).toEqual(['Codex', 'codex'])
+    expect(JSON.parse(saved.UserUsableGroups)).toEqual({
+      codex: 'Legacy pro text',
+      Codex: 'Legacy enterprise text',
+    })
+  })
+
+  it('keeps automatic routing and unpriced selectable entries out of synthesized base prices', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(
+      <Fixture
+        onSave={onSave}
+        initial={{
+          UserUsableGroups:
+            '{"default":"Standard access","vip":"Premium access","auto":"Automatic routing","legacy":"Legacy access"}',
+        }}
+      />
+    )
+    expect(screen.queryByDisplayValue('auto')).not.toBeInTheDocument()
+    const legacy = screen.getByDisplayValue('legacy').closest('tr')
+    assert(legacy)
+    expect(
+      within(legacy).getByRole('spinbutton', { name: 'Ratio' })
+    ).toHaveValue(null)
+    fireEvent.change(screen.getAllByRole('spinbutton', { name: 'Ratio' })[0], {
+      target: { value: '0.15' },
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    const saved = onSave.mock.calls[0][0]
+    expect(JSON.parse(saved.GroupRatio)).toEqual({ default: 0.15, vip: 0.8 })
+    expect(JSON.parse(saved.UserUsableGroups)).toMatchObject({
+      auto: 'Automatic routing',
+      legacy: 'Legacy access',
+    })
+  })
+
   it('filters by description and clears search without discarding edits', async () => {
     const user = userEvent.setup()
     render(<Fixture />)

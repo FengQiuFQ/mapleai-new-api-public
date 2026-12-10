@@ -177,21 +177,29 @@ func ChannelProbeGroups(channel *Channel, kind string) []string {
 func FinishChannelProbe(ctx context.Context, run *ChannelProbeRun) error {
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var channel Channel
-		err := tx.First(&channel, run.ChannelID).Error
+		err := lockForUpdate(tx).First(&channel, run.ChannelID).Error
 		if err != nil && err != gorm.ErrRecordNotFound {
 			return err
 		}
 		if channel.Id == 0 || channel.SubsiteID != run.SubsiteID || channel.Status == common.ChannelStatusManuallyDisabled || ChannelProbeIdentity(&channel) != run.Fingerprint {
 			run.Status, run.Reason = "inconclusive", "configuration_changed"
 		}
-		return tx.Model(&ChannelProbeRun{}).Where("id = ? AND status = ?", run.ID, "running").Updates(map[string]any{
+		result := tx.Model(&ChannelProbeRun{}).Where("id = ? AND status = ?", run.ID, "running").Updates(map[string]any{
 			"status": run.Status, "reason": run.Reason, "finished_at": run.FinishedAt,
 			"latency_ms": run.LatencyMs, "first_token_ms": run.FirstTokenMs,
 			"public_model_name": run.PublicModelName, "detection_method": run.DetectionMethod,
 			"candidate_model": run.CandidateModel, "confidence": run.Confidence, "low_confidence": run.LowConfidence,
 			"used_samples": run.UsedSamples, "probe_requests": run.ProbeRequests,
 			"behavior_model": run.BehaviorModel, "behavior_similarity": run.BehaviorSimilarity, "reference_version": run.ReferenceVersion,
-		}).Error
+		})
+		if result.Error != nil || result.RowsAffected == 0 || run.Kind != ChannelProbeAvailability || run.FinishedAt <= 0 || run.Reason == "configuration_changed" {
+			return result.Error
+		}
+		updates := map[string]any{"test_time": run.FinishedAt}
+		if run.Status == "available" {
+			updates["response_time"] = run.LatencyMs
+		}
+		return tx.Model(&Channel{}).Where("id = ? AND (test_time IS NULL OR test_time <= ?)", channel.Id, run.FinishedAt).Updates(updates).Error
 	})
 }
 

@@ -161,6 +161,8 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			var saved Channel
 			require.NoError(t, db.First(&saved, channel.Id).Error)
 			require.Equal(t, channel.Key, saved.Key)
+			require.EqualValues(t, 6002, saved.TestTime)
+			require.EqualValues(t, 250, saved.ResponseTime)
 			var savedRun ChannelProbeRun
 			require.NoError(t, db.First(&savedRun, first.ID).Error)
 			require.Equal(t, longName, savedRun.ModelName)
@@ -181,6 +183,8 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			second.Status, second.FinishedAt = "available", 6062
 			require.NoError(t, FinishChannelProbe(ctx, second))
 			require.Equal(t, "inconclusive", second.Status)
+			require.NoError(t, db.First(&saved, channel.Id).Error)
+			require.EqualValues(t, 6002, saved.TestTime, "a result for old configuration cannot update the test time")
 			var samples []ChannelProbeSample
 			require.NoError(t, WalkChannelProbeSamples(ctx, 0, []string{"shared"}, ChannelProbeAvailability, 0, 7000, func(row ChannelProbeSample) { samples = append(samples, row) }))
 			require.Len(t, samples, 2)
@@ -268,6 +272,58 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			_, claimed, err = ClaimChannelProbe(ctx, &identified, ChannelProbeIntelligence, 5*ChannelProbeIntelligenceInterval, 5*ChannelProbeIntelligenceInterval, "gpt-4o")
 			require.NoError(t, err)
 			require.False(t, claimed)
+
+			// Every completed availability attempt advances the test time; only
+			// successful, current results replace the last successful latency.
+			timed := Channel{Type: 1, Key: "timed-fixture", Group: "timed", Models: "fixture-model", Status: common.ChannelStatusEnabled, TestTime: 1, ResponseTime: 125}
+			require.NoError(t, db.Create(&timed).Error)
+			var last *ChannelProbeRun
+			for _, tc := range []struct {
+				slot, finished, latency, testTime int64
+				status                            string
+				responseTime                      int
+			}{
+				{7000, 7001, 0, 7001, "unavailable", 125},
+				{7240, 7241, 300, 7241, "available", 300},
+				{7120, 7121, 30, 7241, "available", 300},
+			} {
+				last, claimed, err = ClaimChannelProbe(ctx, &timed, ChannelProbeAvailability, tc.slot, tc.slot, timed.Models)
+				require.NoError(t, err)
+				require.True(t, claimed)
+				last.Status, last.FinishedAt, last.LatencyMs = tc.status, tc.finished, tc.latency
+				require.NoError(t, FinishChannelProbe(ctx, last))
+				require.NoError(t, db.First(&timed, timed.Id).Error)
+				require.Equal(t, tc.testTime, timed.TestTime)
+				require.Equal(t, tc.responseTime, timed.ResponseTime)
+			}
+			last.FinishedAt, last.LatencyMs = 7300, 1
+			require.NoError(t, FinishChannelProbe(ctx, last))
+			require.NoError(t, db.First(&timed, timed.Id).Error)
+			require.EqualValues(t, 7241, timed.TestTime, "completion is applied only once")
+			last, claimed, err = ClaimChannelProbe(ctx, &timed, ChannelProbeAvailability, 7360, 7360, timed.Models)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			require.NoError(t, db.Model(&Channel{}).Where("id = ?", timed.Id).Update("status", common.ChannelStatusManuallyDisabled).Error)
+			last.Status, last.FinishedAt, last.LatencyMs = "available", 7361, 1
+			require.NoError(t, FinishChannelProbe(ctx, last))
+			require.Equal(t, "configuration_changed", last.Reason)
+			require.NoError(t, db.First(&timed, timed.Id).Error)
+			require.EqualValues(t, 7241, timed.TestTime)
+			require.EqualValues(t, 300, timed.ResponseTime)
+
+			// A key manually disabled during the HTTP call stays disabled even
+			// when the old automatic-disable snapshot received a valid response.
+			multi := Channel{Type: 1, Key: "auto-fixture\nmanual-fixture", Group: "multi", Models: "fixture-model", Status: common.ChannelStatusAutoDisabled,
+				ChannelInfo: ChannelInfo{IsMultiKey: true, MultiKeyStatusList: map[int]int{0: common.ChannelStatusAutoDisabled, 1: common.ChannelStatusManuallyDisabled}}}
+			require.NoError(t, db.Create(&multi).Error)
+			manual := multi.ChannelInfo
+			manual.MultiKeyStatusList = map[int]int{0: common.ChannelStatusManuallyDisabled, 1: common.ChannelStatusManuallyDisabled}
+			require.NoError(t, db.Model(&Channel{}).Where("id = ?", multi.Id).Update("channel_info", manual).Error)
+			require.False(t, RecoverChannelProbe(&multi, "auto-fixture"))
+			var kept Channel
+			require.NoError(t, db.First(&kept, multi.Id).Error)
+			require.Equal(t, common.ChannelStatusAutoDisabled, kept.Status)
+			require.Equal(t, common.ChannelStatusManuallyDisabled, kept.ChannelInfo.MultiKeyStatusList[0])
 		})
 	}
 }

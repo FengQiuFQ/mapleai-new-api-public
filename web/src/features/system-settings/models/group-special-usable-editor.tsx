@@ -132,6 +132,7 @@ function serializeRules(rules: Rule[]): string {
 
 type GroupSelectProps = {
   options: string[]
+  labels?: ReadonlyMap<string, string>
   value: string
   placeholder: string
   onValueChange: (value: string) => void
@@ -148,7 +149,10 @@ function GroupSelect(props: GroupSelectProps) {
 
   return (
     <Combobox
-      options={knownOptions.map((name) => ({ value: name, label: name }))}
+      options={knownOptions.map((name) => ({
+        value: name,
+        label: props.labels?.get(name) ?? name,
+      }))}
       value={props.value}
       onValueChange={(value) => {
         if (value) props.onValueChange(value)
@@ -163,6 +167,7 @@ function GroupSelect(props: GroupSelectProps) {
 type GroupSpecialUsableRulesEditorProps = {
   value: string
   groupOptions: string[]
+  groupLabels?: ReadonlyMap<string, string>
   onChange: (value: string) => void
 }
 
@@ -170,6 +175,7 @@ type GroupSectionProps = {
   groupName: string
   items: Rule[]
   groupOptions: string[]
+  groupLabels?: ReadonlyMap<string, string>
   onUpdate: (id: string, field: keyof Rule, val: string | boolean) => void
   onRemove: (id: string) => void
   onAdd: (groupName: string) => void
@@ -285,6 +291,7 @@ function GroupSection(props: GroupSectionProps) {
                   <GroupSelect
                     className='min-w-0 flex-1'
                     options={props.groupOptions}
+                    labels={props.groupLabels}
                     value={rule.targetGroup}
                     placeholder={t('Group name')}
                     onValueChange={(v) =>
@@ -437,6 +444,7 @@ export function GroupSpecialUsableRulesEditor(
                 groupName={group.name}
                 items={group.items}
                 groupOptions={props.groupOptions}
+                groupLabels={props.groupLabels}
                 onUpdate={updateRule}
                 onRemove={removeRule}
                 onAdd={addRuleToGroup}

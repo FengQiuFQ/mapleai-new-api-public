@@ -14,6 +14,7 @@ on:
       - 'service/system_task_test.go'
       - 'pkg/modelfingerprint/**'
       - 'controller/group_catalog.go'
+      - 'controller/group_catalog_test.go'
       - 'setting/system_setting/maple_group_catalog.go'
       - 'pkg/perf_metrics/**'
       - 'service/group_notification*.go'
@@ -80,7 +81,7 @@ jobs:
             exit 1
           fi
           for dialect in sqlite mysql postgres; do
-            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^TestChannelProbe' ./controller > "monitor-http-${dialect}.jsonl"; then
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^Test(ChannelProbe|GroupCatalog)' ./controller > "monitor-http-${dialect}.jsonl"; then
               cat "monitor-http-${dialect}.jsonl"
               exit 1
             fi
@@ -112,6 +113,8 @@ jobs:
               assert not any(event.get('Action') in ('fail', 'skip') for event in events), name
               counts = collections.Counter(event['Test'] for event in events if event.get('Action') == 'pass' and event.get('Test'))
               required = ['TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic', 'TestChannelProbeDisabledRoutesAreHiddenWithoutInventingFailedSamples', 'TestChannelProbeUsesTrafficForBusyGroupsAndStillChecksIdleAndDisabledRoutes']
+              if name.startswith('monitor-http-'):
+                  required += ['TestGroupCatalogRatioUpdatesBillingAndDiscovery', 'TestGroupCatalogRatioPreservesLegacyPayloadAndUserOverrides']
               if name == 'monitor-model.jsonl':
                   required = [f'{test}/{dialect}' for test in ['TestChannelProbeDatabaseMatrix', 'TestRequestPolicyDatabaseMatrix'] for dialect in ['sqlite', 'mysql', 'postgres']]
               elif name == 'monitor-health.jsonl':

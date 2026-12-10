@@ -25,6 +25,7 @@ import { toast } from 'sonner'
 import { Dialog } from '@/components/dialog'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
+import { GroupMultiplierBadge } from '@/components/group-badge'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -44,6 +45,7 @@ import {
 } from '@/lib/group-provider'
 import { handleServerError } from '@/lib/handle-server-error'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -110,6 +112,8 @@ export function GroupCatalogManager(
       void client.invalidateQueries({ queryKey: ['user-groups'] })
       void client.invalidateQueries({ queryKey: ['pricing-group-info'] })
       void client.invalidateQueries({ queryKey: ['service-status'] })
+      void client.invalidateQueries({ queryKey: ['pricing'] })
+      void client.invalidateQueries({ queryKey: ['system-options'] })
       toast.success(t('Group display settings saved'))
     },
     onError: (error) =>
@@ -133,6 +137,8 @@ export function GroupCatalogManager(
       Number.isInteger(row.order) &&
       row.order >= 0 &&
       row.order <= 100000 &&
+      (row.ratio === undefined ||
+        (Number.isFinite(row.ratio) && row.ratio >= 0)) &&
       (!row.free_fast_enabled || getFreeFastWindow(row, Date.now()) !== null)
   )
   const term = search.trim().toLowerCase()
@@ -191,7 +197,7 @@ export function GroupCatalogManager(
         }}
         title={t('Group display')}
         description={t(
-          'Manage provider categories, public names, order and visibility. Routing and prices stay unchanged.'
+          'Manage provider categories, public names, descriptions, visibility and group ratios.'
         )}
         contentClassName='sm:max-w-4xl'
         contentHeight='min(70vh, 720px)'
@@ -238,6 +244,7 @@ export function GroupCatalogManager(
             channels={document.channels}
             row={editedRow}
             disabled={!canWrite || save.isPending}
+            canEditRatio={canWrite && user?.role === ROLE.SUPER_ADMIN}
             onBack={() => setEditing(null)}
             onChange={(patch) => update(editedRow.value, patch)}
           />
@@ -291,6 +298,12 @@ export function GroupCatalogManager(
                       <span className='min-w-0 truncate font-semibold'>
                         {row.label}
                       </span>
+                      {row.ratio !== undefined && (
+                        <GroupMultiplierBadge
+                          ratio={row.ratio}
+                          className='ml-auto shrink-0'
+                        />
+                      )}
                     </span>
                     {description && (
                       <span className='text-muted-foreground line-clamp-4 text-xs leading-relaxed font-normal break-words whitespace-pre-line'>

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Code2, Eye, HelpCircle } from 'lucide-react'
 import { memo, useCallback, useState, type ReactNode } from 'react'
-import { useWatch, type UseFormReturn } from 'react-hook-form'
+import { useFormState, useWatch, type UseFormReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -33,6 +33,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -52,6 +53,8 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
+import type { ChannelGroupDisplay } from '@/features/channels/lib/channel-groups'
+import { getServerErrorMessage } from '@/lib/server-error-message'
 
 import {
   SettingsForm,
@@ -80,18 +83,37 @@ type GroupRatioFormProps = {
   form: UseFormReturn<GroupFormValues>
   onSave: (values: GroupFormValues) => Promise<void>
   isSaving: boolean
+  groupCatalog?: readonly ChannelGroupDisplay[]
 }
 
 export const GroupRatioForm = memo(function GroupRatioForm({
   form,
   onSave,
   isSaving,
+  groupCatalog,
 }: GroupRatioFormProps) {
   const { t } = useTranslation()
   const values = useWatch({ control: form.control })
+  const { errors } = useFormState({ control: form.control })
   const [editMode, setEditMode] = useState<'visual' | 'json'>('visual')
   const [guideOpen, setGuideOpen] = useState(false)
   const [section, setSection] = useState<GroupSettingsSection>('pricing')
+  const [savedRevision, setSavedRevision] = useState(0)
+
+  const handleSave = useCallback(
+    async (values: GroupFormValues) => {
+      form.clearErrors('root.server')
+      try {
+        await onSave(values)
+        setSavedRevision((revision) => revision + 1)
+      } catch (error) {
+        form.setError('root.server', {
+          message: getServerErrorMessage(error, t('Failed to update settings')),
+        })
+      }
+    },
+    [form, onSave, t]
+  )
 
   const handleFieldChange = useCallback(
     (field: keyof GroupFormValues, value: string) => {
@@ -147,11 +169,18 @@ export const GroupRatioForm = memo(function GroupRatioForm({
       <GroupPricingGuide open={guideOpen} onOpenChange={setGuideOpen} />
 
       <Form {...form}>
+        {errors.root?.server?.message && (
+          <Alert variant='destructive'>
+            <AlertDescription className='break-words'>
+              {errors.root.server.message}
+            </AlertDescription>
+          </Alert>
+        )}
         <SettingsPageActionsPortal>
           <Button
             type='button'
             size='sm'
-            onClick={form.handleSubmit(onSave, (errors) => {
+            onClick={form.handleSubmit(handleSave, (errors) => {
               if (errors.MaxTokenAutoGroups) {
                 setEditMode('visual')
                 setSection('auto')
@@ -165,6 +194,8 @@ export const GroupRatioForm = memo(function GroupRatioForm({
         </SettingsPageActionsPortal>
         {editMode === 'visual' ? (
           <GroupRatioVisualEditor
+            key={savedRevision}
+            groupCatalog={groupCatalog}
             section={section}
             onSectionChange={setSection}
             groupRatio={values.GroupRatio ?? ''}

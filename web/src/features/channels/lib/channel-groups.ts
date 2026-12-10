@@ -32,6 +32,7 @@ export type ChannelGroupDisplay = {
   order: number
   hidden: boolean
   selectable: boolean
+  ratio?: number
   free_fast_enabled?: boolean
   free_fast_start_time?: string
   free_fast_end_time?: string

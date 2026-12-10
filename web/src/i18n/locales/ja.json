@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Public names and descriptions match channel settings and API keys. Billing ratios are keyed by the routing group; top-up ratios apply to account groups.": "公開名と説明はチャネル設定および API キーと共通です。課金倍率はルーティンググループに、チャージ倍率はアカウントの所属グループに適用されます。",
+    "Manage provider categories, public names, descriptions, visibility and group ratios.": "プロバイダーカテゴリ、公開名、説明、表示状態、グループ倍率を管理します。",
+    "Shared with group pricing settings. User-group overrides and independent media rates still apply.": "グループ料金設定と共通の倍率です。ユーザーグループ別の倍率とメディア専用倍率も適用されます。",
+    "Only the super administrator can change group ratios.": "グループ倍率を変更できるのはスーパー管理者のみです。",
     "Live requests first · idle checks every {{seconds}} seconds": "実際のリクエストを優先 · アイドル時は {{seconds}} 秒ごとに確認",
     "Availability and first-token latency from live requests, with automatic checks while idle.": "可用性と最初のトークンの遅延は実際のリクエストから計測し、アイドル時は自動確認します。",
     "Custom amount gateway": "自由入力額の決済先",

@@ -29,6 +29,7 @@ import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useChannelGroupCatalog } from '@/features/channels/hooks/use-channel-group-catalog'
 import {
   buildPricingChanges,
   useModelPricing,
@@ -248,6 +249,7 @@ export function RatioSettingsCard({
   const [savedModelValues, setSavedModelValues] = useState(
     modelNormalizedDefaults.current
   )
+  const groupCatalog = useChannelGroupCatalog()
 
   const groupNormalizedDefaults = useRef({
     GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
@@ -529,6 +531,7 @@ export function RatioSettingsCard({
     if (tab === 'groups') {
       return (
         <GroupRatioForm
+          groupCatalog={groupCatalog.data?.data.groups}
           form={groupForm}
           onSave={saveGroupRatios}
           isSaving={updateOption.isPending}
