@@ -23,6 +23,38 @@ import { describe, expect, it } from 'vitest'
 import { QualityHistory } from '../components/quality-history'
 
 describe('quality history', () => {
+  it('shows the best observed candidate without an unconfirmed verdict', async () => {
+    const user = userEvent.setup()
+    render(
+      <QualityHistory
+        enabled
+        events={[
+          {
+            event_id: 'observed',
+            checked_at: 6300,
+            status: 'observed',
+            method: 'numeric',
+            tested_model: 'gpt-6.1-sol',
+            candidate_model: 'gpt-6.2-sol',
+            confidence: 0.49482,
+            low_confidence: true,
+            used_samples: 1,
+          },
+        ]}
+      />
+    )
+    expect(screen.getByText('gpt-6.2-sol')).toBeVisible()
+    expect(screen.queryByText('Model unconfirmed')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Model matches|Mismatch/ })
+    ).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: /Model identification/ })
+    )
+    expect(await screen.findByText('49.48%')).toBeVisible()
+    expect(screen.getByText('1')).toBeVisible()
+  })
+
   it('keeps disabled checks out of the card', () => {
     render(<QualityHistory enabled={false} />)
     expect(
@@ -32,7 +64,7 @@ describe('quality history', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shows completed verdicts and incomplete checks separately and opens their details', async () => {
+  it('shows completed verdicts without incomplete checks and opens their details', async () => {
     const user = userEvent.setup()
     render(
       <QualityHistory
@@ -66,7 +98,7 @@ describe('quality history', () => {
       />
     )
     expect(screen.getByText('1 mismatches')).toBeVisible()
-    expect(screen.getAllByRole('button')).toHaveLength(3)
+    expect(screen.getAllByRole('button')).toHaveLength(2)
     const matched = screen.getByRole('button', { name: /Model matches/ })
     expect(matched.querySelector('svg')).toHaveClass('text-(--service-healthy)')
     expect(matched).not.toHaveClass('text-(--service-healthy)')
@@ -76,10 +108,9 @@ describe('quality history', () => {
     expect(screen.getByText('gpt-4o')).toBeVisible()
     expect(screen.getByText('claude-sonnet-4-5')).toBeVisible()
     expect(screen.getByText('96.2%')).toBeVisible()
-    await user.keyboard('{Escape}')
-    await user.click(screen.getByRole('button', { name: /Model unconfirmed/ }))
-    expect(await screen.findByText('Identified model')).toBeVisible()
-    expect(screen.getAllByText('—')).toHaveLength(2)
+    expect(
+      screen.queryByRole('button', { name: /Model unconfirmed/ })
+    ).not.toBeInTheDocument()
     expect(screen.queryByText('probe_timeout')).not.toBeInTheDocument()
   })
 

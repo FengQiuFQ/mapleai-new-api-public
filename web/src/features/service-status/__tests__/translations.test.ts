@@ -37,6 +37,7 @@ describe('monitoring translations', () => {
         resources: { [language]: resource },
       })
       for (const key of [
+        'Unstable',
         'Model identification',
         'Model unconfirmed',
         'Tested model',

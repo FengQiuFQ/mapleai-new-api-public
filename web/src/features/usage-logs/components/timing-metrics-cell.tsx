@@ -30,29 +30,36 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { formatUseTime } from '@/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { getFirstResponseTimeColor, getResponseTimeColor } from '../lib/format'
-import { getPostFirstTokenRate } from '../lib/throughput'
+import {
+  formatTimingDuration,
+  getFirstResponseTimeColor,
+  getResponseTimeColor,
+} from '../lib/format'
+import {
+  getDurationMilliseconds,
+  getPostFirstTokenRate,
+} from '../lib/throughput'
 import type { LogOtherData } from '../types'
 
-/**
- * Softened fills for the full-height timing bar. The bar sits directly beside
- * dense numeric text, so the saturated `dotColorMap` tones (tuned for small
- * dots and badges) read as too high-contrast at that size; a translucent fill
- * keeps the status legible while matching the page's muted palette.
- */
+const timingTextColorMap: Record<StatusVariant, string> = {
+  ...textColorMap,
+  success: 'text-(--service-healthy)',
+  warning: 'text-(--service-unstable)',
+}
+
 const barColorMap: Record<StatusVariant, string> = {
   ...dotColorMap,
-  success: 'bg-success/90',
-  warning: 'bg-warning/80',
-  danger: 'bg-destructive/80',
-  neutral: 'bg-neutral/80',
+  success: 'bg-(--service-healthy)',
+  warning: 'bg-(--service-unstable)',
 }
 
 interface TimingMetricsCellProps {
   useTimeSec: number
+  durationMs?: number
   completionTokens: number
   frtMs?: number
   isStream: boolean
@@ -68,96 +75,122 @@ interface TimingMetricsCellProps {
 }
 
 export function TimingMetricsCell(props: TimingMetricsCellProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const indicator = props.indicator ?? 'bar'
   const showFirstToken = props.isStream
   const firstTokenSeconds =
-    props.frtMs != null && props.frtMs > 0 ? props.frtMs / 1000 : null
+    props.frtMs != null && Number.isFinite(props.frtMs) && props.frtMs >= 0
+      ? props.frtMs / 1000
+      : null
   const firstTokenVariant: StatusVariant =
     firstTokenSeconds == null
       ? 'neutral'
       : getFirstResponseTimeColor(firstTokenSeconds)
-  const totalTimeVariant = getResponseTimeColor(
-    props.useTimeSec,
-    props.completionTokens
-  )
+  const durationMs = getDurationMilliseconds(props.useTimeSec, props.durationMs)
+  const totalTimeVariant = getResponseTimeColor(durationMs / 1000)
   const firstTokenLabel =
-    firstTokenSeconds == null ? t('N/A') : formatUseTime(firstTokenSeconds)
-  const totalTimeLabel = formatUseTime(props.useTimeSec)
+    firstTokenSeconds == null
+      ? t('N/A')
+      : formatTimingDuration(firstTokenSeconds * 1000, locale)
+  const totalTimeLabel = formatTimingDuration(durationMs, locale)
   const generationRate = props.isStream
     ? getPostFirstTokenRate(
         props.completionTokens,
         props.frtMs,
-        props.useTimeSec
+        props.useTimeSec,
+        props.durationMs
       )
     : null
 
   const labels = (
-    <div
+    <span
       className={cn(
-        'flex min-h-8 min-w-0 flex-col justify-center gap-0.5 text-xs leading-tight',
-        props.compact &&
-          'min-h-0 flex-row flex-wrap items-center gap-x-2.5 gap-y-1'
+        'grid min-h-8 min-w-0 grid-cols-[max-content_max-content] items-center gap-x-1.5 gap-y-0.5 text-xs leading-tight',
+        props.compact && 'flex min-h-0 flex-wrap items-center gap-x-2.5 gap-y-1'
       )}
     >
       {showFirstToken && (
-        <div className='flex items-baseline gap-1.5'>
+        <span
+          className={cn(
+            'contents',
+            props.compact && 'flex items-center gap-1.5'
+          )}
+        >
+          <span className='text-muted-foreground inline-flex shrink-0 items-center gap-1.5'>
+            {indicator === 'dot' && (
+              <span
+                aria-hidden
+                className={cn(
+                  'size-1.5 shrink-0 rounded-full',
+                  barColorMap[firstTokenVariant]
+                )}
+              />
+            )}
+            {t('First token')}
+          </span>
+          <span
+            className={cn(
+              'text-right tabular-nums',
+              timingTextColorMap[firstTokenVariant]
+            )}
+          >
+            {firstTokenLabel}
+          </span>
+        </span>
+      )}
+      <span
+        className={cn('contents', props.compact && 'flex items-center gap-1.5')}
+      >
+        <span className='text-muted-foreground inline-flex shrink-0 items-center gap-1.5'>
           {indicator === 'dot' && (
             <span
               aria-hidden
               className={cn(
                 'size-1.5 shrink-0 rounded-full',
-                dotColorMap[firstTokenVariant]
+                barColorMap[totalTimeVariant]
               )}
             />
           )}
-          <span className='text-muted-foreground shrink-0'>
-            {t('First token')}
-          </span>
-          <span className={cn('tabular-nums', textColorMap[firstTokenVariant])}>
-            {firstTokenLabel}
-          </span>
-        </div>
-      )}
-      <div className='flex items-baseline gap-1.5'>
-        {indicator === 'dot' && (
-          <span
-            aria-hidden
-            className={cn(
-              'size-1.5 shrink-0 rounded-full',
-              dotColorMap[totalTimeVariant]
-            )}
-          />
-        )}
-        <span className='text-muted-foreground shrink-0'>{t('Duration')}</span>
-        <span className={cn('tabular-nums', textColorMap[totalTimeVariant])}>
+          {t('Duration')}
+        </span>
+        <span
+          className={cn(
+            'text-right tabular-nums',
+            timingTextColorMap[totalTimeVariant]
+          )}
+        >
           {totalTimeLabel}
         </span>
-      </div>
+      </span>
       {generationRate !== null && (
-        <div
-          className='flex items-baseline gap-1.5'
-          title={t('Output tokens / (recorded duration − first token time)')}
+        <span
+          className={cn(
+            'contents',
+            props.compact && 'flex items-center gap-1.5'
+          )}
         >
           <span className='text-muted-foreground shrink-0'>
             {t('After first token')}
           </span>
-          <span className='text-info tabular-nums'>
-            {generationRate.toFixed(1)} t/s
+          <span className='text-info text-right tabular-nums'>
+            {formatNumber(generationRate, locale)} t/s
           </span>
-        </div>
+        </span>
       )}
-    </div>
+    </span>
   )
 
   if (indicator === 'dot') {
     return (
-      <div className={cn('flex items-stretch', props.className)}>{labels}</div>
+      <span className={cn('flex items-stretch', props.className)}>
+        {labels}
+      </span>
     )
   }
 
   return (
-    <div className={cn('flex items-stretch gap-2', props.className)}>
+    <span className={cn('flex items-stretch gap-2', props.className)}>
       <span
         aria-hidden
         className={cn(
@@ -173,7 +206,7 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
         )}
       </span>
       {labels}
-    </div>
+    </span>
   )
 }
 
@@ -190,13 +223,14 @@ interface StreamTpsCellProps {
 }
 
 export function StreamTpsCell(props: StreamTpsCellProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const showStreamError =
     props.isStream && props.streamStatus && props.streamStatus.status !== 'ok'
-  const tpsLabel =
-    props.tokensPerSecond != null
-      ? `${Math.round(props.tokensPerSecond)} t/s`
-      : '—'
+  const hasRate =
+    props.tokensPerSecond != null &&
+    Number.isFinite(props.tokensPerSecond) &&
+    props.tokensPerSecond > 0
   let streamLabel = props.isStream ? t('Stream') : t('Non-stream')
   if (props.isTask) {
     streamLabel = props.isSyncTask ? t('Sync') : t('Async')
@@ -240,10 +274,9 @@ export function StreamTpsCell(props: StreamTpsCellProps) {
           </TooltipProvider>
         )}
       </span>
-      {(!props.compact ||
-        (props.isStream && props.tokensPerSecond != null)) && (
+      {hasRate && (
         <span className='text-muted-foreground/60 px-0.5 tabular-nums'>
-          {tpsLabel}
+          {formatNumber(props.tokensPerSecond, locale)} t/s
         </span>
       )}
     </div>

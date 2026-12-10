@@ -20,6 +20,11 @@ import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TableCell, TableRow } from '@/components/ui/table'
+import {
+  formatRealMultiplier,
+  getRealMultiplier,
+} from '@/features/home/lib/real-multiplier'
+import { toIntlLocale } from '@/i18n/languages'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -95,7 +100,7 @@ export interface PricingTableRowProps {
 export const PricingTableRow = memo(function PricingTableRow(
   props: PricingTableRowProps
 ) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   // The price formatter reads the display currency from the store; subscribing
   // here redraws the row when it changes.
   useSystemConfigStore((state) => state.config.currency)
@@ -107,6 +112,11 @@ export const PricingTableRow = memo(function PricingTableRow(
   }
   const paid = getTokenPrices(props.model, priceOptions)
   const list = getTokenPrices(listModel, priceOptions)
+  const multiplier = getDisplayGroupRatio(
+    props.model,
+    props.options.selectedGroup
+  )
+  const realMultiplier = getRealMultiplier(props.model, multiplier)
 
   const priceNotes: string[] = []
   if (paid?.isTimePricing) priceNotes.push(t('Current period price'))
@@ -156,10 +166,28 @@ export const PricingTableRow = memo(function PricingTableRow(
       )}
       <TableCell
         data-column-id='multiplier'
-        className={cn('tabular-nums', getPricingColumnClassName('multiplier', 'cell'))}
+        className={cn(
+          'tabular-nums',
+          getPricingColumnClassName('multiplier', 'cell')
+        )}
       >
-        {getDisplayGroupRatio(props.model, props.options.selectedGroup)}x
+        {multiplier}x
       </TableCell>
+      {props.options.priceRate === 1 && (
+        <TableCell
+          data-column-id='real_multiplier'
+          className={cn(
+            'tabular-nums',
+            getPricingColumnClassName('real_multiplier', 'cell'),
+            realMultiplier < 1 && 'text-primary font-medium'
+          )}
+        >
+          {formatRealMultiplier(
+            realMultiplier,
+            toIntlLocale(i18n.resolvedLanguage || i18n.language)
+          )}
+        </TableCell>
+      )}
     </TableRow>
   )
 })

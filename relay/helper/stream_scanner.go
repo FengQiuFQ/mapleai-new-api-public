@@ -303,7 +303,9 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 					keepalive := IsStreamHeartbeat(document)
 					if !keepalive {
 						ticker.Reset(streamingTimeout)
-						info.SetFirstResponseTime()
+						if !info.HasSendResponse() && IsStreamFirstResponse(document) {
+							info.SetFirstResponseTime()
+						}
 						info.ReceivedResponseCount++
 					}
 					select {

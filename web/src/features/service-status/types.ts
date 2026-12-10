@@ -69,7 +69,7 @@ export interface ServiceStatusGroup extends ServiceStatusStats {
 export interface ServiceQualityEvent {
   event_id: string
   checked_at: number
-  status: 'healthy' | 'degraded' | 'inconclusive'
+  status: 'healthy' | 'degraded' | 'inconclusive' | 'observed'
   reason?: string
   tested_model?: string
   candidate_model?: string

@@ -1,0 +1,298 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router'
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+
+import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
+
+import { OverviewDashboard } from '../components/overview/overview-dashboard'
+
+vi.mock('@visactor/react-vchart', () => ({ VChart: () => null }))
+vi.mock('@visactor/vchart', () => ({
+  ThemeManager: { setCurrentTheme: vi.fn() },
+}))
+
+let client: QueryClient
+let keys: { id: number; name: string; key: string; status: number }[]
+const getAnimationsDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  'getAnimations'
+)
+
+function account(id = 1, subsiteId = 0, quota = 0, requestCount = 0) {
+  useAuthStore.getState().auth.setUser({
+    id,
+    subsite_id: subsiteId,
+    username: `fixture-${id}`,
+    role: 1,
+    quota,
+    used_quota: 1000,
+    request_count: requestCount,
+  })
+}
+
+async function renderOverview() {
+  const root = createRootRoute({ component: Outlet })
+  const overview = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: OverviewDashboard,
+  })
+  const destinations = ['/keys', '/wallet', '/connect'].map((path) =>
+    createRoute({
+      getParentRoute: () => root,
+      path,
+      component: () => <p>{path}</p>,
+    })
+  )
+  const router = createRouter({
+    routeTree: root.addChildren([overview, ...destinations]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  const rendered = render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+  await act(() => router.load())
+  return { ...rendered, router }
+}
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+    configurable: true,
+    value: () => [],
+  })
+})
+
+afterAll(() => {
+  if (getAnimationsDescriptor) {
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'getAnimations',
+      getAnimationsDescriptor
+    )
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations')
+  }
+})
+
+beforeEach(() => {
+  localStorage.clear()
+  account()
+  keys = []
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (String(url).startsWith('/api/token/?')) {
+      return {
+        data: { success: true, data: { items: keys, total: keys.length } },
+      }
+    }
+    if (url === '/api/status') {
+      return {
+        data: {
+          success: true,
+          data: {
+            api_address: 'https://api.gateway.example/v1',
+            server_address: 'https://console.example',
+            api_info_enabled: false,
+            announcements_enabled: false,
+            faq_enabled: false,
+            uptime_kuma_enabled: false,
+          },
+        },
+      }
+    }
+    if (url === '/api/service-status') {
+      return { data: { success: true, data: { overall: {}, groups: [] } } }
+    }
+    return { data: { success: true, data: [], vendors: [] } }
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  client.clear()
+  useAuthStore.getState().auth.reset()
+  localStorage.clear()
+})
+
+describe('dashboard setup guide', () => {
+  it('restores the three real destinations and ignores the old global collapsed preference', async () => {
+    localStorage.setItem('dashboard_overview_setup_guide_expanded', 'collapsed')
+    await renderOverview()
+    const guide = await screen.findByRole('region', { name: 'Setup guide' })
+    expect(
+      within(guide).getByRole('button', { name: 'Hide setup guide' })
+    ).toHaveAttribute('aria-expanded', 'true')
+    for (const [name, destination] of [
+      ['Create API Key', '/keys'],
+      ['Add credits', '/wallet'],
+      ['Send a request', '/connect'],
+    ]) {
+      expect(
+        within(guide).getByRole('link', { name: new RegExp(name) })
+      ).toHaveAttribute('href', destination)
+    }
+    expect(within(guide).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(guide).getByText('Setup progress: 0/3')).toBeVisible()
+    expect(within(guide).queryByText(/Playground/)).not.toBeInTheDocument()
+    expect(within(guide).queryByText('Route active')).not.toBeInTheDocument()
+    expect(within(guide).queryByText('Auth configured')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { status: 2, quota: 0, requests: 0, completed: [false, false, false] },
+    { status: 1, quota: 0, requests: 0, completed: [true, false, false] },
+    { status: 2, quota: 1000, requests: 7, completed: [false, true, true] },
+    { status: 1, quota: 1000, requests: 7, completed: [true, true, true] },
+  ])(
+    'shows actual key/balance/request completion for $completed',
+    async ({ status, quota, requests, completed }) => {
+      keys = [{ id: 5, name: 'App key', key: 'masked-fixture-value', status }]
+      account(1, 0, quota, requests)
+      await renderOverview()
+      const guide = await screen.findByRole('region', { name: 'Setup guide' })
+      await waitFor(() => {
+        const steps = within(guide).getAllByRole('listitem')
+        for (const [index, complete] of completed.entries()) {
+          expect(
+            within(steps[index]).getByText(complete ? 'Completed' : 'Pending')
+          ).toBeInTheDocument()
+        }
+      })
+      expect(within(guide).queryByText('Setup guide complete') !== null).toBe(
+        completed.every(Boolean)
+      )
+    }
+  )
+
+  it('opens each setup destination through its own step', async () => {
+    const user = userEvent.setup()
+    const { router } = await renderOverview()
+    for (const [name, destination] of [
+      ['Create API Key', '/keys'],
+      ['Add credits', '/wallet'],
+      ['Send a request', '/connect'],
+    ]) {
+      const guide = await screen.findByRole('region', { name: 'Setup guide' })
+      await user.click(
+        within(guide).getByRole('link', { name: new RegExp(name) })
+      )
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(destination)
+      )
+      await act(() => router.navigate({ to: '/' }))
+    }
+  })
+
+  it('keeps collapse preferences and key completion isolated by account and tenant', async () => {
+    const user = userEvent.setup()
+    keys = [{ id: 5, name: 'App key', key: 'masked-fixture-value', status: 1 }]
+    const first = await renderOverview()
+    await screen.findByText('Setup progress: 1/3')
+    await user.click(screen.getByRole('button', { name: 'Hide setup guide' }))
+    expect(
+      screen.getByRole('button', { name: 'Show setup guide' })
+    ).toHaveAttribute('aria-expanded', 'false')
+
+    keys = []
+    act(() => account(2))
+    await screen.findByText('Setup progress: 0/3')
+    expect(
+      screen.getByRole('button', { name: 'Hide setup guide' })
+    ).toHaveAttribute('aria-expanded', 'true')
+    await user.click(screen.getByRole('button', { name: 'Hide setup guide' }))
+    act(() => account(2, 9))
+    expect(
+      await screen.findByRole('button', { name: 'Hide setup guide' })
+    ).toHaveAttribute('aria-expanded', 'true')
+
+    first.unmount()
+    account()
+    await renderOverview()
+    expect(
+      await screen.findByRole('button', { name: 'Show setup guide' })
+    ).toHaveAttribute('aria-expanded', 'false')
+    screen.getByRole('button', { name: 'Show setup guide' }).focus()
+    await user.keyboard('{Enter}')
+    expect(
+      screen.getByRole('button', { name: 'Hide setup guide' })
+    ).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('copies only a placeholder request using the public inference endpoint', async () => {
+    const user = userEvent.setup()
+    const writeText = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockResolvedValue()
+    keys = [{ id: 5, name: 'App key', key: 'masked-fixture-value', status: 1 }]
+    await renderOverview()
+    const guide = await screen.findByRole('region', { name: 'Setup guide' })
+    await waitFor(() =>
+      expect(guide).toHaveTextContent(
+        'https://api.gateway.example/v1/chat/completions'
+      )
+    )
+    expect(guide).toHaveTextContent('Bearer sk-...')
+    expect(guide).not.toHaveTextContent('masked-fixture-value')
+    expect(guide).not.toHaveTextContent('https://console.example')
+    await user.click(within(guide).getByRole('button', { name: 'Copy code' }))
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining('Bearer sk-...')
+      )
+    )
+    expect(writeText.mock.calls[0][0]).not.toContain('masked-fixture-value')
+    expect(api.get).not.toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/token\/\d/),
+      expect.anything()
+    )
+  })
+})

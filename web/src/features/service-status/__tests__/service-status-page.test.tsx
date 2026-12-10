@@ -144,6 +144,25 @@ afterEach(() => {
 })
 
 describe('ServiceStatus page', () => {
+  it('labels partial availability as unstable in both the card and history', async () => {
+    const row = group('line-b', 3, 2)
+    row.current = { ...row.buckets[0] }
+    mockStatus([statusData([row])])
+    renderPage()
+
+    const card = (
+      await screen.findByRole('heading', { level: 4, name: 'line-b' })
+    ).closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText('66.67%')).toBeVisible()
+    expect(
+      within(card).getByText('Unstable').closest('[data-slot="status-badge"]')
+    ).toHaveClass('text-(--service-unstable)')
+    expect(
+      within(card).getByRole('listitem', { name: /Unstable/ })
+    ).toHaveClass('bg-(--service-unstable)')
+    expect(within(card).queryByText('Down')).not.toBeInTheDocument()
+  })
+
   it('aligns matching card sections even when model monitoring is empty or disabled', async () => {
     const rows = ['line-b', 'empty-checks', 'unchecked'].map((name) =>
       group(name, 1, 1)

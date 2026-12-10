@@ -1,7 +1,9 @@
 package perfmetrics
 
 import (
+	"cmp"
 	"context"
+	"math"
 	"slices"
 	"time"
 
@@ -236,59 +238,62 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 	if !qualityEnabled {
 		return result, nil
 	}
-	checked, degraded := map[string]int{}, map[string]int{}
-	qualitySeen := map[string]map[int]bool{}
+	qualityBySlot := map[string]map[int64]model.ChannelProbeSample{}
 	err = model.WalkChannelProbeSamples(ctx, siteID, groups, model.ChannelProbeIntelligence, now.Unix()-31*24*3600, now.Unix(), func(sample model.ChannelProbeSample) {
 		group := byName[sample.GroupName]
-		if group == nil || !group.QualityEnabled || sample.Status == "running" || sample.Status == "unsupported" {
+		if group == nil || !group.QualityEnabled || (sample.Status != "healthy" && sample.Status != "degraded" && sample.Status != "inconclusive") {
 			return
 		}
-		// Match the reference's public history: incomplete attempts are
-		// diagnostic records, not model verdicts.
-		if sample.Status != "healthy" && sample.Status != "degraded" {
+		if sample.FinishedAt <= 0 || sample.Reason == "configuration_changed" || sample.UsedSamples <= 0 || sample.CandidateModel == "" || sample.Confidence == nil {
 			return
 		}
-		// Apply the current comparison policy to historical verdicts without
-		// changing their recorded request, identified model or confidence.
-		if sample.Status == "degraded" && sample.Reason == "model_mismatch" && sample.Confidence != nil && *sample.Confidence > .60 && modelfingerprint.ModelMeetsRequest(sample.ModelName, sample.CandidateModel) {
-			sample.Status, sample.Reason = "healthy", ""
+		if math.IsNaN(*sample.Confidence) || math.IsInf(*sample.Confidence, 0) || *sample.Confidence <= 0 || *sample.Confidence > 1 {
+			return
 		}
-		if len(group.QualityHistory) < 30 {
+		if qualityBySlot[sample.GroupName] == nil {
+			qualityBySlot[sample.GroupName] = map[int64]model.ChannelProbeSample{}
+		}
+		previous, exists := qualityBySlot[sample.GroupName][sample.Slot]
+		if exists && *previous.Confidence >= *sample.Confidence {
+			return
+		}
+		qualityBySlot[sample.GroupName][sample.Slot] = sample
+	})
+	if err != nil {
+		return ServiceStatus{}, err
+	}
+	for name, slots := range qualityBySlot {
+		group := byName[name]
+		samples := make([]model.ChannelProbeSample, 0, len(slots))
+		for _, sample := range slots {
+			samples = append(samples, sample)
+		}
+		slices.SortFunc(samples, func(a, b model.ChannelProbeSample) int {
+			return cmp.Compare(b.Slot, a.Slot)
+		})
+		for i, sample := range samples[:min(len(samples), 30)] {
+			// Apply the current comparison policy to historical verdicts without
+			// changing their recorded request, identified model or confidence.
+			sample.LowConfidence = sample.LowConfidence || *sample.Confidence <= .60
+			if sample.Status == "inconclusive" || sample.LowConfidence {
+				sample.Status = "observed"
+			} else if sample.Status == "degraded" && sample.Reason == "model_mismatch" && modelfingerprint.ModelMeetsRequest(sample.ModelName, sample.CandidateModel) {
+				sample.Status, sample.Reason = "healthy", ""
+			}
 			group.QualityHistory = append(group.QualityHistory, ServiceQualityEvent{
 				EventID: sample.DispatchID, CheckedAt: sample.StartedAt, Status: sample.Status, Reason: sample.Reason,
 				TestedModel: sample.PublicModelName, CandidateModel: sample.CandidateModel,
 				Method: sample.DetectionMethod, Confidence: sample.Confidence, LowConfidence: sample.LowConfidence,
 				UsedSamples: sample.UsedSamples, BehaviorModel: sample.BehaviorModel, BehaviorSimilarity: sample.BehaviorSimilarity,
 			})
-		}
-		if sample.StartedAt < now.Unix()-model.ChannelProbeIntelligenceInterval-300 {
-			return
-		}
-		if identities[sample.ChannelID] != sample.Fingerprint {
-			return
-		}
-		if qualitySeen[sample.GroupName] == nil {
-			qualitySeen[sample.GroupName] = map[int]bool{}
-		}
-		if qualitySeen[sample.GroupName][sample.ChannelID] {
-			return
-		}
-		qualitySeen[sample.GroupName][sample.ChannelID] = true
-		if sample.Status == "healthy" || sample.Status == "degraded" {
-			checked[sample.GroupName]++
-		}
-		if sample.Status == "degraded" {
-			degraded[sample.GroupName]++
-		}
-	})
-	for name, count := range checked {
-		if count == 0 {
-			continue
-		}
-		byName[name].QualityStatus = "healthy"
-		if degraded[name]*2 >= count {
-			byName[name].QualityStatus = "suspect"
+			if i == 0 && sample.StartedAt >= now.Unix()-model.ChannelProbeIntelligenceInterval-300 && identities[sample.ChannelID] == sample.Fingerprint {
+				if sample.Status == "healthy" {
+					group.QualityStatus = "healthy"
+				} else if sample.Status == "degraded" {
+					group.QualityStatus = "suspect"
+				}
+			}
 		}
 	}
-	return result, err
+	return result, nil
 }
