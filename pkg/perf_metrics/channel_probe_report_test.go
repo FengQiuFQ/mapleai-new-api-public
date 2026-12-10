@@ -116,6 +116,18 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	require.EqualValues(t, 1237, *group.Buckets[88].P50TtftMs)
 	require.EqualValues(t, 1237, *result.Overall.P50TtftMs)
 	require.Nil(t, group.Current.P50TtftMs, "a failed probe is not a first-token sample")
+	t.Run("cancelled_task_preserves_current_measurement", func(t *testing.T) {
+		interrupted, claimed, err := model.ClaimChannelProbe(ctx, &channel, model.ChannelProbeAvailability, 6120, 6121, privateModel)
+		require.NoError(t, err)
+		require.True(t, claimed)
+		interrupted.Status, interrupted.Reason, interrupted.FinishedAt = "inconclusive", "probe_cancelled", 6122
+		require.NoError(t, model.FinishChannelProbe(ctx, interrupted))
+		after, err := buildActiveServiceStatus(ctx, 0, []string{channel.Group}, time.Unix(6150, 0), base)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, after.Groups[0].Current.RequestCount)
+		require.Zero(t, after.Groups[0].Current.SuccessCount)
+		require.EqualValues(t, 6062, *after.Groups[0].LastProbeAt)
+	})
 	healthy, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6030, 0), base)
 	require.NoError(t, err)
 	require.EqualValues(t, 1237, *healthy.Groups[0].Current.P50TtftMs)

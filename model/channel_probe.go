@@ -206,7 +206,7 @@ func FinishChannelProbe(ctx context.Context, run *ChannelProbeRun) error {
 			"used_samples": run.UsedSamples, "probe_requests": run.ProbeRequests,
 			"behavior_model": run.BehaviorModel, "behavior_similarity": run.BehaviorSimilarity, "reference_version": run.ReferenceVersion,
 		})
-		if result.Error != nil || result.RowsAffected == 0 || run.Kind != ChannelProbeAvailability || run.FinishedAt <= 0 || run.Reason == "configuration_changed" {
+		if result.Error != nil || result.RowsAffected == 0 || run.Kind != ChannelProbeAvailability || run.FinishedAt <= 0 || run.Reason == "configuration_changed" || run.Reason == "probe_cancelled" {
 			return result.Error
 		}
 		updates := map[string]any{"test_time": run.FinishedAt}
@@ -233,6 +233,10 @@ func WalkChannelProbeSamples(ctx context.Context, siteID int, groups []string, k
 		sites = append(sites, siteID)
 	}
 	runs := DB.Model(&ChannelProbeRun{}).Where("subsite_id IN ? AND kind = ? AND started_at >= ? AND started_at <= ?", sites, kind, start, end)
+	if kind == ChannelProbeAvailability {
+		// Task interruption is diagnostic data, not a newer health measurement.
+		runs = runs.Where("reason IS NULL OR reason <> ?", "probe_cancelled")
+	}
 	memberships := DB.Model(&ChannelProbeGroup{}).Where("group_name IN ?", groups)
 	rows, err := DB.WithContext(ctx).Table("(?) AS probes", runs).
 		Select("probes.*, memberships.group_name").
@@ -279,13 +283,15 @@ func GroupProbeAvailability(ctx context.Context, siteID int, group string, now i
 }
 
 // A restart does not erase a confirmed outage. Unknown results, changed
-// configuration and missed probe intervals interrupt the failure streak.
+// configuration and missed probe intervals interrupt the failure streak;
+// interrupted tasks do not replace an actual measurement.
 func ChannelProbeFailureSince(ctx context.Context, channel *Channel, now int64) (int64, error) {
 	gap := 2 * operation_setting.GetChannelProbeIntervalSeconds()
 	var runs []ChannelProbeRun
 	err := DB.WithContext(ctx).Select("started_at", "finished_at", "status").
 		Where("channel_id = ? AND kind = ? AND fingerprint = ?", channel.Id, ChannelProbeAvailability, ChannelProbeIdentity(channel)).
 		Where("started_at >= ? AND started_at <= ? AND status <> ?", now-10*60-gap, now, "running").
+		Where("reason IS NULL OR reason <> ?", "probe_cancelled").
 		Order("started_at DESC, id DESC").Find(&runs).Error
 	if err != nil || len(runs) == 0 {
 		return 0, err

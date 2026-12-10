@@ -242,6 +242,30 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			since, err := ChannelProbeFailureSince(ctx, &failed, 6601)
 			require.NoError(t, err)
 			require.EqualValues(t, 6000, since, "durable samples retain the full outage after a restart")
+			require.NoError(t, db.Create(&Ability{ChannelId: failed.Id, Group: failed.Group, Model: failed.Models, Enabled: true}).Error)
+			cancelled, claimed, err := ClaimChannelProbe(ctx, &failed, ChannelProbeAvailability, 6660, 6660, failed.Models)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			cancelled.Status, cancelled.Reason, cancelled.FinishedAt = "inconclusive", "probe_cancelled", 6661
+			require.NoError(t, FinishChannelProbe(ctx, cancelled))
+			var afterCancellation Channel
+			require.NoError(t, db.First(&afterCancellation, failed.Id).Error)
+			require.EqualValues(t, 6601, afterCancellation.TestTime, "an interrupted task is not a new measurement")
+			state, err = GroupProbeAvailability(ctx, 0, failed.Group, 6662)
+			require.NoError(t, err)
+			require.Equal(t, "unavailable", state, "cancellation preserves the last confirmed outage")
+			since, err = ChannelProbeFailureSince(ctx, &failed, 6662)
+			require.NoError(t, err)
+			require.EqualValues(t, 6000, since, "cancellation does not interrupt the continuous failure period")
+			measured := 0
+			require.NoError(t, WalkChannelProbeSamples(ctx, 0, []string{failed.Group}, ChannelProbeAvailability, 6000, 6662, func(sample ChannelProbeSample) {
+				measured++
+				require.Equal(t, "unavailable", sample.Status)
+			}))
+			require.Equal(t, 6, measured)
+			var diagnostic ChannelProbeRun
+			require.NoError(t, db.First(&diagnostic, cancelled.ID).Error)
+			require.Equal(t, "probe_cancelled", diagnostic.Reason, "retain the interruption for diagnostics")
 			since, err = ChannelProbeFailureSince(ctx, &failed, 6842)
 			require.NoError(t, err)
 			require.Zero(t, since, "stale evidence does not disable a route")
