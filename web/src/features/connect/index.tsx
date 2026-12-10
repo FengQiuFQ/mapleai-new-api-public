@@ -24,6 +24,7 @@ import { SectionPageLayout } from '@/components/layout/components/section-page-l
 import { Badge } from '@/components/ui/badge'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
+import { AgentSetupButton } from './components/agent-setup-button'
 import { CONNECT_AGENTS, PROTOCOL_LABELS } from './lib/agents'
 
 /** Console page listing every agent and client that can be set up. */
@@ -32,7 +33,12 @@ export function ConnectHub() {
 
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Connect')}</SectionPageLayout.Title>
+      <SectionPageLayout.Title>
+        {t('Agent setup guide')}
+      </SectionPageLayout.Title>
+      <SectionPageLayout.Actions>
+        <AgentSetupButton />
+      </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <p className='text-muted-foreground mb-5 max-w-2xl text-sm'>
           {t(

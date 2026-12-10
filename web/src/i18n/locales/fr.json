@@ -9273,6 +9273,10 @@
     "Subsite email delivery failed": "Échec de remise du courriel du sous-site",
     "Subsite email delivery needs review": "La remise du courriel du sous-site doit être vérifiée",
     "Category totals include all configured channels.": "Les totaux par catégorie incluent tous les canaux configurés.",
-    "No channels match this category and filters": "Aucun canal ne correspond à cette catégorie et aux filtres"
+    "No channels match this category and filters": "Aucun canal ne correspond à cette catégorie et aux filtres",
+    "Let Agent connect": "Configurer avec un Agent",
+    "Agent prompt copied": "Instruction Agent copiée",
+    "Copy setup instructions for Claude Code, Codex, Cursor, and OpenCode": "Copier les instructions pour Claude Code, Codex, Cursor et OpenCode",
+    "Read {{url}} and follow its setup instructions to connect my Agent to {{siteName}}.": "Lire {{url}} et suivre les instructions pour connecter mon Agent à {{siteName}}."
   }
 }

@@ -198,7 +198,7 @@
     "Additional allowed origins": "额外允许的来源",
     "Adds content-type, referrer, permissions and anti-framing headers to every response.": "为每个响应加上内容类型、来源、权限和防嵌入相关的响应头。",
     "After Turnstile, the browser also solves a self-hosted proof-of-work puzzle on the same actions. Set CAP_FORCE_DISABLE=true on the server to turn it off without the console.": "通过 Turnstile 后，浏览器还会在相同操作上完成一道自托管的工作量证明题。如需在不进入控制台的情况下关闭，请在服务器上设置 CAP_FORCE_DISABLE=true。",
-    "Agent setup guide": "编程助手接入指南",
+    "Agent setup guide": "Agent 配置指南",
     "AI tools": "AI 工具",
     "All clients": "全部客户端",
     "All tools": "全部工具",
@@ -9273,6 +9273,10 @@
     "Subsite email delivery failed": "分站开通通知发送失败",
     "Subsite email delivery needs review": "分站开通通知投递状态待核查",
     "Category totals include all configured channels.": "分类总数包含全部已配置渠道。",
-    "No channels match this category and filters": "此分类下没有符合筛选条件的渠道"
+    "No channels match this category and filters": "此分类下没有符合筛选条件的渠道",
+    "Let Agent connect": "让 Agent 一键接入",
+    "Agent prompt copied": "已复制 Agent 提示词",
+    "Copy setup instructions for Claude Code, Codex, Cursor, and OpenCode": "复制给 Claude Code、Codex、Cursor 和 OpenCode 的接入指令",
+    "Read {{url}} and follow its setup instructions to connect my Agent to {{siteName}}.": "读取 {{url}} 中的接入指引，帮我完成 {{siteName}} 的 Agent 配置。"
   }
 }

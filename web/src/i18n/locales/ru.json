@@ -9273,6 +9273,10 @@
     "Subsite email delivery failed": "Ошибка доставки письма подсайта",
     "Subsite email delivery needs review": "Требуется проверка доставки письма подсайта",
     "Category totals include all configured channels.": "Итоги по категориям включают все настроенные каналы.",
-    "No channels match this category and filters": "Нет каналов, соответствующих этой категории и фильтрам"
+    "No channels match this category and filters": "Нет каналов, соответствующих этой категории и фильтрам",
+    "Let Agent connect": "Подключить через Agent",
+    "Agent prompt copied": "Инструкция для Agent скопирована",
+    "Copy setup instructions for Claude Code, Codex, Cursor, and OpenCode": "Скопировать инструкции для Claude Code, Codex, Cursor и OpenCode",
+    "Read {{url}} and follow its setup instructions to connect my Agent to {{siteName}}.": "Прочитай {{url}} и настрой подключение моего Agent к {{siteName}}."
   }
 }
