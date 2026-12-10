@@ -38,6 +38,7 @@ type epayQROrder struct {
 	CheckoutURL     string            `json:"checkout_url,omitempty"`
 	Action          string            `json:"action,omitempty"`
 	ActionExpiresAt int64             `json:"action_expires_at,omitempty"`
+	gateway         string
 	redirectURL     string
 	browserSubmit   bool
 }

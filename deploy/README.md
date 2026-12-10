@@ -4,21 +4,28 @@
 
 The existing channel-health settings control `monitor_setting.active_monitor_enabled` and
 `monitor_setting.intelligence_enabled`. Active monitoring dispatches availability checks every
-60 seconds and local numeric fingerprint identification of GPT models every hour, using the normal
-adapter/model mapping. Availability uses the channel's test model; identification uses a GPT test
-model, or the first declared GPT model when the test model belongs to another family. Other model
+60 seconds and local numeric fingerprint identification of GPT models every two hours on the hour
+(00:00, 02:00, … UTC+8), using the normal adapter/model mapping. Availability uses the channel's
+test model; identification rotates through the channel's declared GPT text models, fixing the same
+requested model throughout each check and its rechecks. Other public provider categories and model
 families do not receive identification requests. Manually disabled channels are skipped; automatically disabled channels
 remain eligible for recovery. Set the existing test concurrency to cover the channel inventory
-within a minute (maximum 32). Each request has a 45-second deadline; an hourly identification cycle
+within a minute (maximum 32). Each request has a 45-second deadline; an identification cycle
 has a four-minute budget per channel. The scheduled legacy test is
 suppressed while active monitoring is on; manual tests remain available.
 
 Public cards show availability and first-token latency, a refresh countdown, history columns and
 the latest 30 identification results, tested and candidate model names, confidence and sample counts.
-The local fingerprint sampler uses batches of three, stops at 90% confidence after three valid
-samples, and caps numeric requests at ten. Low-confidence numeric evidence can add three behavioral
-requests, whose similarity never replaces numeric probability. Unlisted requested model names and
-insufficient samples remain unconfirmed. It does not send credentials to an external audit service.
+Each check stops at its first valid sample and adopts confidence strictly above 60%. A zero-sample
+check retries at most three times (four total requests). A mismatch triggers at most two rechecks;
+any matching result above 60% wins and stops the cycle. Empty or low-confidence rechecks never clear
+a confirmed mismatch. A complete cycle has at most twelve requests within the four-minute budget.
+Sample/request counts include the actual work; confidence belongs to the selected check. Unlisted
+requested model names are compared directly with the candidate rather than blocked by an absent
+baseline entry. No additional behavioral probes follow a usable numeric sample. Incomplete attempts
+stay in administrator diagnostics, outside the public completed-result history. The default 90-minute
+live view has 90 one-minute columns; longer history ranges retain aggregated columns.
+The sampler does not send credentials to an external audit service.
 Probe storage contains metadata, never prompts, answers, URLs or
 credentials; public results contain no channel IDs or provider configuration. Missing, unsupported
 or incomplete evidence is not a confirmed outage or model substitution. Active samples feed the
@@ -30,9 +37,10 @@ cycle and first identification cycle after enabling both options; retain the pre
 restore point. Turning monitoring off restores the existing observed-request status path.
 
 Administrators use Channels → Edit channel → Routing → Channel monitoring to opt each channel
-into availability probing and GPT-only hourly identification independently. Both flags live in the
+into availability probing and GPT-only two-hour identification independently. Both flags live in the
 existing channel settings JSON; missing flags inherit enabled behavior. The identification switch
-is shown only when a GPT model is configured, and the server enforces the same family restriction.
+is shown only when a GPT text model and a GPT/unclassified public group are configured; the server
+enforces the same category restriction, including mixed-model Claude channels.
 The existing Group display → Visible switch controls service status, API discovery and model
 listing independently; manual hiding is never undone by an automatic recovery. Turning off all
 availability probes in a group clears its automatic-hide decision and keeps observed traffic
@@ -58,7 +66,7 @@ server address. Keep API requests out of edge and browser caches and response bu
 Carrier-specific DNS requires independently configured carrier pools and a DNS service supporting
 ISP routing; a single multi-address DNS record is a shared pool. API DNS remains on the current
 proxied Tunnel path until the replacement's TLS, carrier routing and streamed requests pass checks.
-These labels do not change the hourly identification schedule.
+These labels do not change the aligned identification schedule.
 
 The root `VERSION` file is the single product-version source, beginning with `2.9.3`. Update it in the release commit and create the matching `v2.9.3`-style tag after validation. Docker builds inject this value into both the frontend and Go backend; Docker image tags and the frontend package version are independent packaging metadata. Preserve the release's full `target.sha` and `org.opencontainers.image.revision` image label to distinguish builds of the same product version. The release entrypoints retain their short-SHA fallback only for historical commits with an empty `VERSION`.
 

@@ -80,8 +80,10 @@ describe('quality history', () => {
     expect(screen.queryByText('probe_timeout')).not.toBeInTheDocument()
   })
 
-  it('shows the initial hourly check state without inventing results', () => {
+  it('shows the empty completed-results state without inventing results', () => {
     render(<QualityHistory enabled events={[]} />)
-    expect(screen.getByText('Waiting for the first hourly check')).toBeVisible()
+    expect(
+      screen.getByText('No completed model identification results yet')
+    ).toBeVisible()
   })
 })

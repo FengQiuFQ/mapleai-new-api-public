@@ -156,6 +156,8 @@ export interface TopupInfo {
   stripe_min_topup: number
   /** Preset amount options */
   amount_options: number[]
+  custom_amount_enabled?: boolean
+  custom_amount_min?: number
   custom_amount_max?: number
   /** Discount rates by amount */
   discount: Record<number, number>
@@ -205,6 +207,7 @@ export interface RedemptionRequest {
  * Payment request parameters
  */
 export interface PaymentRequest {
+  custom_amount?: boolean
   /** Topup amount */
   amount: number
   /** Payment method identifier */
@@ -233,6 +236,7 @@ export interface WaffoPancakePaymentRequest {
  * Amount calculation request
  */
 export interface AmountRequest {
+  custom_amount?: boolean
   /** Topup amount to calculate */
   amount: number
 }

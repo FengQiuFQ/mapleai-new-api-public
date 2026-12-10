@@ -19,6 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  'Invalid payment routing settings',
+  'Custom top-up amounts are disabled. Select a preset.',
+  'Custom top-up amount must be between {{min}} and {{max}}',
+  'This payment method is not available for the selected amount',
+  'Merchant RSA private key',
+  'Platform RSA public key',
   'Generic / Gemini',
   'GPT',
   'Cache reads',

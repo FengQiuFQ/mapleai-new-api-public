@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	AppSyncQuotaBytes   int64 = 100 << 20
+	AppSyncQuotaBytes   int64 = 8 << 20
 	AppSyncMaxBlobBytes       = 4 << 20
 	AppSyncMaxPageBytes       = 8 << 20
 	AppSyncMaxItems           = 200
@@ -71,6 +71,13 @@ type appSyncCursor struct {
 
 func AppSyncMigrationModels() []any { return []any{&AppSyncState{}, &AppSyncItem{}} }
 
+// The allowance is uniform across existing and new account/tenant states.
+// Lowering it changes neither stored ciphertext nor the sync revision.
+func MigrateAppSyncQuota(db *gorm.DB) error {
+	return db.Model(&AppSyncState{}).Where("quota_bytes <> ?", AppSyncQuotaBytes).
+		UpdateColumn("quota_bytes", AppSyncQuotaBytes).Error
+}
+
 func appSyncKindValid(kind string) bool {
 	switch kind {
 	case "settings", "provider", "character", "memory", "conversation", "scheduled_task":
@@ -116,6 +123,14 @@ func withAppSyncState(ctx context.Context, userID, subsiteID int, change func(*g
 				return ErrAppSyncForbidden
 			}
 			return err
+		}
+		// Also normalize rows created by an older instance during a rollout.
+		if state.QuotaBytes != AppSyncQuotaBytes {
+			if err := tx.Model(&AppSyncState{}).Where("user_id = ? AND subsite_id = ?", userID, subsiteID).
+				UpdateColumn("quota_bytes", AppSyncQuotaBytes).Error; err != nil {
+				return err
+			}
+			state.QuotaBytes = AppSyncQuotaBytes
 		}
 		state.Enabled = state.KeyCheck != ""
 		return change(tx, &state)
@@ -195,7 +210,7 @@ func PutAppSyncItem(ctx context.Context, userID, subsiteID int, kind, id string,
 			return ErrAppSyncConflict
 		}
 		used := state.UsedBytes - item.Size + size
-		if used > state.QuotaBytes {
+		if used > state.QuotaBytes && used > state.UsedBytes {
 			return ErrAppSyncQuota
 		}
 		state.Revision++

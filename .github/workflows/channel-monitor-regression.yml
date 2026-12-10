@@ -11,6 +11,7 @@ on:
       - 'model/request_policy.go'
       - 'service/group_visibility.go'
       - 'service/system_task.go'
+      - 'service/system_task_test.go'
       - 'pkg/modelfingerprint/**'
       - 'controller/group_catalog.go'
       - 'setting/system_setting/maple_group_catalog.go'
@@ -82,7 +83,13 @@ jobs:
               cat "monitor-http-${dialect}.jsonl"
               exit 1
             fi
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run '^TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity$' ./pkg/perf_metrics > "monitor-report-${dialect}.jsonl"; then
+              cat "monitor-report-${dialect}.jsonl"
+              exit 1
+            fi
           done
+      - name: Check aligned scheduling, protocol selection and GPT category boundaries
+        run: go test -count=1 -timeout=8m -run 'TestChannelProbe|TestSystemTaskScheduler' ./controller ./model ./service
       - name: Check model fingerprint reference parity and sampling bounds
         run: go test -count=1 -timeout=8m ./pkg/modelfingerprint
       - name: Require two actual passes on every database
@@ -91,7 +98,7 @@ jobs:
         run: |
           import collections, glob, json, pathlib
           files = glob.glob('monitor-*.jsonl')
-          assert len(files) == 4, 'Every model and HTTP database run must finish'
+          assert len(files) == 7, 'Every model, HTTP and report database run must finish'
           for name in sorted(files):
               events = [json.loads(line) for line in pathlib.Path(name).read_text().splitlines()]
               assert not any(event.get('Action') in ('fail', 'skip') for event in events), name
@@ -99,5 +106,7 @@ jobs:
               required = ['TestChannelProbeDrivesTenMinuteHideAndTwoMinuteRecoveryWithoutTraffic']
               if name == 'monitor-model.jsonl':
                   required = [f'TestChannelProbeDatabaseMatrix/{dialect}' for dialect in ['sqlite', 'mysql', 'postgres']]
+              elif name.startswith('monitor-report-'):
+                  required = ['TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity']
               assert all(counts[test] == 2 for test in required), (name, counts)
               print(f'{name}: {sum(counts.values())} passing events, repeat=2, no failures or skips')

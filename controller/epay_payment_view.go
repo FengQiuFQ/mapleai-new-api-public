@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/cachex"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -42,6 +43,7 @@ type epayRedirectEntry struct {
 	TenantID, UserID                                                        int
 	ExpiresAt                                                               int64
 	BrowserSubmit                                                           bool
+	Gateway                                                                 string
 }
 
 var (
@@ -87,7 +89,7 @@ func epayRedirectForView(c *gin.Context, claims *epayViewClaims) (epayRedirectEn
 	if err != nil || !found || entry.OrderID != claims.OrderID || entry.Kind != claims.Kind || entry.UserID != userID || entry.TenantID != claims.TenantID || entry.SiteOrigin != paymentSiteOrigin(c) {
 		return epayRedirectEntry{}, errors.New("invalid_payment_action")
 	}
-	client := GetEpayClient()
+	client := operation_setting.NewEpayGatewayClient(entry.Gateway)
 	if entry.ExpiresAt <= time.Now().Unix() || client == nil || client.Config == nil || client.BaseUrl == nil || entry.PartnerID != client.Config.PartnerID || entry.GatewayOrigin != client.BaseUrl.Scheme+"://"+client.BaseUrl.Host || !validEpayRedirectURL(client.BaseUrl, entry.URL) {
 		return epayRedirectEntry{}, errors.New("expired_payment_action")
 	}
@@ -119,11 +121,11 @@ func publishEpayPayment(c *gin.Context, order epayQROrder, creationErr error) {
 		RegisteredClaims: jwt.RegisteredClaims{Issuer: "new-api", Audience: jwt.ClaimStrings{"epay-order-view"}, Subject: strconv.Itoa(c.GetInt("id")), IssuedAt: jwt.NewNumericDate(time.Now()), ExpiresAt: jwt.NewNumericDate(time.Now().Add(epayPaymentViewTTL))}}
 	if !unresolved && order.redirectURL != "" {
 		id, err := common.GenerateRandomKey(32)
-		client := GetEpayClient()
+		client := operation_setting.NewEpayGatewayClient(order.gateway)
 		if err != nil || (order.PaymentMethod != "wxpay" && order.PaymentMethod != "alipay") || order.Status != common.TopUpStatusPending || client == nil || client.Config == nil || !validEpayRedirectURL(client.BaseUrl, order.redirectURL) {
 			unresolved = true
 		} else {
-			entry := epayRedirectEntry{OrderID: order.OrderID, Kind: order.Kind, PaymentMethod: order.PaymentMethod, URL: order.redirectURL, SiteOrigin: paymentSiteOrigin(c), GatewayOrigin: client.BaseUrl.Scheme + "://" + client.BaseUrl.Host, PartnerID: client.Config.PartnerID, TenantID: claims.TenantID, UserID: c.GetInt("id"), ExpiresAt: time.Now().Add(epayRedirectTTL).Unix(), BrowserSubmit: order.browserSubmit}
+			entry := epayRedirectEntry{OrderID: order.OrderID, Kind: order.Kind, PaymentMethod: order.PaymentMethod, URL: order.redirectURL, SiteOrigin: paymentSiteOrigin(c), GatewayOrigin: client.BaseUrl.Scheme + "://" + client.BaseUrl.Host, PartnerID: client.Config.PartnerID, TenantID: claims.TenantID, UserID: c.GetInt("id"), ExpiresAt: time.Now().Add(epayRedirectTTL).Unix(), BrowserSubmit: order.browserSubmit, Gateway: order.gateway}
 			if getEpayRedirectCache().SetWithTTL(id, entry, epayRedirectTTL) != nil {
 				unresolved = true
 			} else {

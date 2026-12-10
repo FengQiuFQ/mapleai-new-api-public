@@ -36,6 +36,7 @@ type stubScheduledHandler struct {
 	interval  time.Duration
 	onRun     func(ctx context.Context, task *model.SystemTask, runnerID string)
 	fromStart bool
+	aligned   bool
 }
 
 type stubSystemTaskRunResult struct {
@@ -56,6 +57,26 @@ func (h *stubScheduledHandler) Enabled() bool           { return h.enabled }
 func (h *stubScheduledHandler) Interval() time.Duration { return h.interval }
 func (h *stubScheduledHandler) NewPayload() any         { return nil }
 func (h *stubScheduledHandler) ScheduleFromStart() bool { return h.fromStart }
+func (h *stubScheduledHandler) ScheduleAligned() bool   { return h.aligned }
+
+func TestSystemTaskSchedulerAlignsModelChecksAndSkipsUnscheduledStartup(t *testing.T) {
+	truncate(t)
+	handler := &stubScheduledHandler{taskType: "aligned_probe", enabled: true, interval: 2 * time.Hour, aligned: true}
+	withSystemTaskRegistry(t, handler)
+	boundary := common.GetTimestamp() / 7200 * 7200
+	runSystemTaskSchedulerContext(context.Background(), boundary-1)
+	require.EqualValues(t, 0, countSystemTasks(t, handler.taskType))
+	runSystemTaskSchedulerContext(context.Background(), boundary+9)
+	require.EqualValues(t, 1, countSystemTasks(t, handler.taskType))
+	latest, err := model.GetLatestSystemTask(handler.taskType)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Model(latest).Updates(map[string]any{"status": model.SystemTaskStatusSucceeded, "active_key": nil, "created_at": boundary + 9}).Error)
+	runSystemTaskSchedulerContext(context.Background(), boundary+30)
+	runSystemTaskSchedulerContext(context.Background(), boundary+3600)
+	require.EqualValues(t, 1, countSystemTasks(t, handler.taskType))
+	runSystemTaskSchedulerContext(context.Background(), boundary+7207)
+	require.EqualValues(t, 2, countSystemTasks(t, handler.taskType))
+}
 
 func TestSystemTaskSchedulerProbeCadenceDoesNotAddExecutionTime(t *testing.T) {
 	truncate(t)

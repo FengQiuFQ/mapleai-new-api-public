@@ -86,7 +86,12 @@ func SubscriptionRequestEpay(c *gin.Context) {
 	tradeNo = fmt.Sprintf("SUBUSR%dNO%s", userId, tradeNo)
 	returnUrl, _ = url.Parse(paymentSiteOrigin(c) + paymentDonePath(tradeNo))
 
-	client := GetEpayClient()
+	gateway, supported := operation_setting.GetEpayRouting().Gateway(tradeNo, req.PaymentMethod, 0, false)
+	if !supported {
+		paymentError(c, common.NewMessage("This payment method is not available for the selected amount"))
+		return
+	}
+	client := operation_setting.NewEpayGatewayClient(gateway)
 	if client == nil {
 		paymentError(c, common.NewMessage("Payment information has not been configured by administrator"))
 		return
@@ -99,6 +104,7 @@ func SubscriptionRequestEpay(c *gin.Context) {
 		TradeNo:                 tradeNo,
 		PaymentMethod:           req.PaymentMethod,
 		PaymentProvider:         model.PaymentProviderEpay,
+		EpayGateway:             gateway,
 		RefundProviderBinding:   service.PaymentRefundEpayBinding(client.BaseUrl.String(), client.Config.PartnerID, client.Config.Key, client.Config.SignType),
 		ExpectedPaymentAmount:   decimal.NewFromFloat(plan.PriceAmount).Round(2).String(),
 		ExpectedPaymentCurrency: "CNY",
@@ -109,7 +115,7 @@ func SubscriptionRequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to create order"))
 		return
 	}
-	result := epayQROrder{OrderID: tradeNo, Kind: "subscription", Amount: strconv.FormatFloat(plan.PriceAmount, 'f', 2, 64), Currency: "CNY", PaymentMethod: req.PaymentMethod, Status: order.Status}
+	result := epayQROrder{OrderID: tradeNo, Kind: "subscription", Amount: strconv.FormatFloat(plan.PriceAmount, 'f', 2, 64), Currency: "CNY", PaymentMethod: req.PaymentMethod, Status: order.Status, gateway: gateway}
 	instruction, err := requestEpayPayment(c.Request.Context(), client, &epay.PurchaseArgs{
 		Type:           req.PaymentMethod,
 		ServiceTradeNo: tradeNo,
@@ -156,7 +162,7 @@ func SubscriptionEpayNotify(c *gin.Context) {
 		return
 	}
 
-	client := GetEpayClient()
+	client := epayClientForCallback(c.Request.Context(), params)
 	if client == nil {
 		_, _ = c.Writer.Write([]byte("fail"))
 		return
@@ -217,7 +223,7 @@ func SubscriptionEpayReturn(c *gin.Context) {
 		return
 	}
 
-	client := GetEpayClient()
+	client := epayClientForCallback(c.Request.Context(), params)
 	if client == nil {
 		c.Redirect(http.StatusFound, paymentReturnPath("/wallet?pay=fail"))
 		return

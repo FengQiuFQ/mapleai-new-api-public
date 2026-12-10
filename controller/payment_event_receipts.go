@@ -15,9 +15,17 @@ func acceptVerifiedEpayPayment(c *gin.Context, receipt *epay.VerifyRes) error {
 	if err != nil || receipt.TradeStatus != epay.StatusTradeSuccess {
 		return model.ErrPaymentEventReceipt
 	}
+	gateway, err := epayGatewayForOrder(c.Request.Context(), receipt.ServiceTradeNo)
+	if err != nil {
+		return err
+	}
+	paymentID := receipt.TradeNo
+	if gateway == "secondary" {
+		paymentID = "secondary:" + paymentID
+	}
 	return service.AcceptVerifiedPaymentEvent(c.Request.Context(), model.VerifiedPaymentEvent{
-		Provider: model.PaymentProviderEpay, EventID: "paid:" + receipt.TradeNo,
-		PaymentID: receipt.TradeNo, OrderNo: receipt.ServiceTradeNo,
+		Provider: model.PaymentProviderEpay, EventID: "paid:" + paymentID,
+		PaymentID: paymentID, OrderNo: receipt.ServiceTradeNo,
 		Amount: amount.String(), Currency: "CNY", PaymentMethod: receipt.Type,
 	})
 }

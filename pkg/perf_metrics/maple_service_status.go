@@ -20,7 +20,7 @@ import (
 const MaxServiceStatusGroups = 50
 
 // DefaultServiceStatusRange applies when the client names no range.
-const DefaultServiceStatusRange = "24h"
+const DefaultServiceStatusRange = "90m"
 
 // Every tab of the status page refreshes once a minute; callers that share a
 // range and group set share one computation within this window.

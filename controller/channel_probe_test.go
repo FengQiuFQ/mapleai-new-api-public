@@ -111,6 +111,7 @@ func TestChannelProbeResponseLimitCancelsWhileStreaming(t *testing.T) {
 }
 
 func TestChannelProbeUsesNativeProtocolAndConfiguredTestModel(t *testing.T) {
+	require.Equal(t, 2*time.Hour, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
 	for _, tc := range []struct {
 		channelType int
 		name        string

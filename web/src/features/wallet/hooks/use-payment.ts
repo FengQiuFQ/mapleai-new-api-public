@@ -114,7 +114,7 @@ export function usePayment() {
 
   // Process payment
   const processPayment = useCallback(
-    async (topupAmount: number, paymentType: string) => {
+    async (topupAmount: number, paymentType: string, customAmount = false) => {
       try {
         setProcessing(true)
 
@@ -140,6 +140,7 @@ export function usePayment() {
         const response = await requestPayment({
           amount,
           payment_method: paymentType,
+          ...(customAmount ? { custom_amount: true } : {}),
         })
         if (owner !== nativePaymentIdentity()) return false
         if (!isApiSuccess(response)) {

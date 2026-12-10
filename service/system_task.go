@@ -350,13 +350,16 @@ func runSystemTaskScheduler() {
 	runSystemTaskSchedulerContext(context.Background())
 }
 
-func runSystemTaskSchedulerContext(ctx context.Context) {
+func runSystemTaskSchedulerContext(ctx context.Context, timestamps ...int64) {
 	ctx, release, err := common.EnterMaintenanceOperation(ctx)
 	if err != nil {
 		return
 	}
 	defer release()
 	now := common.GetTimestamp()
+	if len(timestamps) > 0 {
+		now = timestamps[0]
+	}
 	handlers := registeredSystemTaskHandlers()
 	scheduledHandlers := make([]ScheduledSystemTaskHandler, 0, len(handlers))
 	taskTypes := make([]string, 0, len(handlers))
@@ -378,6 +381,16 @@ func runSystemTaskSchedulerContext(ctx context.Context) {
 			return
 		}
 		latest := latestTasks[scheduled.Type()]
+		aligned := false
+		if schedule, ok := scheduled.(interface{ ScheduleAligned() bool }); ok {
+			aligned = schedule.ScheduleAligned()
+		}
+		if aligned {
+			interval := int64(scheduled.Interval().Seconds())
+			if interval <= 0 || now%interval >= 60 || (latest != nil && latest.CreatedAt >= now-now%interval) {
+				continue
+			}
+		}
 		if latest != nil {
 			if latest.Status == model.SystemTaskStatusPending || latest.Status == model.SystemTaskStatusRunning {
 				continue // an active row already exists
@@ -386,7 +399,7 @@ func runSystemTaskSchedulerContext(ctx context.Context) {
 			if schedule, ok := scheduled.(interface{ ScheduleFromStart() bool }); ok && schedule.ScheduleFromStart() {
 				lastScheduledAt = latest.CreatedAt
 			}
-			if now-lastScheduledAt < int64(scheduled.Interval().Seconds()) {
+			if !aligned && now-lastScheduledAt < int64(scheduled.Interval().Seconds()) {
 				continue // not due yet
 			}
 		}

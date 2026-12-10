@@ -1,0 +1,177 @@
+package operation_setting
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/Calcium-Ion/go-epay/epay"
+	"github.com/QuantumNous/new-api/common"
+)
+
+const EpayRoutingOptionKey = "payment_setting.epay_routing"
+
+// Routing applies only when creating an order. Existing orders retain their
+// gateway, including when the operator switches back to a single gateway.
+type EpayRouting struct {
+	Mode                 string   `json:"mode"`
+	SecondaryWeight      int      `json:"secondary_weight"`
+	SecondaryMethods     []string `json:"secondary_methods"`
+	CustomAmountEnabled  bool     `json:"custom_amount_enabled"`
+	CustomAmountMin      int64    `json:"custom_amount_min"`
+	CustomAmountMax      int64    `json:"custom_amount_max"`
+	CustomRouteThreshold int64    `json:"custom_route_threshold"`
+	CustomRouteGateway   string   `json:"custom_route_gateway"`
+}
+
+func DefaultEpayRouting() EpayRouting {
+	return EpayRouting{Mode: "primary", SecondaryWeight: 50, SecondaryMethods: []string{"alipay", "wxpay"},
+		CustomAmountEnabled: true, CustomAmountMin: 1, CustomAmountMax: CustomTopUpAmountMax,
+		CustomRouteThreshold: 10, CustomRouteGateway: "secondary"}
+}
+
+func GetEpayRouting() EpayRouting {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	routing := paymentSetting.EpayRouting
+	routing.SecondaryMethods = slices.Clone(routing.SecondaryMethods)
+	return routing
+}
+
+func IsCustomTopUp(amount int64, explicitlyCustom bool) bool {
+	if explicitlyCustom {
+		return true
+	}
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	for _, preset := range paymentSetting.AmountOptions {
+		if preset > 0 && int64(preset) == amount {
+			return false
+		}
+	}
+	return true
+}
+
+// Gateway uses the server-generated order ID for a stable weighted assignment
+// across replicas. Unsupported methods are never sent to another merchant.
+func (r EpayRouting) Gateway(orderID, method string, amount int64, custom bool) (string, bool) {
+	secondarySupports := slices.Contains(r.SecondaryMethods, method)
+	switch r.Mode {
+	case "primary":
+		return "primary", true
+	case "secondary":
+		return "secondary", secondarySupports
+	case "split":
+		if custom && amount > r.CustomRouteThreshold && r.CustomRouteGateway != "" {
+			return r.CustomRouteGateway, r.CustomRouteGateway == "primary" || secondarySupports
+		}
+		if !secondarySupports {
+			return "primary", true
+		}
+		hash := sha256.Sum256([]byte(orderID))
+		if binary.BigEndian.Uint64(hash[:8])%100 < uint64(r.SecondaryWeight) {
+			return "secondary", true
+		}
+		return "primary", true
+	default:
+		return "", false
+	}
+}
+
+// The gateway selector is private order metadata, never a client parameter.
+func NewEpayGatewayClient(gateway string) *epay.Client {
+	common.OptionMapRWMutex.RLock()
+	address := PayAddress
+	cfg := epay.Config{PartnerID: EpayId, Key: EpayKey, SignType: paymentSetting.EpaySignType,
+		MerchantPrivateKey: paymentSetting.EpayMerchantPrivateKey, PlatformPublicKey: paymentSetting.EpayPlatformPublicKey}
+	switch gateway {
+	case "", "primary":
+	case "secondary":
+		address = paymentSetting.EpaySecondaryAddress
+		cfg = epay.Config{PartnerID: paymentSetting.EpaySecondaryID, SignType: epay.SignTypeRSA,
+			MerchantPrivateKey: paymentSetting.EpaySecondaryPrivateKey, PlatformPublicKey: paymentSetting.EpaySecondaryPublicKey}
+	default:
+		common.OptionMapRWMutex.RUnlock()
+		return nil
+	}
+	common.OptionMapRWMutex.RUnlock()
+	if strings.TrimSpace(address) == "" || strings.TrimSpace(cfg.PartnerID) == "" ||
+		(!strings.EqualFold(cfg.SignType, epay.SignTypeRSA) && cfg.Key == "") {
+		return nil
+	}
+	client, err := epay.NewClient(&cfg, address)
+	if err != nil {
+		return nil
+	}
+	return client
+}
+
+func ValidateEpayRoutingOption(key, value string) error {
+	const prefix = "payment_setting.epay_secondary_"
+	if key != EpayRoutingOptionKey && !strings.HasPrefix(key, prefix) {
+		return nil
+	}
+	invalid := common.NewMessage("Invalid payment routing settings")
+	common.OptionMapRWMutex.RLock()
+	routing := paymentSetting.EpayRouting
+	address, id := paymentSetting.EpaySecondaryAddress, paymentSetting.EpaySecondaryID
+	privateKey, publicKey := paymentSetting.EpaySecondaryPrivateKey, paymentSetting.EpaySecondaryPublicKey
+	primaryAddress, primaryID := PayAddress, EpayId
+	common.OptionMapRWMutex.RUnlock()
+	switch key {
+	case EpayRoutingOptionKey:
+		if common.UnmarshalJsonStr(value, &routing) != nil {
+			return invalid
+		}
+	case prefix + "address":
+		address = value
+	case prefix + "id":
+		id = value
+	case prefix + "private_key":
+		privateKey = value
+	case prefix + "public_key":
+		publicKey = value
+	default:
+		return invalid
+	}
+	if !slices.Contains([]string{"primary", "secondary", "split"}, routing.Mode) || routing.SecondaryWeight < 0 || routing.SecondaryWeight > 100 ||
+		routing.CustomAmountMin < 1 || routing.CustomAmountMax < routing.CustomAmountMin || routing.CustomAmountMax > common.MaxWalletQuota ||
+		routing.CustomRouteThreshold < 0 || !slices.Contains([]string{"", "primary", "secondary"}, routing.CustomRouteGateway) {
+		return invalid
+	}
+	if len(routing.SecondaryMethods) > 3 {
+		return invalid
+	}
+	for _, method := range routing.SecondaryMethods {
+		if !slices.Contains([]string{"alipay", "wxpay", "usdt"}, method) {
+			return invalid
+		}
+	}
+	if address != "" {
+		u, err := url.Parse(address)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return invalid
+		}
+	}
+	if privateKey != "" {
+		if _, err := epay.ParseRSAPrivateKey(privateKey); err != nil {
+			return common.NewMessage("The Epay merchant private key is missing or invalid")
+		}
+	}
+	if publicKey != "" {
+		if _, err := epay.ParseRSAPublicKey(publicKey); err != nil {
+			return common.NewMessage("The Epay platform public key is missing or invalid")
+		}
+	}
+	if routing.Mode == "split" || routing.Mode == "secondary" {
+		if address == "" || id == "" || privateKey == "" || publicKey == "" || len(routing.SecondaryMethods) == 0 {
+			return invalid
+		}
+	}
+	if routing.Mode == "split" && (primaryAddress == "" || primaryID == "") {
+		return invalid
+	}
+	return nil
+}

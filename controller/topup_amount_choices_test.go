@@ -24,7 +24,7 @@ func TestTopUpAmountChoices(t *testing.T) {
 			assert.True(t, rejectCustomTopUpAmount(c, amount), "amount=%d", amount)
 		})
 		assert.Contains(t, response.Body.String(), `"success":false`)
-		assert.Contains(t, response.Body.String(), `"message_key":"Select a preset for top-ups above {{max}}"`)
+		assert.Contains(t, response.Body.String(), `"message_key":"Custom top-up amount must be between {{min}} and {{max}}"`)
 	}
 
 	// An administrator's edit takes effect without restarting; no generated
@@ -49,6 +49,6 @@ func TestTopUpAmountQuoteRejectsUnlistedLargeAmountsBeforeUserLookup(t *testing.
 	for _, amount := range []int{11, 20, 50, 101} {
 		response := epayQRRequest(t, 0, 0, 0, http.MethodPost, "/api/user/amount", fmt.Sprintf(`{"amount":%d}`, amount), RequestAmount)
 		assert.Contains(t, response.Body.String(), `"success":false`)
-		assert.Contains(t, response.Body.String(), `"message_key":"Select a preset for top-ups above {{max}}"`)
+		assert.Contains(t, response.Body.String(), `"message_key":"Custom top-up amount must be between {{min}} and {{max}}"`)
 	}
 }

@@ -98,10 +98,13 @@ export function OnlineTopupForm(props: OnlineTopupFormProps) {
   const creemProducts = topupInfo?.creem_products
   const onCreemProductSelect = props.onCreemProductSelect
   const minTopup = getMinTopupAmount(topupInfo)
+  const customMin = Math.max(minTopup, topupInfo?.custom_amount_min ?? minTopup)
+  const customEnabled = topupInfo?.custom_amount_enabled !== false
   const customMax = topupInfo?.custom_amount_max ?? 10
   const validCustomAmount =
     Number.isSafeInteger(topupAmount) &&
-    topupAmount >= minTopup &&
+    customEnabled &&
+    topupAmount >= customMin &&
     topupAmount <= customMax
   const customInvalid =
     props.selectedPreset === null && localAmount !== '' && !validCustomAmount
@@ -184,7 +187,7 @@ export function OnlineTopupForm(props: OnlineTopupFormProps) {
             </div>
           )}
 
-          {customMax >= minTopup && (
+          {customEnabled && customMax >= customMin && (
             <div className='space-y-2.5'>
               <Label htmlFor='topup-amount' className={FIELD_LABEL_CLASS_NAME}>
                 {t('Custom Amount')}
@@ -193,13 +196,13 @@ export function OnlineTopupForm(props: OnlineTopupFormProps) {
                 id='topup-amount'
                 type='number'
                 inputMode='numeric'
-                min={minTopup}
+                min={customMin}
                 max={customMax}
                 step={1}
                 value={localAmount}
                 aria-invalid={customInvalid || undefined}
                 aria-describedby='topup-custom-amount-hint'
-                placeholder={t('Minimum {{amount}}', { amount: minTopup })}
+                placeholder={t('Minimum {{amount}}', { amount: customMin })}
                 className='h-10 text-base tabular-nums'
                 disabled={!!props.paymentLoading}
                 onChange={(event) => {
@@ -217,7 +220,7 @@ export function OnlineTopupForm(props: OnlineTopupFormProps) {
               >
                 {t(
                   'Custom amounts: {{min}}–{{max}}. Select a preset for larger amounts.',
-                  { min: minTopup, max: customMax }
+                  { min: customMin, max: customMax }
                 )}
               </p>
             </div>

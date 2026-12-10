@@ -334,6 +334,42 @@ describe('top-up methods', () => {
     expect(screen.getByRole('button', { name: /^Card/ })).toBeEnabled()
   })
 
+  it('uses the server custom range above ten and hides custom entry when disabled', async () => {
+    const actor = userEvent.setup()
+    mockApi({
+      topupInfo: {
+        custom_amount_enabled: true,
+        custom_amount_min: 5,
+        custom_amount_max: 120,
+      },
+    })
+    renderWallet()
+    await screen.findByRole('group', { name: 'Top-up methods' })
+    await actor.click(methodButton(/Online payment/) as HTMLElement)
+    const input = screen.getByLabelText('Custom Amount')
+    expect(input).toHaveAttribute('min', '5')
+    expect(input).toHaveAttribute('max', '120')
+    await actor.type(input, '119')
+    expect(input).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: /^Card/ })).toBeEnabled()
+    await actor.clear(input)
+    await actor.type(input, '121')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: /^Card/ })).toBeDisabled()
+  })
+
+  it('keeps presets available when the server disables custom amounts', async () => {
+    const actor = userEvent.setup()
+    mockApi({
+      topupInfo: { custom_amount_enabled: false, custom_amount_max: 120 },
+    })
+    renderWallet()
+    await screen.findByRole('group', { name: 'Top-up methods' })
+    await actor.click(methodButton(/Online payment/) as HTMLElement)
+    expect(screen.queryByLabelText('Custom Amount')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^60 / })).toBeEnabled()
+  })
+
   it('keeps invalid custom input visible, disables payment and does not quote it', async () => {
     const actor = userEvent.setup()
     mockApi()
