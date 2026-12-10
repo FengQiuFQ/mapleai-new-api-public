@@ -9273,12 +9273,12 @@
     "Subsite email delivery failed": "サブサイトの開設メール配信に失敗しました",
     "Subsite email delivery needs review": "サブサイトの開設メール配信確認が必要です",
     "Category totals include all configured channels.": "カテゴリの合計には設定済みの全チャネルが含まれます。",
-    "No channels match this category and filters": "このカテゴリとフィルターに一致するチャネルはありません"
-  },
-  "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "最近のリクエストから可用率と最初のトークンまでの時間を測定し、未使用のチャンネルは設定間隔で確認します。",
-  "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "各間隔で、設定済みの GPT 6.1 Sol、6.2 Sol、6.1 Astra、6.2 Astra からランダムに検査します。",
-  "Model identification interval (minutes)": "モデル識別間隔（分）",
-  "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "既定値：120 分。設定間隔の区切りに合わせて検査します（UTC+8）。",
-  "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "モデル識別には GPT カテゴリと GPT 6.1/6.2 Sol または Astra モデルの設定が必要です。",
-  "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "識別間隔は 1～1440 分、0 は既定値です"
+    "No channels match this category and filters": "このカテゴリとフィルターに一致するチャネルはありません",
+    "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "最近のリクエストから可用率と最初のトークンまでの時間を測定し、未使用のチャンネルは設定間隔で確認します。",
+    "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "各間隔で、設定済みの GPT 6.1 Sol、6.2 Sol、6.1 Astra、6.2 Astra からランダムに検査します。",
+    "Model identification interval (minutes)": "モデル識別間隔（分）",
+    "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "既定値：120 分。設定間隔の区切りに合わせて検査します（UTC+8）。",
+    "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "モデル識別には GPT カテゴリと GPT 6.1/6.2 Sol または Astra モデルの設定が必要です。",
+    "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "識別間隔は 1～1440 分、0 は既定値です"
+  }
 }

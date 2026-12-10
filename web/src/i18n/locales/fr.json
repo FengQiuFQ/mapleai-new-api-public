@@ -9273,12 +9273,12 @@
     "Subsite email delivery failed": "Échec de remise du courriel du sous-site",
     "Subsite email delivery needs review": "La remise du courriel du sous-site doit être vérifiée",
     "Category totals include all configured channels.": "Les totaux par catégorie incluent tous les canaux configurés.",
-    "No channels match this category and filters": "Aucun canal ne correspond à cette catégorie et aux filtres"
-  },
-  "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "Les requêtes récentes mesurent la disponibilité et le délai du premier token ; les canaux inactifs sont testés à l’intervalle configuré.",
-  "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "À chaque intervalle, tester aléatoirement un modèle GPT 6.1 Sol, 6.2 Sol, 6.1 Astra ou 6.2 Astra configuré.",
-  "Model identification interval (minutes)": "Intervalle d’identification du modèle (minutes)",
-  "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "Par défaut : 120 minutes. Les tests sont alignés sur l’intervalle (UTC+8).",
-  "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "L’identification nécessite une catégorie GPT et un modèle GPT 6.1/6.2 Sol ou Astra configuré.",
-  "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "L’intervalle doit être compris entre 1 et 1440 minutes, ou 0 pour la valeur par défaut"
+    "No channels match this category and filters": "Aucun canal ne correspond à cette catégorie et aux filtres",
+    "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "Les requêtes récentes mesurent la disponibilité et le délai du premier token ; les canaux inactifs sont testés à l’intervalle configuré.",
+    "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "À chaque intervalle, tester aléatoirement un modèle GPT 6.1 Sol, 6.2 Sol, 6.1 Astra ou 6.2 Astra configuré.",
+    "Model identification interval (minutes)": "Intervalle d’identification du modèle (minutes)",
+    "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "Par défaut : 120 minutes. Les tests sont alignés sur l’intervalle (UTC+8).",
+    "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "L’identification nécessite une catégorie GPT et un modèle GPT 6.1/6.2 Sol ou Astra configuré.",
+    "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "L’intervalle doit être compris entre 1 et 1440 minutes, ou 0 pour la valeur par défaut"
+  }
 }

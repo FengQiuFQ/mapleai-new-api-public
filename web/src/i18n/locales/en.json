@@ -9273,12 +9273,12 @@
     "Subsite email delivery failed": "Subsite email delivery failed",
     "Subsite email delivery needs review": "Subsite email delivery needs review",
     "Category totals include all configured channels.": "Category totals include all configured channels.",
-    "No channels match this category and filters": "No channels match this category and filters"
-  },
-  "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.",
-  "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.",
-  "Model identification interval (minutes)": "Model identification interval (minutes)",
-  "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "Default: 120 minutes. Checks align to the interval boundary (UTC+8).",
-  "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.",
-  "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default"
+    "No channels match this category and filters": "No channels match this category and filters",
+    "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.",
+    "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.",
+    "Model identification interval (minutes)": "Model identification interval (minutes)",
+    "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "Default: 120 minutes. Checks align to the interval boundary (UTC+8).",
+    "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.",
+    "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default"
+  }
 }
