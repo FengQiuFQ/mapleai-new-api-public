@@ -210,3 +210,63 @@ func TestDetectionRechecksMismatchTwiceAndPrefersAMatchingResult(t *testing.T) {
 		})
 	}
 }
+
+func TestDetectionAcceptsNewerGPTVersionsWithoutMaskingDowngradesOrSeriesChanges(t *testing.T) {
+	bank := bankForTest(t)
+	// Reuse calibrated fixture distributions; only the version labels change.
+	newer, lower := &bank.Numeric.Models[0], &bank.Numeric.Models[8]
+	newer.ID, newer.Family = "gpt-6.2-sol", "gpt"
+	lower.ID, lower.Family = "gpt-6-sol", "gpt"
+	bank.Numeric.Robust.ModelOrder[0], bank.Numeric.Robust.ModelOrder[8] = newer.ID, lower.ID
+	newerAnswer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), newer.Counts, 360))
+	lowerAnswer := numbersToProbeText(sampleFromCounts(rand.New(rand.NewSource(42)), lower.Counts, 360))
+	for _, tc := range []struct {
+		name, requested, status string
+		answers                 []string
+		calls                   int
+	}{
+		{"newer version", "gpt-6.1-sol", "healthy", []string{newerAnswer}, 1},
+		{"same version", "gpt-6.2-sol", "healthy", []string{newerAnswer}, 1},
+		{"prefixed request", "openai/gpt-6.1-sol", "healthy", []string{newerAnswer}, 1},
+		{"upgrade on recheck", "gpt-6.1-sol", "healthy", []string{lowerAnswer, newerAnswer}, 2},
+		{"lower version", "gpt-6.3-sol", "degraded", []string{newerAnswer, newerAnswer, newerAnswer}, 3},
+		{"different series", "gpt-6.1-astra", "degraded", []string{newerAnswer, newerAnswer, newerAnswer}, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &detectionFixture{answers: tc.answers}
+			result, err := detect(context.Background(), caller, tc.requested, bank, rand.New(rand.NewSource(7)))
+			require.NoError(t, err)
+			require.Equal(t, tc.status, result.Status)
+			require.Equal(t, newer.ID, result.CandidateModel)
+			require.Greater(t, *result.Confidence, .60)
+			require.Equal(t, tc.calls, result.Requests)
+			require.EqualValues(t, tc.calls, caller.calls.Load())
+		})
+	}
+}
+
+func TestModelMeetsRequestComparesVersionsWithinTheSameSeries(t *testing.T) {
+	for _, tc := range []struct {
+		requested, identified string
+		matches               bool
+	}{
+		{"gpt-6.1-sol", "gpt-6.2-sol", true},
+		{"gpt-6.2-astra", "gpt-6.10-astra", true},
+		{"gpt-6.2-sol", "gpt-7-sol", true},
+		{"gpt-6-sol", "gpt-6.0-sol", true},
+		{"gpt-5.6-terra", "gpt-6.1-terra", true},
+		{" OPENAI/GPT-6.1-SOL ", "gpt-6.2-sol", true},
+		{"gpt-6.2-sol", "gpt-6.1-sol", false},
+		{"gpt-6.2-astra", "gpt-6.2-sol", false},
+		{"gpt-6.1-sol", "gpt-6.2-astra", false},
+		{"gpt-6.1-sol", "claude-sonnet-5", false},
+		{"unknown-model", "unknown-model", true},
+		{"unknown-model", "unknown-model-v2", false},
+		{"gpt-6.1-sol", "gpt-999999999999999999999-sol", false},
+		{"", "", false},
+	} {
+		t.Run(tc.requested+"->"+tc.identified, func(t *testing.T) {
+			require.Equal(t, tc.matches, ModelMeetsRequest(tc.requested, tc.identified))
+		})
+	}
+}

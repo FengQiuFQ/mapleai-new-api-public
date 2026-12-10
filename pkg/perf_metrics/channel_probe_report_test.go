@@ -120,6 +120,43 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	require.Equal(t, "gpt-4o", group.QualityHistory[0].CandidateModel)
 	require.Equal(t, .96, *group.QualityHistory[0].Confidence)
 	require.Empty(t, group.QualityHistory[0].TestedModel)
+	t.Run("historical higher versions use the current policy without rewriting observations", func(t *testing.T) {
+		var stored model.ChannelProbeRun
+		require.NoError(t, db.Where("kind = ? AND status = ?", model.ChannelProbeIntelligence, "degraded").First(&stored).Error)
+		t.Cleanup(func() {
+			require.NoError(t, db.Model(&model.ChannelProbeRun{}).Where("id = ?", stored.ID).Updates(map[string]any{
+				"candidate_model": stored.CandidateModel, "confidence": stored.Confidence,
+				"reason": stored.Reason, "public_model_name": stored.PublicModelName,
+			}).Error)
+		})
+		for _, tc := range []struct {
+			candidate, status, overall string
+			confidence                 float64
+		}{
+			{"gpt-6.2-sol", "healthy", "healthy", .96},
+			{"gpt-6-sol", "degraded", "suspect", .96},
+			{"gpt-6.2-astra", "degraded", "suspect", .96},
+			{"gpt-6.2-sol", "degraded", "suspect", .60},
+		} {
+			require.NoError(t, db.Model(&model.ChannelProbeRun{}).Where("id = ?", stored.ID).Updates(map[string]any{
+				"candidate_model": tc.candidate, "confidence": tc.confidence,
+				"reason": "model_mismatch", "public_model_name": stored.ModelName,
+			}).Error)
+			report, err := buildActiveServiceStatus(ctx, 0, []string{"public-fixture"}, time.Unix(6075, 0), base)
+			require.NoError(t, err)
+			require.Equal(t, tc.overall, report.Groups[0].QualityStatus)
+			require.Len(t, report.Groups[0].QualityHistory, 1)
+			event := report.Groups[0].QualityHistory[0]
+			require.Equal(t, tc.status, event.Status)
+			require.Equal(t, stored.ModelName, event.TestedModel)
+			require.Equal(t, tc.candidate, event.CandidateModel)
+			require.Equal(t, tc.confidence, *event.Confidence)
+			var unchanged model.ChannelProbeRun
+			require.NoError(t, db.First(&unchanged, stored.ID).Error)
+			require.Equal(t, "degraded", unchanged.Status)
+			require.Equal(t, "model_mismatch", unchanged.Reason)
+		}
+	})
 	encoded, err := common.Marshal(result)
 	require.NoError(t, err)
 	for _, private := range []string{"private-provider-fixture", "private-credential-fixture", "private-model-fixture", "channel_id", "fingerprint", "dispatch_id", "base_url"} {
