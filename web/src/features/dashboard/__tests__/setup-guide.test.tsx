@@ -191,7 +191,6 @@ describe('dashboard setup guide', () => {
     { status: 2, quota: 0, requests: 0, completed: [false, false, false] },
     { status: 1, quota: 0, requests: 0, completed: [true, false, false] },
     { status: 2, quota: 1000, requests: 7, completed: [false, true, true] },
-    { status: 1, quota: 1000, requests: 7, completed: [true, true, true] },
   ])(
     'shows actual key/balance/request completion for $completed',
     async ({ status, quota, requests, completed }) => {
@@ -207,9 +206,43 @@ describe('dashboard setup guide', () => {
           ).toBeInTheDocument()
         }
       })
-      expect(within(guide).queryByText('Setup guide complete') !== null).toBe(
-        completed.every(Boolean)
+    }
+  )
+
+  it.each([false, true])(
+    'removes the entire guide when all steps complete, collapsed: %s',
+    async (collapsed) => {
+      const user = userEvent.setup()
+      keys = [
+        { id: 5, name: 'App key', key: 'masked-fixture-value', status: 1 },
+      ]
+      account(1, 0, 1000)
+      const first = await renderOverview()
+      await screen.findByText('Setup progress: 2/3')
+      if (collapsed) {
+        await user.click(
+          screen.getByRole('button', { name: 'Hide setup guide' })
+        )
+      }
+
+      act(() => account(1, 0, 1000, 7))
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('region', { name: 'Setup guide' })
+        ).not.toBeInTheDocument()
       )
+      expect(screen.queryByText('Get started')).not.toBeInTheDocument()
+      expect(screen.queryByText('First API request')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /setup guide/i })
+      ).not.toBeInTheDocument()
+
+      first.unmount()
+      await renderOverview()
+      expect(
+        screen.queryByRole('region', { name: 'Setup guide' })
+      ).not.toBeInTheDocument()
     }
   )
 

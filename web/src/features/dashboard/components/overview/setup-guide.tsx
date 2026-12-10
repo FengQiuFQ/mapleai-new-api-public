@@ -91,6 +91,8 @@ export function DashboardSetupGuide({
     },
   ] as const
   const completed = steps.filter((step) => step.completed).length
+  if (completed === steps.length) return null
+
   const origin = resolveApiOrigin(status, window.location.origin)
   const example = [
     `curl ${bashSingleString(`${origin}/v1/chat/completions`)} \\`,
@@ -123,12 +125,10 @@ export function DashboardSetupGuide({
           </div>
           <div className='flex flex-wrap items-center gap-2'>
             <Badge variant='outline' className='tabular-nums'>
-              {completed === steps.length
-                ? t('Setup guide complete')
-                : t('Setup progress: {{completed}}/{{total}}', {
-                    completed,
-                    total: steps.length,
-                  })}
+              {t('Setup progress: {{completed}}/{{total}}', {
+                completed,
+                total: steps.length,
+              })}
             </Badge>
             <CollapsibleTrigger render={<Button variant='ghost' size='sm' />}>
               {expanded ? (
