@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest'
 import { QualityHistory } from '../components/quality-history'
 
 describe('quality history', () => {
-  it('shows the best observed candidate without an unconfirmed verdict', async () => {
+  it('shows a green check for the highest matching candidate with its real confidence', async () => {
     const user = userEvent.setup()
     render(
       <QualityHistory
@@ -32,7 +32,7 @@ describe('quality history', () => {
           {
             event_id: 'observed',
             checked_at: 6300,
-            status: 'observed',
+            status: 'healthy',
             method: 'numeric',
             tested_model: 'gpt-6.1-sol',
             candidate_model: 'gpt-6.2-sol',
@@ -43,14 +43,11 @@ describe('quality history', () => {
         ]}
       />
     )
-    expect(screen.getByText('gpt-6.2-sol')).toBeVisible()
     expect(screen.queryByText('Model unconfirmed')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /Model matches|Mismatch/ })
-    ).not.toBeInTheDocument()
-    await user.click(
-      screen.getByRole('button', { name: /Model identification/ })
-    )
+    const matched = screen.getByRole('button', { name: /Model matches/ })
+    expect(matched.querySelector('svg')).toHaveClass('text-(--service-healthy)')
+    await user.click(matched)
+    expect(screen.getByText('gpt-6.2-sol')).toBeVisible()
     expect(await screen.findByText('49.48%')).toBeVisible()
     expect(screen.getByText('1')).toBeVisible()
   })
@@ -103,6 +100,9 @@ describe('quality history', () => {
     expect(matched.querySelector('svg')).toHaveClass('text-(--service-healthy)')
     expect(matched).not.toHaveClass('text-(--service-healthy)')
     await user.click(screen.getByRole('button', { name: /Mismatch/ }))
+    expect(screen.getByRole('button', { name: /Mismatch/ })).toHaveClass(
+      'text-destructive'
+    )
     expect(await screen.findByRole('dialog')).toBeVisible()
     expect(screen.getByText('Numeric fingerprint')).toBeVisible()
     expect(screen.getByText('gpt-4o')).toBeVisible()

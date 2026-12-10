@@ -31,6 +31,7 @@ const ADVANCED_SETTINGS_FIELDS = new Set<FieldPath<ChannelFormValues>>([
   'auto_ban',
   'availability_probe_enabled',
   'model_detection_enabled',
+  'model_detection_interval_minutes',
   'tag',
   'remark',
   'param_override',

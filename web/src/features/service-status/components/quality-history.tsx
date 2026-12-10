@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Check, ScanSearch, TriangleAlert } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -43,7 +43,7 @@ export const QualityHistory = memo(function QualityHistory(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   if (!props.enabled) return null
   const events = (props.events ?? []).filter(
-    (event) => event.status !== 'inconclusive'
+    (event) => event.status === 'healthy' || event.status === 'degraded'
   )
   const degraded = events.filter((event) => event.status === 'degraded').length
   const includeDate = events.some(
@@ -73,15 +73,9 @@ export const QualityHistory = memo(function QualityHistory(props: {
       ) : (
         <ol className='flex max-h-16 flex-wrap gap-1.5 overflow-y-auto overscroll-contain'>
           {events.map((event) => {
-            let label = t('Model identification')
-            let Icon = ScanSearch
-            if (event.status === 'healthy') {
-              label = t('Model matches')
-              Icon = Check
-            } else if (event.status === 'degraded') {
-              label = t('Mismatch')
-              Icon = TriangleAlert
-            }
+            const matched = event.status === 'healthy'
+            const label = matched ? t('Model matches') : t('Mismatch')
+            const Icon = matched ? Check : X
             const checkedAt = dayjs
               .unix(event.checked_at)
               .format(includeDate ? 'MM-DD HH:mm' : 'HH:mm')
@@ -110,11 +104,6 @@ export const QualityHistory = memo(function QualityHistory(props: {
                       aria-hidden='true'
                     />
                     <span>{checkedAt}</span>
-                    {event.status === 'observed' && event.candidate_model && (
-                      <span className='max-w-28 truncate'>
-                        {event.candidate_model}
-                      </span>
-                    )}
                   </PopoverTrigger>
                   <PopoverContent
                     side='top'

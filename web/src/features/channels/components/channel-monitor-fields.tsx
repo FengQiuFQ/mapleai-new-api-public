@@ -25,7 +25,9 @@ import {
   FormField,
   FormItem,
   FormLabel,
+  FormMessage,
 } from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 
 import { useChannelGroupCatalog } from '../hooks/use-channel-group-catalog'
@@ -35,7 +37,11 @@ import { getChannelIdentificationModel } from '../lib/channel-monitor'
 export function ChannelMonitorFields(props: { disabled: boolean }) {
   const { t } = useTranslation()
   const form = useFormContext<ChannelFormValues>()
-  const [models, group] = form.watch(['models', 'group'])
+  const [models, group, identificationEnabled] = form.watch([
+    'models',
+    'group',
+    'model_detection_enabled',
+  ])
   const catalog = useChannelGroupCatalog()
   const identificationModel = getChannelIdentificationModel(
     { models, group },
@@ -60,7 +66,7 @@ export function ChannelMonitorFields(props: { disabled: boolean }) {
               <FormLabel>{t('Active service monitoring')}</FormLabel>
               <FormDescription>
                 {t(
-                  'Check this channel every 60 seconds for availability and first token time.'
+                  'Use recent requests to measure availability and first token time; probe idle channels at the configured interval.'
                 )}
               </FormDescription>
             </div>
@@ -81,12 +87,10 @@ export function ChannelMonitorFields(props: { disabled: boolean }) {
           render={({ field }) => (
             <FormItem className='flex items-center justify-between gap-4'>
               <div className='min-w-0 space-y-1'>
-                <FormLabel>
-                  {t('Model identification every two hours')}
-                </FormLabel>
+                <FormLabel>{t('Model identification')}</FormLabel>
                 <FormDescription>
                   {t(
-                    'Rotate the configured GPT text models every two hours on the hour (UTC+8). Adopt results above 60% confidence.'
+                    'Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.'
                   )}{' '}
                   {t(
                     'Stop at the first valid sample. Retry empty checks up to three times and mismatches up to twice; prefer a matching result.'
@@ -103,6 +107,50 @@ export function ChannelMonitorFields(props: { disabled: boolean }) {
             </FormItem>
           )}
         />
+      )}
+      {identificationModel && (
+        <FormField
+          control={form.control}
+          name='model_detection_interval_minutes'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('Model identification interval (minutes)')}
+              </FormLabel>
+              <FormControl>
+                <Input
+                  {...field}
+                  type='number'
+                  min={1}
+                  max={1440}
+                  step={1}
+                  value={field.value ?? 120}
+                  disabled={props.disabled || identificationEnabled === false}
+                  onChange={(event) =>
+                    field.onChange(
+                      event.target.value === ''
+                        ? undefined
+                        : Number(event.target.value)
+                    )
+                  }
+                />
+              </FormControl>
+              <FormDescription>
+                {t(
+                  'Default: 120 minutes. Checks align to the interval boundary (UTC+8).'
+                )}
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      )}
+      {!identificationModel && (
+        <p className='text-muted-foreground text-xs'>
+          {t(
+            'Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.'
+          )}
+        </p>
       )}
       <p className='text-muted-foreground text-xs'>
         {t(

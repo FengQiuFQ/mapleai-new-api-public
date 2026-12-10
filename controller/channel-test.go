@@ -166,7 +166,7 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithCancel(ctx)
 		defer cancel()
-		if probe.MaxTokens > 1024 {
+		if probe.MaxTokens == 0 || probe.MaxTokens > 1024 {
 			// Long fingerprint samples carry many SSE envelopes in addition to
 			// answer text. Keep those bounded without truncating valid samples.
 			probeResponseLimit = 4 << 20
@@ -636,6 +636,13 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 	milliseconds := tok.Sub(tik).Milliseconds()
 	consumedTime := float64(milliseconds) / 1000.0
 	other := buildTestLogOther(c, info, priceData, usage, tieredResult)
+	if probe != nil {
+		kind := model.ChannelProbeAvailability
+		if probe.MaxTokens == 0 {
+			kind = model.ChannelProbeIntelligence
+		}
+		other.SetAdmin("probe_kind", kind)
+	}
 	model.RecordConsumeLog(c, testUserID, model.RecordConsumeLogParams{
 		ChannelId:        channel.Id,
 		PromptTokens:     usage.PromptTokens,

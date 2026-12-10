@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/modelfingerprint"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/glebarez/sqlite"
@@ -121,8 +122,8 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 	require.Equal(t, "unknown", group.QualityStatus)
 	require.Len(t, group.QualityHistory, 2)
 	require.EqualValues(t, 6001, group.QualityHistory[0].CheckedAt)
-	require.Equal(t, "observed", group.QualityHistory[0].Status)
-	require.Equal(t, "low_confidence", group.QualityHistory[0].Reason)
+	require.Equal(t, "degraded", group.QualityHistory[0].Status)
+	require.Equal(t, "model_mismatch", group.QualityHistory[0].Reason)
 	require.True(t, group.QualityHistory[0].LowConfidence)
 	require.Equal(t, .49, *group.QualityHistory[0].Confidence)
 	require.Equal(t, "gpt-4o", group.QualityHistory[1].CandidateModel)
@@ -144,7 +145,7 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 			{"gpt-6.2-sol", "healthy", "healthy", .96},
 			{"gpt-6-sol", "degraded", "suspect", .96},
 			{"gpt-6.2-astra", "degraded", "suspect", .96},
-			{"gpt-6.2-sol", "observed", "unknown", .60},
+			{"gpt-6.2-sol", "healthy", "unknown", .60},
 		} {
 			require.NoError(t, db.Model(&model.ChannelProbeRun{}).Where("id = ?", stored.ID).Updates(map[string]any{
 				"candidate_model": tc.candidate, "confidence": tc.confidence,
@@ -215,7 +216,7 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 		require.NoError(t, err)
 		group := report.Groups[0]
 		require.Len(t, group.QualityHistory, 30)
-		require.Equal(t, "observed", group.QualityHistory[0].Status)
+		require.Equal(t, "healthy", group.QualityHistory[0].Status)
 		require.Equal(t, "gpt-6.2-sol", group.QualityHistory[0].CandidateModel)
 		require.Equal(t, .49, *group.QualityHistory[0].Confidence)
 		require.EqualValues(t, anchor+1, group.QualityHistory[0].CheckedAt, "higher confidence wins even when another candidate was saved later")
@@ -237,6 +238,16 @@ func TestActiveServiceStatusUsesProbesPreservesCacheAndRedactsIdentity(t *testin
 		require.Equal(t, "healthy", reliable.Groups[0].QualityHistory[0].Status)
 		require.Equal(t, .81, *reliable.Groups[0].QualityHistory[0].Confidence)
 		require.Equal(t, "healthy", reliable.Groups[0].QualityStatus)
+		require.NoError(t, db.Model(&model.ChannelProbeRun{}).Where("id = ?", saved.ID).Updates(map[string]any{
+			"status": "inconclusive", "reason": "partial_ranking", "confidence": nil,
+			"low_confidence": true, "reference_version": modelfingerprint.ReferenceVersion,
+		}).Error)
+		partial, err := buildActiveServiceStatus(ctx, 0, []string{groupName}, time.Unix(anchor+30, 0), base)
+		require.NoError(t, err)
+		require.Len(t, partial.Groups[0].QualityHistory, 30)
+		require.Equal(t, "healthy", partial.Groups[0].QualityHistory[0].Status)
+		require.Nil(t, partial.Groups[0].QualityHistory[0].Confidence, "partial reference rankings have no calibrated confidence")
+		require.Equal(t, "unknown", partial.Groups[0].QualityStatus)
 	})
 	encoded, err := common.Marshal(result)
 	require.NoError(t, err)

@@ -9274,5 +9274,11 @@
     "Subsite email delivery needs review": "Требуется проверка доставки письма подсайта",
     "Category totals include all configured channels.": "Итоги по категориям включают все настроенные каналы.",
     "No channels match this category and filters": "Нет каналов, соответствующих этой категории и фильтрам"
-  }
+  },
+  "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "Доступность и время первого токена измеряются по недавним запросам; неактивные каналы проверяются с заданным интервалом.",
+  "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "Каждый раз случайно проверяется настроенная модель GPT 6.1 Sol, 6.2 Sol, 6.1 Astra или 6.2 Astra.",
+  "Model identification interval (minutes)": "Интервал определения модели (минуты)",
+  "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "По умолчанию: 120 минут. Проверки выровнены по интервалу (UTC+8).",
+  "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "Для определения нужны категория GPT и настроенная модель GPT 6.1/6.2 Sol или Astra.",
+  "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "Интервал должен быть от 1 до 1440 минут; 0 означает значение по умолчанию"
 }

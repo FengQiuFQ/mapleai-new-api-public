@@ -244,18 +244,28 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		if group == nil || !group.QualityEnabled || (sample.Status != "healthy" && sample.Status != "degraded" && sample.Status != "inconclusive") {
 			return
 		}
-		if sample.FinishedAt <= 0 || sample.Reason == "configuration_changed" || sample.UsedSamples <= 0 || sample.CandidateModel == "" || sample.Confidence == nil {
+		if sample.FinishedAt <= 0 || sample.Reason == "configuration_changed" || sample.UsedSamples <= 0 || sample.CandidateModel == "" {
 			return
 		}
-		if math.IsNaN(*sample.Confidence) || math.IsInf(*sample.Confidence, 0) || *sample.Confidence <= 0 || *sample.Confidence > 1 {
+		if sample.Confidence == nil && (sample.ReferenceVersion != modelfingerprint.ReferenceVersion || sample.Reason != "partial_ranking") {
+			return
+		}
+		if sample.Confidence != nil && (math.IsNaN(*sample.Confidence) || math.IsInf(*sample.Confidence, 0) || *sample.Confidence <= 0 || *sample.Confidence > 1) {
 			return
 		}
 		if qualityBySlot[sample.GroupName] == nil {
 			qualityBySlot[sample.GroupName] = map[int64]model.ChannelProbeSample{}
 		}
 		previous, exists := qualityBySlot[sample.GroupName][sample.Slot]
-		if exists && *previous.Confidence >= *sample.Confidence {
-			return
+		if exists {
+			currentReference := sample.ReferenceVersion == modelfingerprint.ReferenceVersion
+			previousReference := previous.ReferenceVersion == modelfingerprint.ReferenceVersion
+			if previousReference && !currentReference {
+				return
+			}
+			if currentReference == previousReference && previous.Confidence != nil && (sample.Confidence == nil || *previous.Confidence >= *sample.Confidence) {
+				return
+			}
 		}
 		qualityBySlot[sample.GroupName][sample.Slot] = sample
 	})
@@ -274,11 +284,11 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		for i, sample := range samples[:min(len(samples), 30)] {
 			// Apply the current comparison policy to historical verdicts without
 			// changing their recorded request, identified model or confidence.
-			sample.LowConfidence = sample.LowConfidence || *sample.Confidence <= .60
-			if sample.Status == "inconclusive" || sample.LowConfidence {
-				sample.Status = "observed"
-			} else if sample.Status == "degraded" && sample.Reason == "model_mismatch" && modelfingerprint.ModelMeetsRequest(sample.ModelName, sample.CandidateModel) {
+			sample.LowConfidence = sample.LowConfidence || sample.Confidence == nil || *sample.Confidence <= .60
+			if modelfingerprint.ModelMeetsRequest(sample.ModelName, sample.CandidateModel) {
 				sample.Status, sample.Reason = "healthy", ""
+			} else {
+				sample.Status, sample.Reason = "degraded", "model_mismatch"
 			}
 			group.QualityHistory = append(group.QualityHistory, ServiceQualityEvent{
 				EventID: sample.DispatchID, CheckedAt: sample.StartedAt, Status: sample.Status, Reason: sample.Reason,
@@ -286,7 +296,7 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 				Method: sample.DetectionMethod, Confidence: sample.Confidence, LowConfidence: sample.LowConfidence,
 				UsedSamples: sample.UsedSamples, BehaviorModel: sample.BehaviorModel, BehaviorSimilarity: sample.BehaviorSimilarity,
 			})
-			if i == 0 && sample.StartedAt >= now.Unix()-model.ChannelProbeIntelligenceInterval-300 && identities[sample.ChannelID] == sample.Fingerprint {
+			if i == 0 && !sample.LowConfidence && sample.StartedAt >= now.Unix()-model.ChannelProbeIntelligenceInterval-300 && identities[sample.ChannelID] == sample.Fingerprint {
 				if sample.Status == "healthy" {
 					group.QualityStatus = "healthy"
 				} else if sample.Status == "degraded" {

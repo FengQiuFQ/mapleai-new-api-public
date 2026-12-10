@@ -53,7 +53,9 @@ func applyChannelProbeRequest(request dto.Request, probe *channelProbeRequest) {
 	switch req := request.(type) {
 	case *dto.GeneralOpenAIRequest:
 		req.Messages = []dto.Message{{Role: "user", Content: probe.Prompt}}
-		if req.MaxCompletionTokens != nil || strings.HasPrefix(req.Model, "gpt-5") {
+		if probe.MaxTokens == 0 {
+			req.MaxTokens, req.MaxCompletionTokens = nil, nil
+		} else if req.MaxCompletionTokens != nil || strings.HasPrefix(req.Model, "gpt-5") {
 			req.MaxTokens, req.MaxCompletionTokens = nil, lo.ToPtr(probe.MaxTokens)
 		} else {
 			req.MaxTokens = lo.ToPtr(probe.MaxTokens)
@@ -62,12 +64,22 @@ func applyChannelProbeRequest(request dto.Request, probe *channelProbeRequest) {
 		input, _ := common.Marshal([]map[string]string{{"role": "user", "content": probe.Prompt}})
 		req.Input = input
 		req.MaxOutputTokens = lo.ToPtr(probe.MaxTokens)
+		if probe.MaxTokens == 0 {
+			req.MaxOutputTokens = nil
+			req.Store = []byte("false")
+		}
 	case *dto.ClaudeRequest:
 		req.Messages = []dto.ClaudeMessage{{Role: "user", Content: probe.Prompt}}
 		req.MaxTokens = lo.ToPtr(probe.MaxTokens)
+		if probe.MaxTokens == 0 {
+			req.MaxTokens = lo.ToPtr(uint(8192))
+		}
 	case *dto.GeminiChatRequest:
 		req.Contents = []dto.GeminiChatContent{{Role: "user", Parts: []dto.GeminiPart{{Text: probe.Prompt}}}}
 		req.GenerationConfig.MaxOutputTokens = lo.ToPtr(probe.MaxTokens)
+		if probe.MaxTokens == 0 {
+			req.GenerationConfig.MaxOutputTokens = nil
+		}
 	}
 }
 
@@ -137,7 +149,7 @@ func (h channelProbeHandler) Enabled() bool {
 // deduplicate restarts while the task lease prevents overlapping cycles.
 func (h channelProbeHandler) Interval() time.Duration {
 	if h.kind == model.ChannelProbeIntelligence {
-		return time.Duration(model.ChannelProbeIntelligenceInterval) * time.Second
+		return time.Minute
 	}
 	return time.Duration(operation_setting.GetChannelProbeIntervalSeconds()) * time.Second
 }
@@ -155,22 +167,29 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
 		return
 	}
-	interval := operation_setting.GetChannelProbeIntervalSeconds()
+	availabilityInterval := operation_setting.GetChannelProbeIntervalSeconds()
 	concurrency := operation_setting.GetMonitorSetting().ChannelTestConcurrency
 	if h.kind == model.ChannelProbeAvailability {
 		// Keep availability network fan-out bounded independently of cadence.
 		concurrency = min(max(concurrency, len(channels)), 128)
 	}
 	if h.kind == model.ChannelProbeIntelligence {
-		interval, concurrency = model.ChannelProbeIntelligenceInterval, min(concurrency, 4)
+		concurrency = min(concurrency, 4)
 	}
 	now := common.GetTimestamp()
-	slot := now - now%interval
 	var storageErr error
 	var storageErrors = make(chan error, len(channels))
 	summary := runChannelTestWorkers(ctx, channels, concurrency, func(ctx context.Context, channel *model.Channel) channelTestSummary {
 		if !model.ChannelProbeEnabled(channel, h.kind) {
 			return channelTestSummary{}
+		}
+		interval := availabilityInterval
+		if h.kind == model.ChannelProbeIntelligence {
+			interval = model.ChannelIntelligenceIntervalSeconds(channel)
+		}
+		slot := now - now%interval
+		if h.kind == model.ChannelProbeIntelligence {
+			slot = model.ChannelIntelligenceProbeSlot(channel, now)
 		}
 		if h.kind == model.ChannelProbeAvailability {
 			needed, err := channelNeedsAvailabilityProbe(ctx, channel, now, interval)
@@ -191,10 +210,10 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 			return channelTestSummary{}
 		}
 		probeChannel(ctx, channel, userID, endpoint, textModel, run)
-		if ctx.Err() != nil {
-			return channelTestSummary{}
-		}
-		if err := model.FinishChannelProbe(ctx, run); err != nil {
+		// Persist the final outcome even when a cancelled task stops probing.
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := model.FinishChannelProbe(finishCtx, run); err != nil {
 			storageErrors <- err
 		} else if h.kind == model.ChannelProbeAvailability && run.Status == "unavailable" {
 			if err := service.ApplyChannelProbeFailure(ctx, channel, run.FinishedAt); err != nil {
@@ -338,7 +357,7 @@ type channelFingerprintCaller struct {
 }
 
 func (caller channelFingerprintCaller) Call(ctx context.Context, name, prompt string, maxTokens int) (string, error) {
-	attempt, cancel := context.WithTimeout(ctx, 45*time.Second)
+	attempt, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	// Context setup can normalize channel settings. Each parallel sample gets
 	// its own value, while credential rotation continues through existing locks.

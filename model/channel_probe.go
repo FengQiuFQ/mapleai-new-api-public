@@ -21,6 +21,20 @@ const (
 	ChannelProbeIntelligenceInterval = int64(2 * 60 * 60)
 )
 
+// Zero preserves the original aligned two-hour cadence for existing channels.
+func ChannelIntelligenceIntervalSeconds(channel *Channel) int64 {
+	minutes := channel.GetOtherSettings().ModelDetectionIntervalMinutes
+	if minutes < 1 || minutes > 1440 {
+		return ChannelProbeIntelligenceInterval
+	}
+	return int64(minutes) * 60
+}
+
+func ChannelIntelligenceProbeSlot(channel *Channel, now int64) int64 {
+	interval := ChannelIntelligenceIntervalSeconds(channel)
+	return now - (now+8*60*60)%interval
+}
+
 // Availability follows TestModel. Identification randomly selects a supported
 // candidate at dispatch, once per aligned two-hour slot. A single detection
 // keeps the same model for every sample and never changes customer requests.

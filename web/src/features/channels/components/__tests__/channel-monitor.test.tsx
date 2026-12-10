@@ -59,7 +59,7 @@ function Harness(props: {
       ...CHANNEL_FORM_DEFAULT_VALUES,
       name: 'Fixture',
       key: 'fixture-only',
-      models: props.models ?? 'gpt-4o-mini',
+      models: props.models ?? 'gpt-6.2-sol',
       group: props.group ?? ['gpt-fixture'],
     },
   })
@@ -80,7 +80,7 @@ test('administrator can disable GPT identification while keeping availability en
     name: 'Active service monitoring',
   })
   const identification = screen.getByRole('switch', {
-    name: 'Model identification every two hours',
+    name: 'Model identification',
   })
   expect(availability).toBeChecked()
   expect(identification).toBeChecked()
@@ -114,9 +114,25 @@ test('non-GPT channels keep availability controls without model identification',
   ).toBeChecked()
   expect(
     screen.queryByRole('switch', {
-      name: 'Model identification every two hours',
+      name: 'Model identification',
     })
   ).not.toBeInTheDocument()
+})
+
+test('administrator can save a per-channel identification interval', async () => {
+  const save = vi.fn()
+  render(<Harness models='gpt-6.2-sol' onSave={save} />)
+  const interval = screen.getByRole('spinbutton', {
+    name: 'Model identification interval (minutes)',
+  })
+  expect(interval).toHaveValue(120)
+  fireEvent.change(interval, { target: { value: '60' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ model_detection_interval_minutes: 60 })
+    )
+  )
 })
 
 test('locked channel settings disable both monitoring switches', () => {
@@ -125,16 +141,16 @@ test('locked channel settings disable both monitoring switches', () => {
     screen.getByRole('switch', { name: 'Active service monitoring' })
   ).toHaveAttribute('aria-disabled', 'true')
   expect(
-    screen.getByRole('switch', { name: 'Model identification every two hours' })
+    screen.getByRole('switch', { name: 'Model identification' })
   ).toHaveAttribute('aria-disabled', 'true')
 })
 
 test.each([
-  ['claude-sonnet,gpt-4o-mini', 'claude-sonnet', 'gpt-4o-mini'],
-  ['gpt-4o-mini', 'gpt-4o', 'gpt-4o-mini'],
-  ['o4-mini', '', 'o4-mini'],
-  ['codex-mini-latest', '', 'codex-mini-latest'],
-  ['openai/gpt-4o', '', 'openai/gpt-4o'],
+  ['claude-sonnet,gpt-6.2-sol', 'claude-sonnet', 'gpt-6.2-sol'],
+  ['gpt-4o-mini', 'gpt-4o', undefined],
+  ['o4-mini', '', undefined],
+  ['codex-mini-latest', '', undefined],
+  ['openai/gpt-6.1-astra', '', 'openai/gpt-6.1-astra'],
   ['private-gpt-alias,gpt-image-1,whisper-1', '', undefined],
   ['codex-auto-review,gpt-image-1', '', undefined],
 ] as const)(
@@ -153,7 +169,7 @@ test('a Claude category with a mixed model list does not offer GPT identificatio
   )
   expect(
     screen.queryByRole('switch', {
-      name: 'Model identification every two hours',
+      name: 'Model identification',
     })
   ).not.toBeInTheDocument()
   expect(
@@ -169,6 +185,7 @@ test('monitor switches round-trip through create and update settings without rem
     models: 'gpt-4o-mini',
     availability_probe_enabled: false,
     model_detection_enabled: false,
+    model_detection_interval_minutes: 60,
     settings: '{"custom_option":true}',
   })
   const payload = transformFormDataToCreatePayload(form).channel
@@ -176,6 +193,7 @@ test('monitor switches round-trip through create and update settings without rem
     availability_probe_enabled: false,
     model_detection_enabled: false,
     custom_option: true,
+    model_detection_interval_minutes: 60,
   })
   const channel = channelSchema.parse({
     ...payload,
@@ -192,6 +210,7 @@ test('monitor switches round-trip through create and update settings without rem
   expect(defaults).toMatchObject({
     availability_probe_enabled: false,
     model_detection_enabled: false,
+    model_detection_interval_minutes: 60,
   })
   const update = transformFormDataToUpdatePayload(
     { ...defaults, model_detection_enabled: true },
@@ -201,6 +220,7 @@ test('monitor switches round-trip through create and update settings without rem
     availability_probe_enabled: false,
     model_detection_enabled: true,
     custom_option: true,
+    model_detection_interval_minutes: 60,
   })
   expect(
     transformChannelToFormDefaults({ ...channel, settings: '{}' })

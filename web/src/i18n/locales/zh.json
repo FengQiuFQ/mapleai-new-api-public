@@ -9274,5 +9274,11 @@
     "Subsite email delivery needs review": "分站开通通知投递状态待核查",
     "Category totals include all configured channels.": "分类总数包含全部已配置渠道。",
     "No channels match this category and filters": "此分类下没有符合筛选条件的渠道"
-  }
+  },
+  "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "根据近期请求统计可用率和首 Token；空闲渠道按设定间隔主动探测。",
+  "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "每轮随机检测已配置的 GPT 6.1 Sol、6.2 Sol、6.1 Astra 或 6.2 Astra 模型。",
+  "Model identification interval (minutes)": "模型识别间隔（分钟）",
+  "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "默认 120 分钟，按设定间隔对齐检测时间（UTC+8）。",
+  "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "模型识别需归属 GPT 品类，并配置 GPT 6.1/6.2 Sol 或 Astra 模型。",
+  "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "模型识别间隔须为 1 至 1440 分钟，0 表示默认值"
 }

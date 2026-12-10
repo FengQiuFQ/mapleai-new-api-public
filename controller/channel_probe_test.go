@@ -251,7 +251,7 @@ func TestAvailabilityProbeIntervalFollowsAdministratorSetting(t *testing.T) {
 	} {
 		settings.AutoTestChannelMinutes = tc.minutes
 		require.Equal(t, tc.want, (channelProbeHandler{kind: model.ChannelProbeAvailability}).Interval())
-		require.Equal(t, 2*time.Hour, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
+		require.Equal(t, time.Minute, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
 	}
 }
 
@@ -336,7 +336,7 @@ func TestChannelProbeUsesTrafficForBusyGroupsAndStillChecksIdleAndDisabledRoutes
 }
 
 func TestChannelProbeUsesNativeProtocolAndConfiguredTestModel(t *testing.T) {
-	require.Equal(t, 2*time.Hour, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
+	require.Equal(t, time.Minute, (channelProbeHandler{kind: model.ChannelProbeIntelligence}).Interval())
 	for _, tc := range []struct {
 		channelType int
 		name        string

@@ -9274,5 +9274,11 @@
     "Subsite email delivery needs review": "Cần kiểm tra trạng thái gửi thông báo mở trang con",
     "Category totals include all configured channels.": "Tổng theo danh mục bao gồm tất cả kênh đã cấu hình.",
     "No channels match this category and filters": "Không có kênh phù hợp với danh mục và bộ lọc này"
-  }
+  },
+  "Use recent requests to measure availability and first token time; probe idle channels at the configured interval.": "Dùng yêu cầu gần đây để đo độ khả dụng và thời gian token đầu; thăm dò kênh nhàn rỗi theo chu kỳ đã đặt.",
+  "Randomly check a configured GPT 6.1 Sol, 6.2 Sol, 6.1 Astra or 6.2 Astra model at each interval.": "Mỗi chu kỳ kiểm tra ngẫu nhiên một mô hình GPT 6.1 Sol, 6.2 Sol, 6.1 Astra hoặc 6.2 Astra đã cấu hình.",
+  "Model identification interval (minutes)": "Chu kỳ nhận diện mô hình (phút)",
+  "Default: 120 minutes. Checks align to the interval boundary (UTC+8).": "Mặc định: 120 phút. Kiểm tra theo mốc chu kỳ (UTC+8).",
+  "Model identification requires a GPT category and a configured GPT 6.1/6.2 Sol or Astra model.": "Nhận diện yêu cầu danh mục GPT và mô hình GPT 6.1/6.2 Sol hoặc Astra đã cấu hình.",
+  "model_detection_interval_minutes must be between 1 and 1440, or 0 for the default": "Chu kỳ phải từ 1 đến 1440 phút, hoặc 0 để dùng mặc định"
 }
