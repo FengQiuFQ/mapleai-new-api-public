@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { z } from 'zod'
 
+import type { KeyProvider } from '@/lib/group-provider'
+
 // ============================================================================
 // Channel Schema & Types
 // ============================================================================
@@ -322,6 +324,7 @@ export type ChannelSortBy =
 export type ChannelSortOrder = 'asc' | 'desc'
 
 export interface GetChannelsParams {
+  category?: KeyProvider
   p?: number
   page_size?: number
   status?: string // 'enabled', 'disabled', or empty for all
@@ -334,6 +337,7 @@ export interface GetChannelsParams {
 }
 
 export interface SearchChannelsParams {
+  category?: KeyProvider
   keyword?: string
   group?: string
   model?: string

@@ -46,6 +46,29 @@ export type Subsite = {
     pricing_mode: string
     pricing_value: number
   }
+  fulfillment?: SubsiteFulfillment | null
+}
+export type SubsiteFulfillment = {
+  status: 'queued' | 'provisioning' | 'ready' | 'failed' | 'paused'
+  domain: string
+  public_url: string
+  domain_status: string
+  groups_initialized: boolean
+  group_count: number
+  email_status:
+    | 'pending'
+    | 'sending'
+    | 'sent'
+    | 'failed'
+    | 'no_recipient'
+    | 'disabled'
+    | 'uncertain'
+  email_sent_at?: string | null
+  ready_at?: string | null
+  attempts: number
+  next_attempt_at?: string | null
+  last_error: string
+  updated_at: string
 }
 export type SubsiteDomain = {
   id: number
@@ -56,6 +79,7 @@ export type SubsiteDomain = {
   cname_verified_at: string | null
   cert_status: string
   is_primary: boolean
+  managed?: boolean
 }
 export type SubsiteGroup = {
   id: number
@@ -112,6 +136,12 @@ export type SubsiteApplication = {
   reason: string
   status: string
   review_note: string
+  subsite_id?: number
+  qualification_type?: string
+  fee_quota?: number
+  fee_refunded_at?: string | null
+  reviewed_at?: string | null
+  fulfillment?: SubsiteFulfillment | null
 }
 export type SubsiteDistribution = {
   route: string
@@ -165,11 +195,13 @@ export type SubsiteActionName =
   | 'security_update'
   | 'bonus_clawback'
   | 'usage_export'
+  | 'fulfillment_retry'
 
 export type SubsiteAction = {
   method: 'post' | 'put' | 'delete'
   path: string
   body: unknown
+  successMessage?: string
   authorization?: {
     subsite_id: number
     action: SubsiteActionName

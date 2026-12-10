@@ -144,6 +144,9 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 	for key := range declared {
 		assert.True(t, panel[key], "declared route %s is not a registered panel route", key)
 	}
+	retryRule, ok := middleware.AccessTokenRouteRule("POST /api/admin/subsites/:id/fulfillment/retry")
+	require.True(t, ok)
+	assert.Equal(t, "session", retryRule.Kind(), "fulfillment retries require an interactive browser session")
 
 	permissionRoutes := map[string]authz.Permission{}
 	for _, route := range channelPermissionRoutes {

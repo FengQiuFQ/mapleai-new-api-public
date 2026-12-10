@@ -200,6 +200,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/admin/payment-refunds/prepare":                                   accessTokenSessionRule,
 	"POST /api/admin/subsites":                                                  accessTokenSessionRule,
 	"POST /api/admin/subsites/:id/domains/:domain_id/status":                    accessTokenSessionRule,
+	"POST /api/admin/subsites/:id/fulfillment/retry":                            accessTokenSessionRule,
 	"POST /api/admin/subsites/:id/tickets/:ticket_id/replies":                   accessTokenSessionRule,
 	"POST /api/admin/subsites/:id/tickets/attachments":                          accessTokenSessionRule,
 	"POST /api/admin/subsites/:id/tickets/batch-status":                         accessTokenSessionRule,

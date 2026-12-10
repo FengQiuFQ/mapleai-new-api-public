@@ -23,6 +23,15 @@ export type SubsiteApplicationPolicy = {
   auto_approve: boolean
   min_total_recharged: number
   balance_fee: number
+  auto_provision_enabled?: boolean
+  managed_domain_suffix?: string
+  opening_email_enabled?: boolean
+  default_group_auto_sync_rule?: {
+    enabled: boolean
+    visibility: 'show' | 'hide'
+    pricing_mode: 'floor' | 'percent' | 'fixed_delta'
+    pricing_value: number
+  }
   revision: number
 }
 

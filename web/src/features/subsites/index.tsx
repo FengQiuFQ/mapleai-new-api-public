@@ -46,6 +46,7 @@ import {
   type SubsiteWallet,
 } from './api'
 import { SubsiteApplicationSection } from './application'
+import { SubsiteFulfillmentPanel } from './application/fulfillment'
 import { SelfOperatedChannelsSection } from './channels'
 import type { SubsiteField } from './components/action-form'
 import { ResourceState, SubsiteList } from './components/resource-table'
@@ -180,7 +181,16 @@ function SubsiteConsole({ site, actions }: SectionProps) {
           </TabsList>
         </div>
         <TabsContent value='overview'>
-          {tab === 'overview' && <OverviewSection site={site} />}
+          {tab === 'overview' && (
+            <div className='flex flex-col gap-4'>
+              <SubsiteFulfillmentPanel
+                fulfillment={site.fulfillment}
+                onConfigureDomain={() => setTab('domains')}
+                onConfigureGroups={() => setTab('groups')}
+              />
+              <OverviewSection site={site} />
+            </div>
+          )}
         </TabsContent>
         <TabsContent value='brand'>
           {tab === 'brand' && <BrandSection site={site} actions={actions} />}
@@ -391,44 +401,53 @@ function DomainsSection({ site, actions }: SectionProps) {
     cname_target: string
   }>('/subsite-admin/domains')
   const disabled = actions.busy || site.status !== 'active'
+  const platformManaged = query.data?.items.some((domain) => domain.managed)
   return (
     <ResourceState query={query}>
       <div className='space-y-4'>
         <div className='flex flex-wrap justify-between gap-3'>
           <p className='text-muted-foreground'>
-            {t(
-              'Add TXT ownership proof and a CNAME to the ingress below, then verify DNS and HTTPS.'
-            )}
+            {platformManaged
+              ? t(
+                  'Your assigned domain is managed by the platform. Its availability follows the opening progress.'
+                )
+              : t(
+                  'Add TXT ownership proof and a CNAME to the ingress below, then verify DNS and HTTPS.'
+                )}
           </p>
-          <Button
-            disabled={disabled}
-            onClick={() =>
-              actions.open({
-                title: 'Add domain',
-                fields: [
-                  { name: 'domain', label: 'Domain', required: true },
-                  boolField('primary', 'Primary domain', false),
-                ],
-                build: (values) => ({
-                  method: 'post',
-                  path: '/subsite-admin/domains',
-                  body: {
-                    domain: values.domain,
-                    primary: values.primary === 'true',
-                  },
-                }),
-              })
-            }
-          >
-            {t('Add domain')}
-          </Button>
+          {!platformManaged && (
+            <Button
+              disabled={disabled}
+              onClick={() =>
+                actions.open({
+                  title: 'Add domain',
+                  fields: [
+                    { name: 'domain', label: 'Domain', required: true },
+                    boolField('primary', 'Primary domain', false),
+                  ],
+                  build: (values) => ({
+                    method: 'post',
+                    path: '/subsite-admin/domains',
+                    body: {
+                      domain: values.domain,
+                      primary: values.primary === 'true',
+                    },
+                  }),
+                })
+              }
+            >
+              {t('Add domain')}
+            </Button>
+          )}
         </div>
-        <p className='text-sm'>
-          {t('CNAME target')}:{' '}
-          <code>
-            {query.data?.cname_target || t('Ingress is not configured')}
-          </code>
-        </p>
+        {!platformManaged && (
+          <p className='text-sm'>
+            {t('CNAME target')}:{' '}
+            <code>
+              {query.data?.cname_target || t('Ingress is not configured')}
+            </code>
+          </p>
+        )}
         <StaticDataTable
           data={query.data?.items ?? []}
           getRowKey={(row) => row.id}
@@ -440,6 +459,11 @@ function DomainsSection({ site, actions }: SectionProps) {
               cell: (row) => (
                 <div>
                   {row.domain}
+                  {row.managed && (
+                    <Badge variant='outline' className='ms-2'>
+                      {t('Managed domain')}
+                    </Badge>
+                  )}
                   {row.is_primary && (
                     <Badge variant='outline' className='ms-2'>
                       {t('Primary')}
@@ -454,18 +478,23 @@ function DomainsSection({ site, actions }: SectionProps) {
             {
               id: 'proof',
               header: t('TXT ownership proof'),
-              cell: (row) => (
-                <div className='max-w-80 text-xs break-all'>
-                  <p>
-                    {query.data?.txt_prefix}
-                    {row.domain}
-                  </p>
-                  <div className='flex items-center gap-1'>
-                    <code>{`maple-verify=${row.verify_token}`}</code>
-                    <CopyButton value={`maple-verify=${row.verify_token}`} />
+              cell: (row) =>
+                row.managed ? (
+                  <span className='text-muted-foreground text-xs'>
+                    {t('Managed by the platform')}
+                  </span>
+                ) : (
+                  <div className='max-w-80 text-xs break-all'>
+                    <p>
+                      {query.data?.txt_prefix}
+                      {row.domain}
+                    </p>
+                    <div className='flex items-center gap-1'>
+                      <code>{`maple-verify=${row.verify_token}`}</code>
+                      <CopyButton value={`maple-verify=${row.verify_token}`} />
+                    </div>
                   </div>
-                </div>
-              ),
+                ),
             },
             {
               id: 'status',
@@ -485,42 +514,45 @@ function DomainsSection({ site, actions }: SectionProps) {
               header: t('Actions'),
               cell: (row) => (
                 <div className='flex flex-wrap gap-1'>
-                  {[
-                    ['verify-dns', 'Verify TXT'],
-                    ['check-cname', 'Verify CNAME'],
-                    ['check-https', 'Verify HTTPS'],
-                  ].map(([path, label]) => (
+                  {!row.managed &&
+                    [
+                      ['verify-dns', 'Verify TXT'],
+                      ['check-cname', 'Verify CNAME'],
+                      ['check-https', 'Verify HTTPS'],
+                    ].map(([path, label]) => (
+                      <Button
+                        key={path}
+                        size='sm'
+                        variant='outline'
+                        disabled={disabled}
+                        onClick={() =>
+                          void actions.run({
+                            method: 'post',
+                            path: `/subsite-admin/domains/${row.id}/${path}`,
+                            body: {},
+                          })
+                        }
+                      >
+                        {t(label)}
+                      </Button>
+                    ))}
+                  {!row.managed && (
                     <Button
-                      key={path}
                       size='sm'
-                      variant='outline'
+                      variant='destructive'
                       disabled={disabled}
                       onClick={() =>
-                        void actions.run({
-                          method: 'post',
-                          path: `/subsite-admin/domains/${row.id}/${path}`,
+                        actions.confirm({
+                          method: 'delete',
+                          path: `/subsite-admin/domains/${row.id}`,
                           body: {},
+                          authorization: proof(site, 'domain_delete', row.id),
                         })
                       }
                     >
-                      {t(label)}
+                      {t('Delete')}
                     </Button>
-                  ))}
-                  <Button
-                    size='sm'
-                    variant='destructive'
-                    disabled={disabled}
-                    onClick={() =>
-                      actions.confirm({
-                        method: 'delete',
-                        path: `/subsite-admin/domains/${row.id}`,
-                        body: {},
-                        authorization: proof(site, 'domain_delete', row.id),
-                      })
-                    }
-                  >
-                    {t('Delete')}
-                  </Button>
+                  )}
                 </div>
               ),
             },

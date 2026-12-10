@@ -65,6 +65,7 @@ func RegisterSubsiteRoutes(api *gin.RouterGroup) {
 	admin.PUT("/distribution", UpdateSubsiteDistribution)
 	admin.PUT("/:id/lifecycle", UpdateSubsiteLifecycle)
 	admin.PUT("/:id/policy", UpdateAdminSubsitePolicy)
+	admin.POST("/:id/fulfillment/retry", middleware.CriticalRateLimit(), RetrySubsiteFulfillment)
 	admin.GET("/:id/domains", ListAdminSubsiteDomains)
 	admin.GET("/:id/security", GetAdminSubsiteSecurity)
 	admin.PUT("/:id/security", middleware.CriticalRateLimit(), AdminSubsiteSecurity)

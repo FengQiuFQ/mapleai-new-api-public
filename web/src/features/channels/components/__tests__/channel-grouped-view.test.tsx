@@ -26,6 +26,8 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 
+import type { KeyProvider } from '@/lib/group-provider'
+
 import type { ChannelGroupDisplay } from '../../lib/channel-groups'
 import { channelSchema, type Channel } from '../../types'
 import { ChannelGroupedView } from '../channel-grouped-view'
@@ -86,6 +88,7 @@ const channels = [
 
 function Fixture() {
   const [selection, setSelection] = useState<RowSelectionState>({})
+  const [provider, setProvider] = useState<KeyProvider>('anthropic')
   const table = useReactTable({
     data: channels,
     columns: [{ accessorKey: 'name', header: 'Name' }],
@@ -110,6 +113,9 @@ function Fixture() {
         mode='card'
         selecting
         busy={false}
+        provider={provider}
+        counts={{ anthropic: 1, openai: 2 }}
+        onProviderChange={setProvider}
       />
     </>
   )
@@ -120,7 +126,7 @@ test('provider selection shows different routes together as direct cards and kee
   const view = render(<Fixture />)
   expect(screen.getAllByRole('radio')).toHaveLength(4)
   expect(screen.getByRole('radio', { name: 'Anthropic' })).toBeChecked()
-  expect(screen.getByText('Current page: 3 of 24 channels')).toHaveAttribute(
+  expect(screen.getByText('Current page: 1 of 24 channels')).toHaveAttribute(
     'role',
     'status'
   )
@@ -140,7 +146,7 @@ test('provider selection shows different routes together as direct cards and kee
   expect(grid).toHaveClass('grid-cols-1', 'md:grid-cols-2', 'xl:grid-cols-3')
 })
 
-test('category selection affects only this page and switching categories preserves selected rows', async () => {
+test('batch selection affects visible page rows and switching categories preserves selected rows', async () => {
   const user = userEvent.setup()
   render(<Fixture />)
   await user.click(screen.getByRole('radio', { name: 'OpenAI' }))
@@ -178,12 +184,12 @@ test('category selection affects only this page and switching categories preserv
   expect(screen.getByLabelText('Selected channel IDs')).toHaveTextContent('3')
 })
 
-test('an empty category explains current-page scope and has no batch selector', async () => {
+test('an empty category explains the active filters and has no batch selector', async () => {
   const user = userEvent.setup()
   render(<Fixture />)
   await user.click(screen.getByRole('radio', { name: 'Other' }))
   expect(
-    screen.getByText('No channels in this category on this page')
+    screen.getByText('No channels match this category and filters')
   ).toBeVisible()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   expect(screen.getByText('0 / 0 enabled')).toBeVisible()

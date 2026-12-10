@@ -93,7 +93,7 @@ func (target *SubsiteAnnouncementTargeting) normalize() error {
 				seen := map[string]bool{}
 				for k, route := range condition.Groups {
 					route = strings.TrimSpace(route)
-					if route == "" || len(route) > 64 || !utf8.ValidString(route) || strings.ContainsRune(route, 0) || seen[route] {
+					if route == "" || !utf8.ValidString(route) || strings.ContainsRune(route, 0) || utf8.RuneCountInString(route) > 64 || seen[route] {
 						return ErrSubsiteInvalid
 					}
 					condition.Groups[k], seen[route] = route, true

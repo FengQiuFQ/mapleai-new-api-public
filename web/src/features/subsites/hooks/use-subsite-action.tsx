@@ -94,7 +94,7 @@ export function useSubsiteAction() {
           )
         )
       } else {
-        toast.success(t('Changes saved'))
+        toast.success(t(action.successMessage ?? 'Changes saved'))
       }
       void client.invalidateQueries({ queryKey: ['subsites'] })
       void client.invalidateQueries({ queryKey: ['user'] })

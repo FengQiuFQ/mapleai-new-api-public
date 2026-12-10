@@ -19,8 +19,10 @@ type subsiteDomainRecheckResult struct {
 }
 
 type subsiteDomainRechecker struct {
-	resolver SubsiteDNSResolver
-	https    func(context.Context, SubsiteDNSResolver, string) error
+	resolver     SubsiteDNSResolver
+	https        func(context.Context, SubsiteDNSResolver, string) error
+	managedDNS   func(context.Context, model.SubsiteDomain, string) error
+	managedHTTPS func(context.Context, SubsiteDNSResolver, string, int) error
 }
 
 // An independent probe budget expires the proof, while cancellation of the
@@ -29,7 +31,13 @@ func (checker subsiteDomainRechecker) recheck(ctx context.Context, proof model.S
 	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	kind := ""
-	if ok, err := VerifySubsiteDomainDNS(probeCtx, checker.resolver, proof.Domain, proof.VerifyToken); err != nil || !ok {
+	if proof.Managed {
+		if checker.managedDNS == nil || checker.managedDNS(probeCtx, proof, target) != nil {
+			kind = "dns"
+		} else if checker.managedHTTPS == nil || checker.managedHTTPS(probeCtx, checker.resolver, proof.Domain, proof.SubsiteID) != nil {
+			kind = "https"
+		}
+	} else if ok, err := VerifySubsiteDomainDNS(probeCtx, checker.resolver, proof.Domain, proof.VerifyToken); err != nil || !ok {
 		kind = "dns"
 	} else if ok, err := CheckSubsiteDomainCNAME(probeCtx, checker.resolver, proof.Domain, target); err != nil || !ok {
 		kind = "cname"
@@ -104,7 +112,7 @@ func (subsiteDomainRecheckHandler) Enabled() bool {
 func (subsiteDomainRecheckHandler) Interval() time.Duration { return 15 * time.Minute }
 func (subsiteDomainRecheckHandler) NewPayload() any         { return nil }
 func (subsiteDomainRecheckHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
-	result, err := recheckActiveSubsiteDomains(ctx, strings.TrimSpace(os.Getenv("SUBSITE_CNAME_TARGET")), subsiteDomainRechecker{https: CheckSubsiteDomainHTTPS}, func(result subsiteDomainRecheckResult) error {
+	result, err := recheckActiveSubsiteDomains(ctx, strings.TrimSpace(os.Getenv("SUBSITE_CNAME_TARGET")), subsiteDomainRechecker{https: CheckSubsiteDomainHTTPS, managedDNS: verifyManagedSubsiteDNS, managedHTTPS: CheckManagedSubsiteDomainHTTPS}, func(result subsiteDomainRecheckResult) error {
 		return model.UpdateSystemTaskState(task.TaskID, runnerID, result)
 	})
 	if err != nil {

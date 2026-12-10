@@ -157,6 +157,9 @@ func DeleteSubsiteDomain(ctx context.Context, siteID, actorID, domainID int) err
 		if err := lockForUpdate(tx).Where("id = ? AND subsite_id = ?", domainID, siteID).First(&row).Error; err != nil {
 			return err
 		}
+		if row.Managed {
+			return ErrSubsiteConflict
+		}
 		if err := tx.Delete(&row).Error; err != nil {
 			return err
 		}

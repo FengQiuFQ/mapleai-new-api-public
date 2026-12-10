@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -217,7 +219,7 @@ func TestSubsiteApplicationOpeningDatabaseMatrix(t *testing.T) {
 				require.NoError(t, db.Callback().Create().Remove("opening:audit_failure"))
 				require.NoError(t, db.First(&user, user.Id).Error)
 				assert.Equal(t, openingQuota(t, 200), user.Quota)
-				for _, entity := range []any{&SubsiteApplication{}, &Subsite{}} {
+				for _, entity := range []any{&SubsiteApplication{}, &Subsite{}, &SubsiteDomain{}, &SubsiteGroupConfig{}, &SubsiteFulfillment{}} {
 					var count int64
 					require.NoError(t, db.Model(entity).Count(&count).Error)
 					assert.Zero(t, count)
@@ -336,17 +338,38 @@ type legacyOpeningSubsite struct {
 
 func (legacyOpeningSubsite) TableName() string { return "subsites" }
 
+type legacyOpeningDomain struct {
+	ID              int
+	SubsiteID       int    `gorm:"index;not null"`
+	Domain          string `gorm:"type:varchar(253);uniqueIndex;not null"`
+	VerifyToken     string `gorm:"type:varchar(64)"`
+	DNSVerifiedAt   *time.Time
+	CNAMEVerifiedAt *time.Time
+	CertStatus      string `gorm:"type:varchar(20)"`
+	CertLastError   string `gorm:"type:varchar(200)"`
+	CertCheckedAt   *time.Time
+	IsPrimary       bool
+	Status          string `gorm:"type:varchar(20);index"`
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+func (legacyOpeningDomain) TableName() string { return "subsite_domains" }
+
 func TestSubsiteApplicationOpeningMigrationDatabaseMatrix(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			for _, legacy := range []bool{false, true} {
 				t.Run(fmt.Sprint("legacy=", legacy), func(t *testing.T) {
 					db := subsiteIdentityDatabase(t, dialect)
+					verifiedAt := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 					if legacy {
 						require.NoError(t, db.AutoMigrate(&legacyOpeningApplication{}))
 						require.NoError(t, db.Create(&legacyOpeningApplication{UserID: 42, SiteName: "Existing site", Reason: "Existing plan", Status: SubsitePending, ReviewNote: "Preserve review"}).Error)
 						require.NoError(t, db.AutoMigrate(&legacyOpeningSubsite{}))
 						require.NoError(t, db.Create(&legacyOpeningSubsite{OwnerUserID: 42, SiteName: "Existing site", Status: SubsiteActive, Revision: 7}).Error)
+						require.NoError(t, db.AutoMigrate(&legacyOpeningDomain{}))
+						require.NoError(t, db.Create(&legacyOpeningDomain{SubsiteID: 1, Domain: "existing.example.com", VerifyToken: strings.Repeat("a", 64), Status: SubsiteActive, CertStatus: "valid", IsPrimary: true, DNSVerifiedAt: &verifiedAt, CNAMEVerifiedAt: &verifiedAt, CertCheckedAt: &verifiedAt}).Error)
 					}
 					for range 2 {
 						require.NoError(t, db.AutoMigrate(SubsiteMigrationModels()...))
@@ -362,12 +385,132 @@ func TestSubsiteApplicationOpeningMigrationDatabaseMatrix(t *testing.T) {
 						require.NoError(t, db.Where("owner_user_id = ?", 42).First(&site).Error)
 						assert.Equal(t, "Existing site", site.SiteName)
 						assert.EqualValues(t, 7, site.Revision)
+						var domain SubsiteDomain
+						require.NoError(t, db.Where("domain = ?", "existing.example.com").First(&domain).Error)
+						assert.False(t, domain.Managed, "external domains must not become platform managed during upgrade")
+						assert.Equal(t, strings.Repeat("a", 64), domain.VerifyToken)
+						assert.Equal(t, SubsiteActive, domain.Status)
+						assert.True(t, domain.IsPrimary)
+						for _, stamp := range []*time.Time{domain.DNSVerifiedAt, domain.CNAMEVerifiedAt, domain.CertCheckedAt} {
+							require.NotNil(t, stamp)
+							assert.True(t, verifiedAt.Equal(*stamp))
+						}
+						var jobs int64
+						require.NoError(t, db.Model(&SubsiteFulfillment{}).Count(&jobs).Error)
+						assert.Zero(t, jobs, "migration never republishes legacy sites or sends duplicate opening mail")
 					}
 					require.NoError(t, db.Create(&SubsiteApplication{UserID: 43, SiteName: strings.Repeat("枫", 120), Status: SubsitePending}).Error)
 					require.NoError(t, db.Create(&Subsite{OwnerUserID: 43, SiteName: strings.Repeat("枫", 120), Status: SubsiteActive, Revision: 1}).Error)
 					assert.Error(t, db.Create(&SubsiteApplication{UserID: 43, SiteName: "Duplicate", Status: SubsitePending}).Error)
+					require.NoError(t, db.Create(&SubsiteDomain{SubsiteID: 1, Domain: "migration.example.com", Status: SubsitePending}).Error)
+					assert.Error(t, db.Create(&SubsiteDomain{SubsiteID: 2, Domain: "migration.example.com", Status: SubsitePending}).Error, "domain uniqueness must survive migration")
 				})
 			}
+		})
+	}
+}
+
+func TestSubsiteApplicationOpeningFulfillmentDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			for _, automaticApproval := range []bool{true, false} {
+				t.Run(fmt.Sprint("automatic=", automaticApproval), func(t *testing.T) {
+					db, admin, user := openingFixture(t, dialect)
+					route := strings.Repeat("枫", 20) + strings.Repeat("r", 18)
+					invalidRoutes := []string{"", "auto", string([]byte{0xff}), "bad\x00route", strings.Repeat("枫", 65)}
+					for _, invalid := range append(invalidRoutes, "s1:ch-1") {
+						assert.ErrorIs(t, UpdateSubsiteDistribution(t.Context(), admin.Id, SubsiteDistribution{Route: invalid, Enabled: true, MinRateMultiplier: 1}), ErrSubsiteInvalid)
+					}
+					require.NoError(t, UpdateSubsiteDistribution(t.Context(), admin.Id, SubsiteDistribution{Route: strings.Repeat("枫", 64), Enabled: false, MinRateMultiplier: 1}))
+					catalog := config.GlobalConfig.Get("group_catalog").(*system_setting.GroupCatalogSetting)
+					previous := catalog.Entries
+					description, newDescription := "Public group details", "New public details"
+					catalog.Entries = map[string]system_setting.GroupDisplay{route: {Label: "Public group", Description: &description, Order: 8}, "new-resale": {Label: "New public group", Description: &newDescription, Order: 12}}
+					t.Cleanup(func() { catalog.Entries = previous })
+					require.NoError(t, UpdateSubsiteDistribution(t.Context(), admin.Id, SubsiteDistribution{Route: route, Enabled: true, MinRateMultiplier: 1.25}))
+					require.NoError(t, db.Create(&SubsiteDistribution{Route: "private", Enabled: false, MinRateMultiplier: 1}).Error)
+					policy, err := GetSubsiteApplicationPolicy(t.Context())
+					require.NoError(t, err)
+					policy.AutoApprove = automaticApproval
+					policy.AutoProvisionEnabled = true
+					policy.DefaultGroupAutoSyncRule = SubsiteGroupAutoSyncRule{Enabled: true, Visibility: "show", PricingMode: "percent", PricingValue: 20}
+					policy, err = UpdateSubsiteApplicationPolicy(t.Context(), admin.Id, policy)
+					require.NoError(t, err)
+					app, err := SubmitSubsiteApplication(t.Context(), user.Id, "Managed site", "Service plan", policy.Revision, openingQuota(t, 188))
+					require.NoError(t, err)
+					if !automaticApproval {
+						var n int64
+						require.NoError(t, db.Model(&SubsiteFulfillment{}).Count(&n).Error)
+						assert.Zero(t, n, "pending applications must not reserve or publish a domain")
+						_, err = ReviewSubsiteApplication(t.Context(), admin.Id, app.ID, true, "Approved")
+						require.NoError(t, err)
+					}
+					site, err := GetSubsiteByOwner(user.Id)
+					require.NoError(t, err)
+					site.Fulfillment, err = GetSubsiteFulfillment(t.Context(), site.ID)
+					require.NoError(t, err)
+					assert.True(t, site.GroupAutoSync)
+					groups, err := ListSubsiteGroups(t.Context(), site.ID)
+					require.NoError(t, err)
+					require.Len(t, groups, 1)
+					assert.Equal(t, route, groups[0].Route)
+					assert.Equal(t, 1.5, groups[0].RateMultiplier)
+					assert.Equal(t, "Public group", groups[0].DisplayName)
+					assert.Equal(t, "Public group details", groups[0].Description)
+					assert.Equal(t, 8, groups[0].SortOrder)
+					require.NotNil(t, site.Fulfillment)
+					assert.Equal(t, "queued", site.Fulfillment.Status)
+					assert.Empty(t, site.Fulfillment.PublicURL)
+					assert.Equal(t, "pending", site.Fulfillment.EmailStatus)
+					assert.True(t, strings.HasSuffix(site.Fulfillment.Domain, ".mapleai.dev"))
+					var domainCount int64
+					require.NoError(t, db.Model(&SubsiteDomain{}).Where("subsite_id = ?", site.ID).Count(&domainCount).Error)
+					assert.EqualValues(t, 1, domainCount)
+					_, err = SubmitSubsiteApplication(t.Context(), user.Id, "Duplicate", "Plan", policy.Revision, openingQuota(t, 188))
+					assert.ErrorIs(t, err, ErrSubsiteConflict)
+					for _, invalid := range invalidRoutes {
+						item := groups[0]
+						item.Route = invalid
+						assert.ErrorIs(t, UpdateSubsiteGroups(t.Context(), site.ID, user.Id, site.Revision, []SubsiteGroupConfig{item}), ErrSubsiteInvalid)
+					}
+					target := SubsiteAnnouncementTargeting{AnyOf: []SubsiteAnnouncementConditionGroup{{AllOf: []SubsiteAnnouncementCondition{{Type: "subscription", Operator: "in", Groups: []string{route}}}}}}
+					require.NoError(t, target.normalize())
+					groups[0].DisplayName, groups[0].Description, groups[0].RateMultiplier = "Owner label", "Owner details", 1.8
+					require.NoError(t, UpdateSubsiteGroups(t.Context(), site.ID, user.Id, site.Revision, groups))
+					require.NoError(t, UpdateSubsiteDistribution(t.Context(), admin.Id, SubsiteDistribution{Route: route, Enabled: true, MinRateMultiplier: 1.25}))
+					require.NoError(t, UpdateSubsiteDistribution(t.Context(), admin.Id, SubsiteDistribution{Route: "new-resale", Enabled: true, MinRateMultiplier: 2}))
+					groups, err = ListSubsiteGroups(t.Context(), site.ID)
+					require.NoError(t, err)
+					assert.Len(t, groups, 2, "future platform distribution uses the stored auto-sync rule")
+					assert.Equal(t, "Owner label", groups[0].DisplayName)
+					assert.Equal(t, "Owner details", groups[0].Description)
+					assert.Equal(t, 1.8, groups[0].RateMultiplier)
+					assert.Equal(t, "New public group", groups[1].DisplayName)
+					assert.Equal(t, "New public details", groups[1].Description)
+					require.NoError(t, db.First(&user, user.Id).Error)
+					assert.Equal(t, openingQuota(t, 12), user.Quota)
+				})
+			}
+		})
+	}
+}
+
+func TestSubsiteApplicationOpeningPolicyUpgradeDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db, _, _ := openingFixture(t, dialect)
+			require.NoError(t, db.Create(&Option{Key: subsiteApplicationPolicyKey, Value: `{"self_apply_enabled":false,"auto_approve":false,"min_total_recharged":760,"balance_fee":95,"revision":4}`}).Error)
+			policy, err := GetSubsiteApplicationPolicy(t.Context())
+			require.NoError(t, err)
+			assert.False(t, policy.SelfApplyEnabled)
+			assert.False(t, policy.AutoApprove)
+			assert.Equal(t, 760.0, policy.MinTotalRecharged)
+			assert.Equal(t, 95.0, policy.BalanceFee)
+			assert.EqualValues(t, 4, policy.Revision)
+			assert.True(t, policy.AutoProvisionEnabled)
+			assert.True(t, policy.OpeningEmailEnabled)
+			assert.Equal(t, SubsiteManagedDomainSuffix, policy.ManagedDomainSuffix)
+			assert.Equal(t, SubsiteGroupAutoSyncRule{Enabled: true, Visibility: "show", PricingMode: "percent"}, policy.DefaultGroupAutoSyncRule)
 		})
 	}
 }

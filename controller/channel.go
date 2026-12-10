@@ -192,6 +192,41 @@ func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm
 	return query
 }
 
+// Use the same category order as the channel display. A channel with several
+// routing groups belongs to one category, independent of its transport type.
+func filterChannelsByDisplayCategory(channels []*model.Channel, category string) []*model.Channel {
+	if category == "" {
+		return channels
+	}
+	categories := []string{"anthropic", "openai", "domestic", "other"}
+	groups := make(map[string]int)
+	for _, row := range currentGroupCatalog().Groups {
+		priority := 3
+		switch row.Platform {
+		case "anthropic":
+			priority = 0
+		case "openai":
+			priority = 1
+		case "deepseek", "kimi", "zhipu", "qwen", "minimax":
+			priority = 2
+		}
+		groups[row.Value] = priority
+	}
+	filtered := make([]*model.Channel, 0, len(channels))
+	for _, channel := range channels {
+		priority := 3
+		for name := range strings.SplitSeq(channel.Group, ",") {
+			if candidate, known := groups[strings.TrimSpace(name)]; known {
+				priority = min(priority, candidate)
+			}
+		}
+		if categories[priority] == category {
+			filtered = append(filtered, channel)
+		}
+	}
+	return filtered
+}
+
 func GetChannelOps(c *gin.Context) {
 	snapshot := model.CurrentRequestPolicy()
 	automaticDisable, source := snapshot.AutoDisable, "global"
@@ -245,15 +280,34 @@ func GetAllChannels(c *gin.Context) {
 	}
 
 	var total int64
+	category := c.Query("category")
+	categoryIDs := make([]int, 0)
+	if category != "" {
+		var memberships []*model.Channel
+		if err := model.DB.Model(&model.Channel{}).Scopes(model.MainChannelScope).Select("id", "group").Find(&memberships).Error; err != nil {
+			common.ApiErrorT(c, "Failed to fetch channels. Please try again later")
+			return
+		}
+		for _, channel := range filterChannelsByDisplayCategory(memberships, category) {
+			categoryIDs = append(categoryIDs, channel.Id)
+		}
+	}
+	listQuery := func(channelType int) *gorm.DB {
+		query := buildChannelListQuery(groupFilter, statusFilter, channelType)
+		if category != "" {
+			query = query.Where("id IN ?", categoryIDs)
+		}
+		return query
+	}
 
 	if enableTagMode {
-		tags, err := model.GetPaginatedChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+		tags, err := model.GetPaginatedChannelTags(listQuery(typeFilter), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 		if err != nil {
 			common.SysError(common.LogText("failed to get paginated tags: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to fetch tags. Please try again later")
 			return
 		}
-		total, err = model.CountChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter))
+		total, err = model.CountChannelTags(listQuery(typeFilter))
 		if err != nil {
 			common.SysError(common.LogText("failed to count tags: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to count tags. Please try again later")
@@ -264,7 +318,7 @@ func GetAllChannels(c *gin.Context) {
 				continue
 			}
 			var tagChannels []*model.Channel
-			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter).Where("tag = ?", *tag)).
+			err := sortOptions.Apply(listQuery(typeFilter).Where("tag = ?", *tag)).
 				Omit("key").
 				Find(&tagChannels).Error
 			if err != nil {
@@ -275,13 +329,13 @@ func GetAllChannels(c *gin.Context) {
 			channelData = append(channelData, tagChannels...)
 		}
 	} else {
-		if err := buildChannelListQuery(groupFilter, statusFilter, typeFilter).Count(&total).Error; err != nil {
+		if err := listQuery(typeFilter).Count(&total).Error; err != nil {
 			common.SysError(common.LogText("failed to count channels: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to count channels. Please try again later")
 			return
 		}
 
-		err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter)).
+		err := sortOptions.Apply(listQuery(typeFilter)).
 			Limit(pageInfo.GetPageSize()).
 			Offset(pageInfo.GetStartIdx()).
 			Omit("key").
@@ -297,7 +351,7 @@ func GetAllChannels(c *gin.Context) {
 		clearChannelInfo(datum)
 	}
 
-	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
+	countQuery := listQuery(-1)
 	var results []struct {
 		Type  int64
 		Count int64
@@ -434,6 +488,7 @@ func SearchChannels(c *gin.Context) {
 		}
 		channelData = channels
 	}
+	channelData = filterChannelsByDisplayCategory(channelData, c.Query("category"))
 
 	if statusFilter == common.ChannelStatusEnabled || statusFilter == 0 {
 		filtered := make([]*model.Channel, 0, len(channelData))

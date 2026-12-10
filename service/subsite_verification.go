@@ -27,7 +27,7 @@ func BindSubsiteOperation(operation VerificationOperation, fields map[string]jso
 	if _, err := hex.DecodeString(input.Digest); err != nil {
 		return nil, ErrVerificationContextInvalid
 	}
-	if !slices.Contains([]string{"create", "review", "lifecycle", "policy", "distribution", "transfer", "commission", "redeem_issue", "redeem_revoke", "bonus_clawback", "user_policy", "user_status", "user_rate", "domain_status", "domain_delete", "autosync", "refund_request", "refund_cancel", "reclaim", "channel_create", "channel_update", "channel_delete", "user_key_disable", "user_password_reset", "security_update", "usage_export"}, input.Action) {
+	if !slices.Contains([]string{"create", "review", "lifecycle", "policy", "distribution", "transfer", "commission", "redeem_issue", "redeem_revoke", "bonus_clawback", "user_policy", "user_status", "user_rate", "domain_status", "domain_delete", "autosync", "refund_request", "refund_cancel", "reclaim", "channel_create", "channel_update", "channel_delete", "user_key_disable", "user_password_reset", "security_update", "usage_export", "fulfillment_retry"}, input.Action) {
 		return nil, ErrVerificationContextInvalid
 	}
 	return input, nil

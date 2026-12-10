@@ -72,7 +72,8 @@ export function getChannelGroupOptions(
 }
 
 export function groupChannelsForDisplay(
-  channels: readonly Pick<Channel, 'id' | 'group' | 'status'>[],
+  channels: readonly (Pick<Channel, 'id' | 'group'> &
+    Partial<Pick<Channel, 'status'>>)[],
   catalog: readonly ChannelGroupDisplay[]
 ): ChannelDisplayGroup[] {
   const sorted = [...catalog].sort((a, b) => {

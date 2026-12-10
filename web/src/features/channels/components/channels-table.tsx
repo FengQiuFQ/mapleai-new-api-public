@@ -48,6 +48,7 @@ import {
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { hasPermission } from '@/lib/admin-permissions'
+import type { KeyProvider } from '@/lib/group-provider'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -68,6 +69,7 @@ import {
   isTagAggregateRow,
   getChannelTypeLabel,
 } from '../lib'
+import { groupChannelsForDisplay } from '../lib/channel-groups'
 import type { Channel, ChannelSortBy } from '../types'
 import { ChannelCard } from './channel-card'
 import { ChannelGroupedView } from './channel-grouped-view'
@@ -123,6 +125,25 @@ export function ChannelsTable() {
   )
   const [grouped, setGrouped] = useState(
     () => localStorage.getItem('channels:grouped') !== 'false'
+  )
+  const [selectedProvider, setSelectedProvider] = useState<KeyProvider | null>(
+    null
+  )
+  const categories = useMemo(
+    () =>
+      groupChannelsForDisplay(catalogQuery.data?.data?.channels ?? [], catalog),
+    [catalogQuery.data, catalog]
+  )
+  const provider = selectedProvider ?? categories[0]?.provider ?? 'anthropic'
+  const categoryCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        categories.map((category) => [
+          category.provider,
+          category.channelIds.length,
+        ])
+      ),
+    [categories]
   )
 
   const idSort = sorting[0]?.id === 'id'
@@ -219,6 +240,24 @@ export function ChannelsTable() {
     } as const
   }, [sorting])
 
+  const [viewMode, setViewMode] = useDataTableViewMode({
+    storageKey: CHANNELS_VIEW_MODE_STORAGE_KEY,
+    defaultMode: 'card',
+  })
+  const user = useAuthStore((state) => state.auth.user)
+  const sortField = (sorting[0]?.id ??
+    (idSort ? 'id' : 'priority')) as ChannelSortBy
+  const sortDesc = sorting[0]?.desc ?? true
+  const [reorderEnabled, setReorderEnabled] = useState(false)
+  const canReorder =
+    sortField === 'priority' &&
+    !enableTagMode &&
+    hasPermission(user, 'channel', 'write')
+  const reorderActive = reorderEnabled && canReorder
+  const groupedActive =
+    grouped && !enableTagMode && !reorderActive && catalog.length > 0
+  const category = groupedActive ? provider : undefined
+
   const handleSortingChange: OnChangeFn<SortingState> = (updater) => {
     setSorting(updater)
     if (pagination.pageIndex > 0) {
@@ -245,6 +284,7 @@ export function ChannelsTable() {
   // eslint-disable-next-line @tanstack/query/exhaustive-deps
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: channelsQueryKeys.list({
+      category,
       keyword: globalFilter,
       model: modelFilter,
       group:
@@ -269,6 +309,7 @@ export function ChannelsTable() {
       if (shouldSearch) {
         return requireServerSuccess(
           await searchChannels({
+            category,
             keyword: globalFilter,
             model: modelFilter,
             group:
@@ -293,6 +334,7 @@ export function ChannelsTable() {
       } else {
         return requireServerSuccess(
           await getChannels({
+            category,
             group:
               groupFilter.length > 0 && !groupFilter.includes('all')
                 ? groupFilter[0]
@@ -314,7 +356,20 @@ export function ChannelsTable() {
         )
       }
     },
-    placeholderData: (previousData) => previousData,
+    enabled:
+      !grouped || enableTagMode || reorderActive || !catalogQuery.isPending,
+    placeholderData: (previousData, previousQuery) => {
+      const previousParams = previousQuery?.queryKey[2]
+      if (
+        typeof previousParams !== 'object' ||
+        previousParams === null ||
+        !('category' in previousParams) ||
+        previousParams.category !== category
+      ) {
+        return undefined
+      }
+      return previousData
+    },
   })
 
   // Apply tag aggregation if tag mode is enabled
@@ -331,22 +386,6 @@ export function ChannelsTable() {
   const totalCount = data?.data?.total || 0
   const typeCounts = data?.data?.type_counts
 
-  const [viewMode, setViewMode] = useDataTableViewMode({
-    storageKey: CHANNELS_VIEW_MODE_STORAGE_KEY,
-    defaultMode: 'card',
-  })
-  const user = useAuthStore((state) => state.auth.user)
-  const sortField = (sorting[0]?.id ??
-    (idSort ? 'id' : 'priority')) as ChannelSortBy
-  const sortDesc = sorting[0]?.desc ?? true
-  const [reorderEnabled, setReorderEnabled] = useState(false)
-  const canReorder =
-    sortField === 'priority' &&
-    !enableTagMode &&
-    hasPermission(user, 'channel', 'write')
-  const reorderActive = reorderEnabled && canReorder
-  const groupedActive =
-    grouped && !enableTagMode && !reorderActive && catalog.length > 0
   useEffect(() => {
     if (!canReorder) setReorderEnabled(false)
   }, [canReorder])
@@ -542,7 +581,7 @@ export function ChannelsTable() {
           isLoading={isLoading}
           isFetching={isFetching}
           content={
-            groupedActive && !isLoading && channels.length > 0 ? (
+            groupedActive && !isLoading ? (
               <ChannelGroupedView
                 table={table}
                 catalog={catalog}
@@ -551,6 +590,14 @@ export function ChannelsTable() {
                 mobile={isMobile}
                 selecting={batchMode}
                 busy={isFetching}
+                provider={provider}
+                counts={categoryCounts}
+                onProviderChange={(next) => {
+                  setSelectedProvider(next)
+                  if (pagination.pageIndex > 0) {
+                    onPaginationChange({ ...pagination, pageIndex: 0 })
+                  }
+                }}
               />
             ) : undefined
           }
@@ -622,7 +669,7 @@ export function ChannelsTable() {
                         disabled={
                           enableTagMode || reorderActive || catalog.length === 0
                         }
-                        onClick={() =>
+                        onClick={() => {
                           setGrouped((previous) => {
                             localStorage.setItem(
                               'channels:grouped',
@@ -630,7 +677,10 @@ export function ChannelsTable() {
                             )
                             return !previous
                           })
-                        }
+                          if (pagination.pageIndex > 0) {
+                            onPaginationChange({ ...pagination, pageIndex: 0 })
+                          }
+                        }}
                       >
                         <Layers aria-hidden />
                       </Button>

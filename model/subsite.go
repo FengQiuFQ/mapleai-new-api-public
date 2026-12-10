@@ -64,22 +64,25 @@ type Subsite struct {
 	ClosedAt                  *time.Time               `json:"closed_at,omitempty"`
 	CreatedAt                 time.Time                `json:"created_at"`
 	UpdatedAt                 time.Time                `json:"updated_at"`
+	Fulfillment               *SubsiteFulfillment      `json:"fulfillment" gorm:"-"`
 }
 
 type SubsiteApplication struct {
-	ID                int        `json:"id"`
-	UserID            int        `json:"user_id" gorm:"uniqueIndex;not null"`
-	SiteName          string     `json:"site_name" gorm:"type:varchar(120)"`
-	Reason            string     `json:"reason" gorm:"type:text"`
-	Status            string     `json:"status" gorm:"type:varchar(20);index"`
-	ReviewNote        string     `json:"review_note" gorm:"type:text"`
-	ReviewedBy        int        `json:"reviewed_by"`
-	ReviewedAt        *time.Time `json:"reviewed_at,omitempty"`
-	QualificationType string     `json:"qualification_type" gorm:"type:varchar(32)"`
-	FeeQuota          int        `json:"fee_quota"`
-	FeeRefundedAt     *time.Time `json:"fee_refunded_at,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	ID                int                 `json:"id"`
+	UserID            int                 `json:"user_id" gorm:"uniqueIndex;not null"`
+	SiteName          string              `json:"site_name" gorm:"type:varchar(120)"`
+	Reason            string              `json:"reason" gorm:"type:text"`
+	Status            string              `json:"status" gorm:"type:varchar(20);index"`
+	ReviewNote        string              `json:"review_note" gorm:"type:text"`
+	ReviewedBy        int                 `json:"reviewed_by"`
+	ReviewedAt        *time.Time          `json:"reviewed_at,omitempty"`
+	QualificationType string              `json:"qualification_type" gorm:"type:varchar(32)"`
+	FeeQuota          int                 `json:"fee_quota"`
+	FeeRefundedAt     *time.Time          `json:"fee_refunded_at,omitempty"`
+	CreatedAt         time.Time           `json:"created_at"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+	SubsiteID         int                 `json:"subsite_id" gorm:"-"`
+	Fulfillment       *SubsiteFulfillment `json:"fulfillment" gorm:"-"`
 }
 
 type SubsiteDomain struct {
@@ -94,6 +97,7 @@ type SubsiteDomain struct {
 	CertCheckedAt   *time.Time `json:"cert_checked_at,omitempty"`
 	IsPrimary       bool       `json:"is_primary"`
 	Status          string     `json:"status" gorm:"type:varchar(20);index"`
+	Managed         bool       `json:"managed"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
@@ -152,7 +156,7 @@ type SubsiteAuditLog struct {
 }
 
 func SubsiteMigrationModels() []any {
-	return []any{&Subsite{}, &SubsiteSecurityConfig{}, &SubsiteApplication{}, &SubsiteDomain{}, &SubsiteDistribution{}, &SubsiteGroupConfig{}, &SubsiteUserGroupRate{}, &SubsiteUserPolicy{}, &SubsiteAuditLog{}}
+	return []any{&Subsite{}, &SubsiteSecurityConfig{}, &SubsiteApplication{}, &SubsiteDomain{}, &SubsiteDistribution{}, &SubsiteGroupConfig{}, &SubsiteUserGroupRate{}, &SubsiteUserPolicy{}, &SubsiteAuditLog{}, &SubsiteFulfillment{}}
 }
 
 func GetSubsiteByID(id int) (*Subsite, error) {

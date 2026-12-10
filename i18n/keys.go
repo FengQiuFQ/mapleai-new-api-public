@@ -89,6 +89,12 @@ const (
 	MsgEmailSecurityNoticeAdvice  = "email.security_notice.advice"
 	MsgEmailAdminTOTPReset        = "email.security.admin_totp_reset"
 
+	MsgEmailSubsiteOpenedSubject    = "email.subsite_opened.subject"
+	MsgEmailSubsiteOpenedIntro      = "email.subsite_opened.intro"
+	MsgEmailSubsiteOpenedAction     = "email.subsite_opened.action"
+	MsgEmailSubsiteOpenedManagement = "email.subsite_opened.management"
+	MsgEmailSubsiteOpenedAccount    = "email.subsite_opened.account"
+
 	MsgSecurityEventPasswordUpdated      = "email.security_event.password_updated"
 	MsgSecurityEventEmailChangeRequested = "email.security_event.email_change_requested"
 	MsgSecurityEventEmailChanged         = "email.security_event.email_changed"

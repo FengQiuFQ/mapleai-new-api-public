@@ -5,17 +5,99 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync/atomic"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestChannelDisplayCategoryFiltersBeforePagination(t *testing.T) {
+	dialect := os.Getenv("TEST_SECURITY_DIALECT")
+	if dialect == "" {
+		dialect = "sqlite"
+	}
+	dsn := ""
+	switch dialect {
+	case "mysql":
+		dsn = os.Getenv("TEST_MYSQL_DSN")
+	case "postgres":
+		dsn = os.Getenv("TEST_POSTGRES_DSN")
+	}
+	if dialect == "sqlite" {
+		t.Setenv("TEST_CHANNEL_SQL_DSN", "")
+		setupChannelCreateTest(t)
+	} else {
+		modelManagementDB(t, dialect, dsn)
+	}
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	previousCatalog := config.GlobalConfig.ExportAllConfigs()["group_catalog.entries"]
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": previousCatalog}))
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"gpt":1,"claude":1}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"gpt":{"platform":"openai"},"claude":{"platform":"anthropic"}}`}))
+	for i, group := range []string{"gpt", "gpt", "gpt", "claude", "claude", "gpt,claude", "unknown", "claude"} {
+		channel := model.Channel{Id: i + 1, Name: "category-fixture", Group: group, Models: "test-model", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "category-private-key"}
+		if i == 4 {
+			channel.Status = common.ChannelStatusManuallyDisabled
+		}
+		if i == 7 {
+			channel.SubsiteID = 72
+		}
+		require.NoError(t, model.DB.Create(&channel).Error)
+	}
+	for _, tc := range []struct {
+		name, query string
+		total       int
+		ids         []int
+	}{
+		{"first category page", "category=anthropic&p=1&page_size=2", 3, []int{4, 5}},
+		{"second category page", "category=anthropic&p=2&page_size=2", 3, []int{6}},
+		{"shared channel belongs to first provider", "category=openai&p=1&page_size=20", 3, []int{1, 2, 3}},
+		{"status filter", "category=anthropic&status=enabled&p=1&page_size=20", 2, []int{4, 6}},
+		{"unknown group", "category=other&p=1&page_size=20", 1, []int{7}},
+		{"empty category", "category=domestic&p=1&page_size=20", 0, []int{}},
+	} {
+		for _, endpoint := range []struct {
+			path    string
+			handler gin.HandlerFunc
+		}{{"/api/channel/", GetAllChannels}, {"/api/channel/search", SearchChannels}} {
+			t.Run(tc.name+endpoint.path, func(t *testing.T) {
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				c.Request = httptest.NewRequest(http.MethodGet, endpoint.path+"?sort_by=id&sort_order=asc&keyword=category-fixture&"+tc.query, nil)
+				endpoint.handler(c)
+				require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+				var response struct {
+					Success bool `json:"success"`
+					Data    struct {
+						Total int             `json:"total"`
+						Items []model.Channel `json:"items"`
+					} `json:"data"`
+				}
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+				require.True(t, response.Success)
+				assert.Equal(t, tc.total, response.Data.Total)
+				ids := make([]int, 0, len(response.Data.Items))
+				for _, row := range response.Data.Items {
+					ids = append(ids, row.Id)
+				}
+				assert.Equal(t, tc.ids, ids)
+				assert.NotContains(t, recorder.Body.String(), "category-private-key")
+			})
+		}
+	}
+}
 
 func TestMainChannelManagementCannotReadOrInvokeTenantChannel(t *testing.T) {
 	setupChannelCreateTest(t)
