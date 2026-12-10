@@ -2,6 +2,7 @@ package perfmetrics
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -24,10 +25,28 @@ type ServiceQualityEvent struct {
 	BehaviorSimilarity *float64 `json:"behavior_similarity,omitempty"`
 }
 
+type probeStatusSamples struct {
+	model.ServiceStatusMetric
+	firstTokenMs []int64
+}
+
+func (samples *probeStatusSamples) merge(other probeStatusSamples) {
+	model.MergeServiceStatusMetric(&samples.ServiceStatusMetric, other.ServiceStatusMetric)
+	samples.firstTokenMs = append(samples.firstTokenMs, other.firstTokenMs...)
+}
+
 // Cache facts continue to describe customer traffic. Availability and latency
 // describe independent probes; a tiny probe prompt cannot measure cache use.
-func probeStatusStats(samples model.ServiceStatusMetric, traffic ServiceStatusStats) ServiceStatusStats {
-	stats := statusStatsFromSamples([]model.ServiceStatusMetric{samples})
+func probeStatusStats(samples probeStatusSamples, traffic ServiceStatusStats) ServiceStatusStats {
+	stats := statusStatsFromSamples([]model.ServiceStatusMetric{samples.ServiceStatusMetric})
+	// Active probes retain individual measurements, so their p50 need not use
+	// the coarse histogram bounds used for high-volume customer traffic.
+	stats.P50TtftMs = nil
+	if len(samples.firstTokenMs) > 0 {
+		slices.Sort(samples.firstTokenMs)
+		value := samples.firstTokenMs[(len(samples.firstTokenMs)-1)/2]
+		stats.P50TtftMs = &value
+	}
 	stats.MinimumSample = 1
 	stats.CacheRate = traffic.CacheRate
 	stats.CacheReadTokens, stats.CacheTotalTokens = traffic.CacheReadTokens, traffic.CacheTotalTokens
@@ -36,8 +55,8 @@ func probeStatusStats(samples model.ServiceStatusMetric, traffic ServiceStatusSt
 	return stats
 }
 
-func probeSampleMetric(run model.ChannelProbeRun) model.ServiceStatusMetric {
-	value := model.ServiceStatusMetric{}
+func probeSampleMetric(run model.ChannelProbeRun) probeStatusSamples {
+	value := probeStatusSamples{}
 	if run.Status != "available" && run.Status != "unavailable" {
 		return value
 	}
@@ -48,6 +67,7 @@ func probeSampleMetric(run model.ChannelProbeRun) model.ServiceStatusMetric {
 		if run.FirstTokenMs != nil && *run.FirstTokenMs >= 0 {
 			value.TtftCount, value.TtftSumMs = 1, *run.FirstTokenMs
 			value.TtftHistogram = sampleHistogram(*run.FirstTokenMs)
+			value.firstTokenMs = []int64{*run.FirstTokenMs}
 		}
 	}
 	return value
@@ -72,8 +92,8 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		group string
 		at    int64
 	}
-	buckets := map[bucketKey]model.ServiceStatusMetric{}
-	current := map[string]model.ServiceStatusMetric{}
+	buckets := map[bucketKey]probeStatusSamples{}
+	current := map[string]probeStatusSamples{}
 	latest := map[string]int64{}
 	seen := map[string]map[int]bool{}
 	channels, err := model.CurrentProbeChannels(ctx, siteID, groups)
@@ -106,7 +126,7 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 			at := sample.StartedAt - sample.StartedAt%result.StepSeconds
 			key := bucketKey{sample.GroupName, at}
 			value := buckets[key]
-			model.MergeServiceStatusMetric(&value, metric)
+			value.merge(metric)
 			buckets[key] = value
 			if coverageStart == 0 || sample.StartedAt < coverageStart {
 				coverageStart = sample.StartedAt
@@ -131,7 +151,7 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 			return
 		}
 		value := current[sample.GroupName]
-		model.MergeServiceStatusMetric(&value, metric)
+		value.merge(metric)
 		current[sample.GroupName] = value
 	})
 	if err != nil {
@@ -146,7 +166,7 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 	if dataThrough > 0 {
 		result.DataThrough = &dataThrough
 	}
-	var overall model.ServiceStatusMetric
+	var overall probeStatusSamples
 	qualityEnabled := operation_setting.GetMonitorSetting().IntelligenceEnabled
 	byName := map[string]*ServiceStatusGroup{}
 	for i := range result.Groups {
@@ -158,7 +178,7 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 		if !availabilityGroups[group.Group] {
 			continue
 		}
-		var total model.ServiceStatusMetric
+		var total probeStatusSamples
 		traffic := group.ServiceStatusStats
 		latestTraffic := traffic
 		if len(group.Buckets) > 0 {
@@ -169,10 +189,10 @@ func buildActiveServiceStatus(ctx context.Context, siteID int, groups []string, 
 			sample := buckets[bucketKey{group.Group, bucket.Start}]
 			bucket.ServiceStatusStats = probeStatusStats(sample, bucket.ServiceStatusStats)
 			bucket.Aggregated = sample.RequestCount > 0
-			model.MergeServiceStatusMetric(&total, sample)
+			total.merge(sample)
 		}
 		group.ServiceStatusStats = probeStatusStats(total, traffic)
-		model.MergeServiceStatusMetric(&overall, total)
+		overall.merge(total)
 		currentStats := probeStatusStats(current[group.Group], latestTraffic)
 		group.Current = &currentStats
 		if at := latest[group.Group]; at > 0 {

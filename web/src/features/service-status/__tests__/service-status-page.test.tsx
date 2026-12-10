@@ -144,6 +144,70 @@ afterEach(() => {
 })
 
 describe('ServiceStatus page', () => {
+  it('aligns matching card sections even when model monitoring is empty or disabled', async () => {
+    const rows = ['line-b', 'empty-checks', 'unchecked'].map((name) =>
+      group(name, 1, 1)
+    )
+    rows[0].quality_enabled = true
+    rows[0].quality_history = [
+      { event_id: 'check-pass', checked_at: windowStart, status: 'healthy' },
+    ]
+    rows[1].quality_enabled = true
+    rows[2].quality_enabled = false
+    const report = statusData(rows)
+    report.coverage_kind = 'active_probes'
+    mockStatus([report])
+    renderPage()
+
+    const heading = await screen.findByRole('heading', {
+      level: 4,
+      name: 'line-b',
+    })
+    const card = heading.closest('[data-slot="card"]') as HTMLElement
+    const item = card.parentElement as HTMLElement
+    expect(item).toHaveClass('grid-rows-subgrid', 'row-span-5')
+    expect(card).toHaveClass('grid-rows-subgrid', 'row-span-5')
+    expect(
+      within(card).getByRole('list', { name: /Status history of/ })
+        .parentElement
+    ).toHaveClass('row-start-4', 'self-start')
+    expect(
+      within(card).getByRole('region', {
+        name: 'Real-time model integrity monitoring',
+      })
+    ).toHaveClass('row-start-5', 'self-start')
+
+    const empty = screen
+      .getByRole('heading', { name: 'empty-checks' })
+      .closest('[data-slot="card"]') as HTMLElement
+    expect(
+      within(empty).getByText('No completed model identification results yet')
+    ).toBeVisible()
+    const unchecked = screen
+      .getByRole('heading', { name: 'unchecked' })
+      .closest('[data-slot="card"]') as HTMLElement
+    expect(
+      within(unchecked).queryByRole('region', {
+        name: 'Real-time model integrity monitoring',
+      })
+    ).not.toBeInTheDocument()
+  })
+
+  it('rounds raw first-token milliseconds to two decimal seconds in cards and history', async () => {
+    const row = group('line-b', 1, 1)
+    row.buckets[0].p50_ttft_ms = 1237
+    mockStatus([statusData([row])])
+    renderPage()
+
+    const card = (
+      await screen.findByRole('heading', { level: 4, name: 'line-b' })
+    ).closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText('1.24s')).toBeVisible()
+    expect(
+      within(card).getByRole('listitem', { name: /First token 1\.24s/ })
+    ).toBeVisible()
+  })
+
   it('shows the latest 30 measured records without gaps and keeps failed checks', async () => {
     const row = group('line-b', 39, 38)
     row.buckets = Array.from({ length: 80 }, (_, index) => ({

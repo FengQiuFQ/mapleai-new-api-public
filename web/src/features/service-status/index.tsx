@@ -180,11 +180,11 @@ export function ServiceStatus(props: ServiceStatusProps) {
                 {section.groups.length}
               </span>
             </div>
-            <ul className='grid gap-4 md:grid-cols-2 2xl:grid-cols-4'>
+            <ul className='grid gap-x-4 gap-y-0 md:grid-cols-2 2xl:grid-cols-4'>
               {section.groups.map((group) => (
                 <li
                   key={`${actor}:${props.range}:${group.group}`}
-                  className='min-w-0'
+                  className='row-span-5 mb-4 grid min-w-0 grid-rows-subgrid'
                 >
                   <GroupStatusCard
                     group={group}
