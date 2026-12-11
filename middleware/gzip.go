@@ -25,7 +25,7 @@ func (rc *readCloser) Close() error {
 
 func DecompressRequestMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.Request.Body == nil || c.Request.Method == http.MethodGet {
+		if c.Request.Body == nil || c.Request.Body == http.NoBody || c.Request.Method == http.MethodGet {
 			c.Next()
 			return
 		}
@@ -99,6 +99,8 @@ func DecompressRequestMiddleware() gin.HandlerFunc {
 
 		if decompressed {
 			c.Request.Header.Del("Content-Encoding")
+			// The compressed wire length no longer describes the decoded reader.
+			c.Request.ContentLength = -1
 		}
 
 		// Continue processing the request

@@ -121,7 +121,7 @@ release_pg_restore() {
   [[ ! -L "$APP/.env" ]] || { release_error 'Deployment environment path changed.'; return 1; }
   release_pg_check true || return 1
   docker exec -i --user postgres "$PG_CONTAINER" pg_restore --list < "$RECORD/before.pgdump" > /dev/null || return 1
-  release_compose stop --timeout 30 new-api || return 1
+  release_stop_app || return 1
   release_is_stopped || { release_error 'Application stop is unconfirmed; PostgreSQL was not restored.'; return 1; }
   release_pg_fence || return 1
   # Restore the exact stopped-writer dump, including ownership/ACL/database
@@ -132,7 +132,7 @@ release_pg_restore() {
   release_pg_unfence || return 1
   release_compose up -d --no-deps --no-build --force-recreate new-api || return 1
   [[ $(docker inspect new-api --format '{{.Image}}') == "$(cat "$RECORD/previous.image")" ]] || { release_error 'Rollback image activation is unconfirmed.'; return 1; }
-  release_health || { release_error 'Rollback started but its health check failed.'; return 1; }
+  release_health true || { release_error 'Rollback started but its health check failed.'; return 1; }
   if [[ -s "$RECORD/previous.current" ]]; then install -m 600 "$RECORD/previous.current" "$STATE/current" || return 1; else rm -f -- "$STATE/current" || return 1; fi
   date -u +%FT%TZ > "$RECORD/rolled-back"
 }

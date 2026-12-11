@@ -34,6 +34,8 @@ type CyberPolicyEvent struct {
 	LeaseUntil    int64
 	LeaseOwner    string `gorm:"type:varchar(64)"`
 	Attempts      int
+
+	RequestAuthVersion int64 `gorm:"-" json:"-"`
 }
 
 func RecordCyberPolicyEvent(ctx context.Context, event CyberPolicyEvent, policy types.CyberPolicySettings) (*CyberPolicyEvent, error) {
@@ -52,6 +54,15 @@ func RecordCyberPolicyEvent(ctx context.Context, event CyberPolicyEvent, policy 
 		if user.Status != common.UserStatusEnabled {
 			return nil
 		}
+		// The user lock serializes decisions even when requests finish out of order.
+		event.CreatedAt = time.Now().Unix()
+		var lastBan CyberPolicyEvent
+		if err := tx.Select("id", "auth_version").Where("subsite_id = ? AND user_id = ? AND banned = ?", event.SubsiteID, event.UserID, true).Order("id DESC").Limit(1).Find(&lastBan).Error; err != nil {
+			return err
+		}
+		if lastBan.ID > 0 && event.RequestAuthVersion > 0 && event.RequestAuthVersion <= lastBan.AuthVersion {
+			return nil
+		}
 		event.AuthVersion = user.AuthVersion
 		event.BanThreshold, event.WindowMinutes = policy.BanThreshold, policy.WindowMinutes
 		event.DeliveryState = "none"
@@ -65,10 +76,6 @@ func RecordCyberPolicyEvent(ctx context.Context, event CyberPolicyEvent, policy 
 		}
 		// A restored account starts a new policy cycle. Ordinary credential
 		// rotation must not let an enabled account reset its trigger budget.
-		var lastBan CyberPolicyEvent
-		if err := tx.Select("id").Where("subsite_id = ? AND user_id = ? AND banned = ?", event.SubsiteID, event.UserID, true).Order("id DESC").Limit(1).Find(&lastBan).Error; err != nil {
-			return err
-		}
 		if err := tx.Model(&CyberPolicyEvent{}).Where("subsite_id = ? AND user_id = ? AND route_group = ? AND id > ? AND created_at >= ? AND created_at <= ?", event.SubsiteID, event.UserID, event.RouteGroup, lastBan.ID, event.CreatedAt-int64(policy.WindowMinutes)*60, event.CreatedAt).Count(&event.TriggerCount).Error; err != nil {
 			return err
 		}

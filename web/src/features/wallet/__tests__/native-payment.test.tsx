@@ -349,6 +349,52 @@ describe('native QR checkout', () => {
     expect(screen.queryByText('Payment confirmed')).not.toBeInTheDocument()
     expect(fetcher).not.toHaveBeenCalled()
   })
+
+  test('signed payment return confirms the persisted result without another redirect', async () => {
+    const fetcher = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: { ...order, status: 'success' },
+      }),
+    })
+    vi.stubGlobal('fetch', fetcher)
+    window.history.replaceState(
+      {},
+      '',
+      '/app/payment-done?trade_no=ignored#ticket=fixture-return-ticket'
+    )
+    render(<PaymentView />)
+    await screen.findByRole('heading', { name: 'Payment confirmed' })
+    expect(window.location.pathname).toBe('/app/payment-done')
+    expect(window.location.hash).toBe('')
+    expect(
+      screen.queryByText('Check payment status in your account')
+    ).toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  test('automatic order status polling stops after fifteen minutes', async () => {
+    vi.useFakeTimers()
+    try {
+      render(
+        <NativePaymentDialog
+          session={{ identity: nativePaymentIdentity(), order }}
+          onClose={vi.fn()}
+        />
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(16 * 60 * 1000))
+      const calls = vi.mocked(api.get).mock.calls.length
+      expect(calls).toBeLessThanOrEqual(301)
+      await act(async () => vi.advanceTimersByTimeAsync(60 * 1000))
+      expect(api.get).toHaveBeenCalledTimes(calls)
+      expect(
+        screen.getByText('Payment status could not be refreshed')
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   test('renders a local QR and keeps the order pending until a paid receipt', async () => {
     const onPaid = vi.fn()
     render(

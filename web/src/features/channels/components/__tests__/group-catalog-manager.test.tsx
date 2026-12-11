@@ -175,6 +175,49 @@ test('Cyber monitoring beneath Free Fast saves thresholds and independent notifi
   })
 })
 
+test.each(['0', ''])(
+  'disabling Cyber monitoring recovers an invalid threshold %j and retains valid preferences',
+  async (invalid) => {
+    await openEditor()
+    const put = vi.spyOn(api, 'put').mockResolvedValue({
+      data: { success: true, data: { revision: 'saved', groups: [] } },
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Cyber monitoring' }))
+    fireEvent.change(
+      screen.getByLabelText('Disable account after this many blocks'),
+      { target: { value: invalid } }
+    )
+    fireEvent.change(screen.getByLabelText('Counting window (minutes)'), {
+      target: { value: '120' },
+    })
+    fireEvent.change(
+      screen.getByLabelText('Email every this many blocks (0 disables)'),
+      { target: { value: '0' } }
+    )
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Email when an account is disabled' })
+    )
+    fireEvent.click(screen.getByRole('switch', { name: 'Cyber monitoring' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    expect(put.mock.calls[0][1]).toMatchObject({
+      groups: [
+        expect.objectContaining({
+          value: 'route-a',
+          cyber_policy: {
+            enabled: false,
+            ban_threshold: 5,
+            window_minutes: 120,
+            notify_every: 0,
+            notify_on_ban: false,
+          },
+        }),
+        expect.objectContaining({ value: 'route-b' }),
+      ],
+    })
+  }
+)
+
 test('multiple routing channels in one category appear as separate cards and description search is scoped to the category', async () => {
   await openEditor(true, false, true)
   expect(

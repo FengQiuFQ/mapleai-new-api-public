@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/types"
@@ -39,6 +40,13 @@ func TestCyberPolicyDatabaseMatrix(t *testing.T) {
 			}
 			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: "cyber_fixture_"}})
 			require.NoError(t, err)
+			versionSQL := "SELECT version()"
+			if dialect == "sqlite" {
+				versionSQL = "SELECT sqlite_version()"
+			}
+			var version string
+			require.NoError(t, db.Raw(versionSQL).Scan(&version).Error)
+			t.Logf("database version: %s", version)
 			connection, err := db.DB()
 			require.NoError(t, err)
 			connection.SetMaxOpenConns(1)
@@ -58,7 +66,7 @@ func TestCyberPolicyDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.AutoMigrate(&CyberPolicyEvent{}))
 			require.NoError(t, db.AutoMigrate(&CyberPolicyEvent{}))
 			policy := types.CyberPolicySettings{Enabled: true, BanThreshold: 3, WindowMinutes: 60, NotifyEvery: 2, NotifyOnBan: true}
-			event := CyberPolicyEvent{UserID: user.Id, SubsiteID: 9, RouteGroup: "enterprise", ChannelID: 25, Model: "gpt-test", Category: "cyber_policy", CreatedAt: 10000}
+			event := CyberPolicyEvent{UserID: user.Id, SubsiteID: 9, RouteGroup: "enterprise", ChannelID: 25, Model: "gpt-test", Category: "cyber_policy", CreatedAt: time.Now().Unix(), RequestAuthVersion: user.AuthVersion}
 			event.EventKey = fmt.Sprintf("%x", sha256.Sum256([]byte("first")))
 			entry, err := RecordCyberPolicyEvent(context.Background(), event, types.CyberPolicySettings{})
 			require.NoError(t, err)
@@ -84,9 +92,8 @@ func TestCyberPolicyDatabaseMatrix(t *testing.T) {
 			assert.EqualValues(t, 1, entry.TriggerCount)
 			// An expired-window event must not count toward the current window.
 			old := event
-			old.EventKey, old.CreatedAt = fmt.Sprintf("%x", sha256.Sum256([]byte("old"))), 1000
-			_, err = RecordCyberPolicyEvent(context.Background(), old, policy)
-			require.NoError(t, err)
+			old.EventKey, old.CreatedAt = fmt.Sprintf("%x", sha256.Sum256([]byte("old"))), time.Now().Unix()-7200
+			require.NoError(t, db.Create(&old).Error)
 			event.EventKey = fmt.Sprintf("%x", sha256.Sum256([]byte("second")))
 			entry, err = RecordCyberPolicyEvent(context.Background(), event, policy)
 			require.NoError(t, err)
@@ -117,6 +124,12 @@ func TestCyberPolicyDatabaseMatrix(t *testing.T) {
 			assert.Zero(t, personalTokens)
 			// Restoring an account starts a new authentication generation.
 			require.NoError(t, db.Model(&User{}).Where("id = ?", user.Id).Update("status", common.UserStatusEnabled).Error)
+			event.RequestAuthVersion = entry.AuthVersion
+			event.EventKey = fmt.Sprintf("%x", sha256.Sum256([]byte("late-before-ban")))
+			late, err := RecordCyberPolicyEvent(context.Background(), event, policy)
+			require.NoError(t, err)
+			assert.Nil(t, late, "a pre-ban request must not consume a restored account's new cycle")
+			event.RequestAuthVersion = user.AuthVersion
 			event.EventKey = fmt.Sprintf("%x", sha256.Sum256([]byte("restored")))
 			entry, err = RecordCyberPolicyEvent(context.Background(), event, policy)
 			require.NoError(t, err)
@@ -149,6 +162,19 @@ func TestCyberPolicyDatabaseMatrix(t *testing.T) {
 			entry, err = RecordCyberPolicyEvent(context.Background(), event, policy)
 			require.NoError(t, err)
 			assert.False(t, entry.Banned, "automatic policy enforcement must not lock out administrators")
+			// Requests observed out of order still share the serialized decision window.
+			outOfOrder := User{Username: "cyber-out-of-order", AffCode: "cyber-out-of-order", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, SubsiteID: 9}
+			require.NoError(t, db.Create(&outOfOrder).Error)
+			policy.BanThreshold = 3
+			for i, observedAt := range []int64{time.Now().Unix(), time.Now().Unix() + 1, time.Now().Unix() - 1} {
+				event.UserID, event.CreatedAt = outOfOrder.Id, observedAt
+				event.EventKey = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "out-of-order-%d", i)))
+				entry, err = RecordCyberPolicyEvent(context.Background(), event, policy)
+				require.NoError(t, err)
+				require.NotNil(t, entry)
+				assert.EqualValues(t, i+1, entry.TriggerCount)
+			}
+			assert.True(t, entry.Banned)
 		})
 	}
 }

@@ -43,9 +43,25 @@ export function GroupCyberPolicyFields(props: {
         <Switch
           id='catalog-cyber-enabled'
           checked={policy.enabled}
-          onCheckedChange={(enabled) =>
-            props.onChange({ cyber_policy: { ...policy, enabled } })
-          }
+          onCheckedChange={(enabled) => {
+            const next = { ...policy, enabled }
+            if (!enabled) {
+              for (const [key, min, max, fallback] of [
+                ['ban_threshold', 1, 10000, 5],
+                ['window_minutes', 1, 43200, 1440],
+                ['notify_every', 0, 10000, 1],
+              ] as const) {
+                if (
+                  !Number.isInteger(next[key]) ||
+                  next[key] < min ||
+                  next[key] > max
+                ) {
+                  next[key] = fallback
+                }
+              }
+            }
+            props.onChange({ cyber_policy: next })
+          }}
         />
       </div>
       {policy.enabled && (

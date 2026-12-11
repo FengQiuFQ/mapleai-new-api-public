@@ -94,6 +94,28 @@ Release order:
 
 A rollback restores the pre-cutover database, so writes accepted by the new release after that snapshot are not retained. Keep the private evidence until release acceptance. If stop, restoration or old-image health is unconfirmed, the command reports failure and retains the evidence/current identifier for a deliberate retry; it does not claim rollback succeeded. A process killed with SIGKILL can leave the atomic lock directory behind; inspect the process and private state before removing a stale lock. Do not delete the SQLite files or rerun the release to resolve that condition.
 
+Release and rollback read `SHUTDOWN_TIMEOUT_SECONDS` from the container being stopped. The
+Docker stop allowance is twice that per-phase value plus 15 seconds: HTTP/SSE requests drain
+first, then deferred background writers flush. An unset or empty value uses 120 seconds per
+phase, giving Docker 255 seconds. The target compose receives the corresponding
+`stop_grace_period`; this also protects an ordinary compose restart. Rollback always reads the
+currently running image's environment, rather than assuming the target's timeout.
+
+`/api/readyz` checks the main and separate log SQL pools with a shared one-second deadline.
+Concurrent requests share a check and its one-second cache; a shared main/log pool is pinged
+once. The public response is only `{"success":true}` (200) or `{"success":false}` (503), with
+`Cache-Control: no-store`. `/api/status` keeps its configuration contract. Release shadows,
+cutover verification and the generated Docker healthcheck use readiness. For old-image
+rollback only, an explicit 404 permits a bounded database `SELECT 1` followed by the legacy
+status check. A failed request or 503 never falls back to configuration-only health.
+
+File logging, including Gin output, rotates at 20 MiB. It retains the current file plus at most
+seven closed archives (at most 140 MiB combined for closed files). Only regular
+`oneapi-YYYYMMDDhhmmss[-digits].log` files in that application's log directory are eligible;
+current files, unrelated files, directories and symlinks are preserved. Each live application
+container must have its own log directory. Container stdout retention remains a separate
+Docker setting; do not mount several live applications onto the same log directory.
+
 Run the focused local tests without Docker or production access:
 
 ```bash
@@ -101,6 +123,16 @@ bash deploy/tests/release-test.sh
 ```
 
 The source guard test uses real local Git commits and reachable refs to check the actual guard function, substituting its fixture minimum without changing the production baseline. The deployment fixture invokes the real shell entrypoints with fake Docker/Git operations and real SQLite backup API behavior. It covers a committed WAL, first shadow failure with production unchanged, post-migration health failure with database/image/environment restoration, explicit manual rollback, wrong-target/tampered-backup/symlink rejection, installation-key mismatch and an unconfirmed stop. It does not certify a production deployment or a real application migration.
+
+The optional Docker drain rehearsal invokes the actual stop helper against a uniquely named
+synthetic service, waits for a real 35-second SSE to finish and verifies the subsequent writer
+flush and exit status. It publishes only a temporary loopback port and removes only its own
+container. It requires a cached Alpine image, Go, Docker Compose and Bash; it does not validate
+the production application's migrations or prove that every background operation is bounded.
+
+```bash
+python3 deploy/tests/graceful-stop-fixture.py --output /PRIVATE/dockerd-drain-receipt.json
+```
 
 ## PostgreSQL after the initial database cutover
 
@@ -134,6 +166,24 @@ The shadow also inherits configured `Memory`, `MemoryReservation`, `MemorySwap`,
 Before activation, the script stops only `new-api`, verifies the stop, sets the application role `NOLOGIN`, and terminates remaining sessions on its production database. The administrator then makes the final complete dump and proves that exact dump can restore into a fresh isolated database. Only after checksums and the rollback point are durable does the script publish the immutable new image and frozen environment, restore `LOGIN` and start `new-api`. Automatic and manual rollback fence writers again and restore the saved database with `pg_restore --clean --create`, then restore the old image, environment and optional `.env`. If restoration fails the application role stays fenced, rather than serving a partial restore. The Tunnel and PostgreSQL services remain running throughout.
 
 PostgreSQL release records use `before.pgdump`; online backup records use `backup.pgdump` and receive a `verified` marker only after successful restoration. Backups are transactional snapshots taken without stopping the app, have their own private records and checksums, and do not alter the current-release pointer. Retention and off-host storage belong to the existing operator backup policy. A release rollback discards writes made after the selected cutover snapshot; use its release identifier deliberately. Never publish these records or container logs containing secrets.
+
+PostgreSQL stdout needs its own Docker log policy. The example compose sets `json-file` with
+`max-size: 20m` and `max-file: 3`; the private production PostgreSQL compose must receive the
+same setting independently. Generate a private review file from its resolved JSON without
+changing the live service:
+
+```bash
+umask 077
+docker compose -f /PRIVATE/postgres-compose.yml config --format json > /PRIVATE/postgres-resolved.json
+python3 deploy/prepare-postgres-log-rotation.py /PRIVATE/postgres-resolved.json /PRIVATE/postgres-log-review.json --service postgres
+```
+
+The generator refuses to overwrite an existing output, preserves the resolved Compose
+dollar escaping and changes only that service's logging section. Its receipt contains no
+environment values and reports `applied: false`. Inspect the private diff before applying.
+Docker log-driver changes require recreating PostgreSQL; schedule this separately with the
+existing backup and maintenance process. Routine application release never restarts the
+database or Tunnel. Do not use `compose down` to apply it.
 
 Run the real PostgreSQL regression against a dedicated synthetic PostgreSQL 16.16 container with no published ports:
 

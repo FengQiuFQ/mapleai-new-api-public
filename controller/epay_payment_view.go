@@ -115,10 +115,32 @@ func paymentDonePath(tradeNo string) string {
 	return "/app/payment-done?" + url.Values{"trade_no": {tradeNo}}.Encode()
 }
 
+func epayOrderViewClaims(c *gin.Context, kind, orderID string) epayViewClaims {
+	return epayViewClaims{OrderID: orderID, Kind: kind, TenantID: service.SubsiteTenantID(c.Request.Context()),
+		RegisteredClaims: jwt.RegisteredClaims{Issuer: "new-api", Audience: jwt.ClaimStrings{"epay-order-view"}, Subject: strconv.Itoa(c.GetInt("id")), IssuedAt: jwt.NewNumericDate(time.Now()), ExpiresAt: jwt.NewNumericDate(time.Now().Add(epayPaymentViewTTL))}}
+}
+
+func epayPaymentReturnURL(c *gin.Context, kind, orderID string) (*url.URL, error) {
+	if paymentSiteOrigin(c) == "" {
+		return nil, errors.New("invalid_payment_site")
+	}
+	// This existing ticket can only read one order. It grants no account or
+	// checkout authority and the fragment stays outside callback/access logs.
+	ticket, err := jwt.NewWithClaims(jwt.SigningMethodHS256, epayOrderViewClaims(c, kind, orderID)).SignedString(epayViewSigningKey())
+	if err != nil {
+		return nil, err
+	}
+	destination, err := url.Parse(paymentSiteOrigin(c) + paymentDonePath(orderID))
+	if err == nil {
+		destination.Fragment = "ticket=" + url.QueryEscape(ticket)
+	}
+	return destination, err
+}
+
 func publishEpayPayment(c *gin.Context, order epayQROrder, creationErr error) {
 	unresolved := creationErr != nil
-	claims := epayViewClaims{OrderID: order.OrderID, Kind: order.Kind, TenantID: service.SubsiteTenantID(c.Request.Context()), QRCode: order.QRCode, USDT: order.USDT,
-		RegisteredClaims: jwt.RegisteredClaims{Issuer: "new-api", Audience: jwt.ClaimStrings{"epay-order-view"}, Subject: strconv.Itoa(c.GetInt("id")), IssuedAt: jwt.NewNumericDate(time.Now()), ExpiresAt: jwt.NewNumericDate(time.Now().Add(epayPaymentViewTTL))}}
+	claims := epayOrderViewClaims(c, order.Kind, order.OrderID)
+	claims.QRCode, claims.USDT = order.QRCode, order.USDT
 	if !unresolved && order.redirectURL != "" {
 		id, err := common.GenerateRandomKey(32)
 		client := operation_setting.NewEpayGatewayClient(order.gateway)

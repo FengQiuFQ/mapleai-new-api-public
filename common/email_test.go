@@ -10,8 +10,11 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
+	"mime/quotedprintable"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strconv"
 	"strings"
@@ -315,6 +318,33 @@ func TestSendEmailKeepsSMTPDataAcceptanceWhenQuitFails(t *testing.T) {
 		require.Contains(t, message, "local fixture")
 	default:
 		t.Fatal("SMTP DATA was not accepted")
+	}
+}
+
+func TestSendEmailMIMEPreservesLongUnicodeDetails(t *testing.T) {
+	server := newFakeSMTPServer(t)
+	defer server.close()
+	withSMTPSettings(t)
+	SMTPServer, SMTPPort = server.host, server.port
+	SMTPSSLEnabled, SMTPStartTLSEnabled, SMTPInsecureSkipVerify = false, true, true
+	SMTPAccount, SMTPFrom, SMTPToken = "sender@example.com", "sender@example.com", "fixture-only"
+	label := strings.Repeat("企业", 120)
+	content, err := RenderEmailTemplate(EmailTemplate{Brand: "MapleAI", Title: "通知", Details: []EmailDetail{{Label: "分组", Value: label}}})
+	require.NoError(t, err)
+	require.NoError(t, SendEmailContext(context.Background(), "通知", "recipient@example.com", content))
+	select {
+	case raw := <-server.messages:
+		for line := range strings.SplitSeq(raw, "\n") {
+			require.LessOrEqual(t, len(strings.TrimSuffix(line, "\r")), 998)
+		}
+		message, err := mail.ReadMessage(strings.NewReader(raw))
+		require.NoError(t, err)
+		require.Equal(t, "quoted-printable", message.Header.Get("Content-Transfer-Encoding"))
+		decoded, err := io.ReadAll(quotedprintable.NewReader(message.Body))
+		require.NoError(t, err)
+		require.Contains(t, string(decoded), label)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SMTP DATA")
 	}
 }
 

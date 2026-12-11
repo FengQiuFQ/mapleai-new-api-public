@@ -21,7 +21,7 @@ func SetRelayRouter(router *gin.Engine) {
 	// https://platform.openai.com/docs/api-reference/introduction
 	modelsRouter := router.Group("/v1/models")
 	modelsRouter.Use(middleware.RouteTag("relay"))
-	modelsRouter.Use(middleware.TokenAuth(), middleware.RequestCapture(), middleware.SmallRequestCapture())
+	modelsRouter.Use(middleware.TokenAuth(), middleware.RequestBodyAdmission(), middleware.RequestCapture(), middleware.SmallRequestCapture())
 	{
 		modelsRouter.GET("", func(c *gin.Context) {
 			switch {
@@ -46,7 +46,7 @@ func SetRelayRouter(router *gin.Engine) {
 
 	geminiRouter := router.Group("/v1beta/models")
 	geminiRouter.Use(middleware.RouteTag("relay"))
-	geminiRouter.Use(middleware.TokenAuth(), middleware.RequestCapture(), middleware.SmallRequestCapture())
+	geminiRouter.Use(middleware.TokenAuth(), middleware.RequestBodyAdmission(), middleware.RequestCapture(), middleware.SmallRequestCapture())
 	{
 		geminiRouter.GET("", func(c *gin.Context) {
 			controller.ListModels(c, constant.ChannelTypeGemini)
@@ -55,7 +55,7 @@ func SetRelayRouter(router *gin.Engine) {
 
 	geminiCompatibleRouter := router.Group("/v1beta/openai/models")
 	geminiCompatibleRouter.Use(middleware.RouteTag("relay"))
-	geminiCompatibleRouter.Use(middleware.TokenAuth(), middleware.RequestCapture(), middleware.SmallRequestCapture())
+	geminiCompatibleRouter.Use(middleware.TokenAuth(), middleware.RequestBodyAdmission(), middleware.RequestCapture(), middleware.SmallRequestCapture())
 	{
 		geminiCompatibleRouter.GET("", func(c *gin.Context) {
 			controller.ListModels(c, constant.ChannelTypeOpenAI)
@@ -65,14 +65,14 @@ func SetRelayRouter(router *gin.Engine) {
 	playgroundRouter := router.Group("/pg")
 	playgroundRouter.Use(middleware.RouteTag("relay"))
 	playgroundRouter.Use(middleware.SystemPerformanceCheck())
-	playgroundRouter.Use(middleware.UserAuth(), middleware.SmallRequestCapture(), middleware.Distribute())
+	playgroundRouter.Use(middleware.UserAuth(), middleware.RequestBodyAdmission(), middleware.SmallRequestCapture(), middleware.Distribute())
 	{
 		playgroundRouter.POST("/chat/completions", controller.Playground)
 	}
 	relayV1Router := router.Group("/v1")
 	relayV1Router.Use(middleware.RouteTag("relay"))
 	relayV1Router.Use(middleware.SystemPerformanceCheck())
-	relayV1Router.Use(middleware.TokenAuth(), middleware.RequestCapture(), middleware.SmallRequestCapture())
+	relayV1Router.Use(middleware.TokenAuth(), middleware.RequestBodyAdmission(), middleware.RequestCapture(), middleware.SmallRequestCapture())
 	{
 		// Responses WebSocket route. Channel selection happens after the first
 		// response.create event; each event runs the ordinary request limiter.
@@ -216,7 +216,7 @@ func SetRelayRouter(router *gin.Engine) {
 	})
 	relayGeminiRouter.Use(middleware.RouteTag("relay"))
 	relayGeminiRouter.Use(middleware.SystemPerformanceCheck())
-	relayGeminiRouter.Use(middleware.TokenAuth(), middleware.RequestCapture(), middleware.SmallRequestCapture())
+	relayGeminiRouter.Use(middleware.TokenAuth(), middleware.RequestBodyAdmission(), middleware.RequestCapture(), middleware.SmallRequestCapture())
 	relayGeminiRouter.Use(middleware.ModelRequestRateLimit())
 	relayGeminiRouter.Use(middleware.Distribute())
 	{
@@ -233,7 +233,7 @@ func SetRelayRouter(router *gin.Engine) {
 
 func registerMjRouterGroup(relayMjRouter *gin.RouterGroup) {
 	relayMjRouter.GET("/image/:id", relay.RelayMidjourneyImage)
-	relayMjRouter.Use(middleware.TokenAuth(), middleware.RequestCapture(), middleware.SmallRequestCapture(), middleware.Distribute())
+	relayMjRouter.Use(middleware.TokenAuth(), middleware.RequestBodyAdmission(), middleware.RequestCapture(), middleware.SmallRequestCapture(), middleware.Distribute())
 	{
 		relayMjRouter.POST("/submit/action", controller.RelayMidjourney)
 		relayMjRouter.POST("/submit/shorten", controller.RelayMidjourney)

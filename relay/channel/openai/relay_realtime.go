@@ -26,6 +26,7 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 	info.IsStream = true
 	clientConn := info.ClientWs
 	targetConn := info.TargetWs
+	service.InitCyberPolicyRealtime(c)
 
 	clientClosed := make(chan struct{})
 	targetClosed := make(chan struct{})
@@ -48,6 +49,10 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 	writeTarget := func(message []byte) error {
 		targetWriteMu.Lock()
 		defer targetWriteMu.Unlock()
+		message, err := service.PrepareCyberPolicyRealtimeRequest(c, message)
+		if err != nil {
+			return err
+		}
 		return helper.WssString(c, targetConn, string(message))
 	}
 	plugins := requestplugin.NewRealtime(c, info, func(message []byte) {

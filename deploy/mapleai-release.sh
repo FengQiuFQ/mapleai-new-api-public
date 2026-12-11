@@ -121,6 +121,8 @@ rollback['services']['new-api'].pop('env_file', None)
 (record / 'rollback.compose.json').write_text(json.dumps(rollback).replace('$', '$$'))
 target_config['services']['new-api']['environment'] = target
 target_config['services']['new-api'].pop('env_file', None)
+target_config['services']['new-api']['healthcheck'] = {'test': ['CMD-SHELL', 'wget -q -T 3 -O - http://127.0.0.1:3000/api/readyz | grep -Eq \'"success"[[:space:]]*:[[:space:]]*true\''], 'interval': '30s', 'timeout': '5s', 'retries': 3}
+target_config['services']['new-api']['stop_grace_period'] = str(2 * max(0, int(target.get('SHUTDOWN_TIMEOUT_SECONDS') or '120')) + 15) + 's'
 (record / 'target.compose.json').write_text(json.dumps(target_config).replace('$', '$$'))
 shadow = target | {'NODE_TYPE': 'master', 'SQL_DSN': 'local', 'LOG_SQL_DSN': '', 'SQLITE_PATH': '/data/one-api.db', 'REDIS_CONN_STRING': '', 'BACKUP_ENABLED': 'false', 'BATCH_UPDATE_ENABLED': 'false', 'ENABLE_PPROF': 'false'}
 assert all('\n' not in value and '\r' not in value for value in shadow.values()), 'Multiline environment requires explicit review.'
@@ -140,7 +142,7 @@ docker run -d --name "$SHADOW_NAME" --network none --env-file "$RECORD/shadow.en
   "$(cat "$RECORD/target.image")" --log-dir /app/logs
 SHADOW_OK=0
 for ((i=0; i<${MAPLEAI_HEALTH_ATTEMPTS:-40}; i++)); do
-  if docker exec "$SHADOW_NAME" wget -q -T 5 -O - http://127.0.0.1:3000/api/status | grep -Eq '"success"[[:space:]]*:[[:space:]]*true'; then SHADOW_OK=1; break; fi
+  if docker exec "$SHADOW_NAME" wget -q -T 3 -O - http://127.0.0.1:3000/api/readyz | grep -Eq '"success"[[:space:]]*:[[:space:]]*true'; then SHADOW_OK=1; break; fi
   sleep "${MAPLEAI_HEALTH_INTERVAL:-2}"
 done
 docker logs "$SHADOW_NAME" > "$RECORD/shadow.log" 2>&1 || true
@@ -151,7 +153,7 @@ SHADOW_NAME=
 
 # The final restore point is made after writers stop, not before the shadow run.
 STOPPED=1
-release_compose stop --timeout 30 new-api
+release_stop_app
 release_is_stopped
 sqlite3 "$DB" ".backup '$RECORD/before.sqlite'"
 [[ $(sqlite3 "$RECORD/before.sqlite" 'PRAGMA quick_check;') == ok ]]

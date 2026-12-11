@@ -269,7 +269,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 				if info.RelayFormat == types.RelayFormatGemini && IsStreamHeartbeat(data) && info.StreamStatus.ResponseOutcome() != "" {
 					return
 				}
-				if strings.Contains(data, "cyber") || strings.Contains(data, "Cyber") || strings.Contains(data, "CYBER") || strings.Contains(data, `"response.created"`) {
+				if strings.Contains(strings.ToLower(data), "cyber") || strings.Contains(data, `\u`) || strings.Contains(data, `"response.created"`) {
 					service.ObserveCyberPolicyPayload(c, []byte(data))
 				}
 				dataHandler(data, sr)

@@ -39,6 +39,7 @@ export function PaymentView() {
   const launched = useRef(false)
   const [session, setSession] = useState<NativePaymentSession | null>(null)
   const [failed, setFailed] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
   const identity = useAuthStore((state) => nativePaymentIdentity(state.auth))
   const [owner] = useState(identity)
 
@@ -58,7 +59,11 @@ export function PaymentView() {
       .then((response) => {
         if (!current) return
         if (isApiSuccess(response) && response.data) {
-          setSession({ identity, order: response.data })
+          if (response.data.status === 'success') {
+            setConfirmed(true)
+          } else {
+            setSession({ identity, order: response.data })
+          }
         } else {
           setFailed(true)
         }
@@ -88,12 +93,13 @@ export function PaymentView() {
   }, [launch, session, identity, owner])
 
   const done = () => {
-    window.location.assign(
-      `/app/payment-done?trade_no=${encodeURIComponent(session?.order.order_id || '')}`
-    )
+    window.location.assign('/wallet')
   }
+  const paid = confirmed && identity === owner
   let title = t('Scan to pay')
-  if (session?.order.payment_method === 'usdt') {
+  if (paid) {
+    title = t('Payment confirmed')
+  } else if (session?.order.payment_method === 'usdt') {
     title = t('Crypto payment')
   } else if (
     session?.order.action === 'redirect' ||
@@ -104,13 +110,15 @@ export function PaymentView() {
   return (
     <main className='mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-4 p-6 text-center'>
       <h1 className='text-xl font-semibold'>{title}</h1>
-      <p>
-        {t(
-          failed
-            ? 'Payment status could not be refreshed'
-            : 'Check payment status in your account'
-        )}
-      </p>
+      {!paid && (
+        <p>
+          {t(
+            failed
+              ? 'Payment status could not be refreshed'
+              : 'Check payment status in your account'
+          )}
+        </p>
+      )}
       <a href='/wallet' className='text-primary underline'>
         {t('Wallet')}
       </a>
@@ -124,12 +132,15 @@ export function PaymentView() {
           <input type='hidden' name='ticket' value={ticket} />
         </form>
       )}
-      {session && session.identity === identity && (
+      {!paid && session && session.identity === identity && (
         <NativePaymentDialog
           session={session}
           viewTicket={ticket}
           onClose={done}
-          onPaid={done}
+          onPaid={() => {
+            setConfirmed(true)
+            setSession(null)
+          }}
         />
       )}
     </main>

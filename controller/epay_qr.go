@@ -41,6 +41,7 @@ type epayQROrder struct {
 	gateway         string
 	redirectURL     string
 	browserSubmit   bool
+	reconcile       bool
 }
 
 type epayPaymentInstruction struct {
@@ -246,6 +247,11 @@ func GetEpayQROrder(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Order not found"))
 		return
 	}
+	if result.reconcile {
+		if paid, err := service.ReconcileEpayOrder(c.Request.Context(), kind, tradeNo); err == nil && paid {
+			result.Status = common.TopUpStatusSuccess
+		}
+	}
 	if qr := c.GetString("epay_view_qr"); result.Status == common.TopUpStatusPending && nativeEpayQR(result.PaymentMethod, qr) {
 		result.QRCode = qr
 	}
@@ -272,12 +278,14 @@ func loadEpayQROrder(ctx context.Context, userID int, tradeNo, kind string) (epa
 			return result, err
 		}
 		result = epayQROrder{OrderID: order.TradeNo, Kind: kind, Amount: decimal.NewFromFloat(order.Money).Round(2).StringFixed(2), Currency: "CNY", PaymentMethod: order.PaymentMethod, Status: order.Status}
+		result.reconcile = order.EpayReconcileEnabled && order.EpayNextCheckAt <= time.Now().Unix() && (order.Status == common.TopUpStatusPending || order.Status == common.TopUpStatusExpired)
 	} else {
 		var order model.SubscriptionOrder
 		if err := model.DB.WithContext(ctx).Where("trade_no = ? AND user_id = ? AND payment_provider = ?", tradeNo, userID, model.PaymentProviderEpay).Take(&order).Error; err != nil {
 			return result, err
 		}
 		result = epayQROrder{OrderID: order.TradeNo, Kind: kind, Amount: decimal.NewFromFloat(order.Money).Round(2).StringFixed(2), Currency: "CNY", PaymentMethod: order.PaymentMethod, Status: order.Status}
+		result.reconcile = order.EpayReconcileEnabled && order.EpayNextCheckAt <= time.Now().Unix() && (order.Status == common.TopUpStatusPending || order.Status == common.TopUpStatusExpired)
 	}
 	return result, nil
 }

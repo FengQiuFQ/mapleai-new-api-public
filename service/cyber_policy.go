@@ -64,15 +64,17 @@ func ObserveCyberPolicyPayload(c *gin.Context, payload []byte) {
 	if c == nil || len(payload) > 1<<20 {
 		return
 	}
-	if bytes.Contains(payload, []byte(`"response.created"`)) {
-		if id := gjson.GetBytes(payload, "response.id").String(); len(id) <= 128 {
+	escaped := bytes.Contains(payload, []byte(`\u`))
+	if (escaped || bytes.Contains(payload, []byte(`"response.created"`))) && gjson.GetBytes(payload, "type").String() == "response.created" {
+		if id := gjson.GetBytes(payload, "response.id").String(); id != "" && len(id) <= 128 {
 			c.Set("cyber_response_id", id)
 		}
+		cyberPolicyRealtimeTurn(c, payload, true)
 	}
-	if (!bytes.Contains(payload, []byte("cyber")) && !bytes.Contains(payload, []byte("Cyber")) && !bytes.Contains(payload, []byte("CYBER"))) || CyberPolicyCategory(payload) == "" {
+	if (!escaped && !bytes.Contains(bytes.ToLower(payload), []byte("cyber"))) || CyberPolicyCategory(payload) == "" {
 		return
 	}
-	recordCyberPolicy(c)
+	recordCyberPolicy(c, cyberPolicyRealtimeTurn(c, payload, false))
 }
 
 func ObserveCyberPolicyRelayError(c *gin.Context, apiErr *types.NewAPIError) {
@@ -81,23 +83,31 @@ func ObserveCyberPolicyRelayError(c *gin.Context, apiErr *types.NewAPIError) {
 	}
 	for _, category := range strings.Fields(mapleUpstreamTokens(apiErr)) {
 		if cyberCategory(category) {
-			recordCyberPolicy(c)
+			recordCyberPolicy(c, "")
 			return
 		}
 	}
 	if cyberErrorMessagePattern.MatchString(apiErr.Error()) {
-		recordCyberPolicy(c)
+		recordCyberPolicy(c, "")
 	}
 }
 
-func recordCyberPolicy(c *gin.Context) {
-	if c == nil || c.Request == nil || c.GetInt("id") <= 0 || common.GetContextKeyInt(c, constant.ContextKeyChannelId) <= 0 {
-		return
-	}
+func cyberPolicyRouteGroup(c *gin.Context) string {
 	group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
 	if group == "" {
 		group = common.GetContextKeyString(c, constant.ContextKeyTokenGroup)
 	}
+	if group == "auto" {
+		group = common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
+	}
+	return group
+}
+
+func recordCyberPolicy(c *gin.Context, turn string) {
+	if c == nil || c.Request == nil || c.GetInt("id") <= 0 || common.GetContextKeyInt(c, constant.ContextKeyChannelId) <= 0 {
+		return
+	}
+	group := cyberPolicyRouteGroup(c)
 	display := system_setting.GetGroupDisplay(group)
 	if display.CyberPolicy == nil || !display.CyberPolicy.Enabled {
 		return
@@ -106,13 +116,18 @@ func recordCyberPolicy(c *gin.Context) {
 	if requestID == "" {
 		return
 	}
-	turn := ""
 	if strings.EqualFold(c.Request.Header.Get("Upgrade"), "websocket") {
-		turn = c.GetString("cyber_response_id")
+		if _, tracked := c.Get("cyber_realtime"); tracked && turn == "" {
+			return
+		}
+		if turn == "" {
+			turn = cyberPolicyRealtimeTurn(c, nil, false)
+		}
+	} else {
+		turn = ""
 	}
 	eventKey := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%s:%s:%s", c.GetInt("user_subsite_id"), c.GetInt("id"), group, requestID, turn))))
-	seen := "cyber_counted_" + eventKey
-	if c.GetBool(seen) {
+	if c.GetString("cyber_counted_event_key") == eventKey {
 		return
 	}
 	// Keep a live request's decision independent of a disconnected client.
@@ -121,15 +136,15 @@ func recordCyberPolicy(c *gin.Context) {
 	event, err := model.RecordCyberPolicyEvent(ctx, model.CyberPolicyEvent{
 		EventKey: eventKey, SubsiteID: c.GetInt("user_subsite_id"), UserID: c.GetInt("id"), RouteGroup: group,
 		ChannelID: common.GetContextKeyInt(c, constant.ContextKeyChannelId), Model: mapleTruncate(MapleScrubMessage(c.GetString("original_model")), 128),
-		Category: "cyber_policy", CreatedAt: time.Now().Unix(),
+		Category: "cyber_policy", RequestAuthVersion: c.GetInt64("cyber_admission_auth_version"),
 	}, *display.CyberPolicy)
 	if err != nil {
 		common.SysError(fmt.Sprintf("Cyber policy decision failed: %v", err))
 		return
 	}
-	c.Set(seen, true)
+	c.Set("cyber_counted_event_key", eventKey)
 	if event != nil {
-		model.RecordAuditLog(c, model.AuditLog{UserId: event.UserID, ActorRole: c.GetInt("role"), Category: model.AuditCategoryOperation, Action: "risk.cyber_policy", Success: true,
+		model.RecordAuditLogContext(ctx, c, model.AuditLog{UserId: event.UserID, ActorRole: c.GetInt("role"), Category: model.AuditCategoryOperation, Action: "risk.cyber_policy", Success: true,
 			Content: "Cyber policy block recorded", Other: model.AuditOther{Op: &model.AuditOperation{Action: "risk.cyber_policy", Params: model.AuditFields{"count": event.TriggerCount, "account_disabled": event.Banned}}}})
 	}
 }
@@ -173,6 +188,11 @@ func (cyberNotificationHandler) Run(ctx context.Context, task *model.SystemTask,
 
 func RunCyberPolicyNotifications(ctx context.Context, owner string) error {
 	now := time.Now().Unix()
+	if err := model.DB.WithContext(ctx).Model(&model.CyberPolicyEvent{}).
+		Where("delivery_state = ? AND attempts >= ? AND lease_until <= ?", "sending", 5, now).
+		Updates(map[string]any{"delivery_state": "failed", "lease_owner": "", "lease_until": 0, "next_attempt_at": 0}).Error; err != nil {
+		return err
+	}
 	var pending []model.CyberPolicyEvent
 	ready := "attempts < 5 AND next_attempt_at <= ? AND (delivery_state = ? OR (delivery_state = ? AND lease_until <= ?))"
 	if err := model.DB.WithContext(ctx).Where(ready, now, "pending", "sending", now).Order("id").Limit(10).Find(&pending).Error; err != nil {
