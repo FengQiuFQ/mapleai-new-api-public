@@ -62,7 +62,7 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
   const info = GROUP_PLATFORM_INFO[props.platform]
   const latest = getLatestMeasuredStats(props.group)
   const health = getServiceHealth(latest)
-  const availability = getAvailability(latest)
+  const availability = getAvailability(props.group.availability ?? latest)
   const buckets = useMemo(
     () =>
       props.group.buckets

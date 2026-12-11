@@ -37,7 +37,12 @@ export function isServiceStatusRange(
 }
 
 /** Availability in percent, or null when the period had no requests. */
-export function getAvailability(stats: ServiceStatusStats): number | null {
+export function getAvailability(
+  stats: Pick<
+    ServiceStatusStats,
+    'aggregated' | 'request_count' | 'success_count'
+  >
+): number | null {
   if (stats.aggregated === false || stats.request_count <= 0) return null
   return (stats.success_count / stats.request_count) * 100
 }

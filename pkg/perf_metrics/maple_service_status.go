@@ -76,27 +76,37 @@ type ServiceStatusBucket struct {
 	ServiceStatusStats
 }
 
+// Availability totals are independent of the displayed history and latency.
+type ServiceStatusAvailability struct {
+	RequestCount int64 `json:"request_count"`
+	SuccessCount int64 `json:"success_count"`
+}
+
 type ServiceStatusGroup struct {
 	Group              string `json:"group"`
 	ActiveProbeEnabled bool   `json:"active_probe_enabled"`
 	ServiceStatusStats
-	Current        *ServiceStatusStats   `json:"current,omitempty"`
-	LastProbeAt    *int64                `json:"last_probe_at,omitempty"`
-	QualityEnabled bool                  `json:"quality_enabled"`
-	QualityStatus  string                `json:"quality_status,omitempty"`
-	QualityHistory []ServiceQualityEvent `json:"quality_history,omitempty"`
+	Availability   *ServiceStatusAvailability `json:"availability,omitempty"`
+	Current        *ServiceStatusStats        `json:"current,omitempty"`
+	LastProbeAt    *int64                     `json:"last_probe_at,omitempty"`
+	QualityEnabled bool                       `json:"quality_enabled"`
+	QualityStatus  string                     `json:"quality_status,omitempty"`
+	QualityHistory []ServiceQualityEvent      `json:"quality_history,omitempty"`
 	// Buckets run oldest to newest and always cover the whole window.
 	Buckets []ServiceStatusBucket `json:"buckets"`
 }
 
 type ServiceStatus struct {
-	ProbeIntervalSeconds   int64  `json:"probe_interval_seconds,omitempty"`
-	QualityIntervalSeconds int64  `json:"quality_interval_seconds,omitempty"`
-	Anchor                 int64  `json:"anchor"`
-	CoverageStart          *int64 `json:"coverage_start"`
-	DataThrough            *int64 `json:"data_through"`
-	CoverageKind           string `json:"coverage_kind"`
-	Range                  string `json:"range"`
+	AvailabilityWindowStart int64                      `json:"availability_window_start,omitempty"`
+	AvailabilityWindowEnd   int64                      `json:"availability_window_end,omitempty"`
+	Availability            *ServiceStatusAvailability `json:"availability,omitempty"`
+	ProbeIntervalSeconds    int64                      `json:"probe_interval_seconds,omitempty"`
+	QualityIntervalSeconds  int64                      `json:"quality_interval_seconds,omitempty"`
+	Anchor                  int64                      `json:"anchor"`
+	CoverageStart           *int64                     `json:"coverage_start"`
+	DataThrough             *int64                     `json:"data_through"`
+	CoverageKind            string                     `json:"coverage_kind"`
+	Range                   string                     `json:"range"`
 	// StepSeconds is the width of each reported bucket; BucketSeconds is the
 	// storage granularity, which the step never undercuts.
 	StepSeconds   int64                `json:"step_seconds"`

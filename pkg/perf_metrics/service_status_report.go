@@ -23,6 +23,9 @@ func QueryServiceStatusForTenant(ctx context.Context, siteID int, rangeKey strin
 		if err == nil && active {
 			value, err = buildActiveServiceStatus(ctx, siteID, groups, now, value)
 		}
+		if err == nil {
+			value, err = buildServiceStatusAvailability(ctx, siteID, groups, now, active, value)
+		}
 		if err != nil {
 			return nil, err
 		}

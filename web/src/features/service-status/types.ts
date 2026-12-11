@@ -54,8 +54,14 @@ export interface ServiceStatusBucket extends ServiceStatusStats {
   start: number
 }
 
+export interface ServiceStatusAvailability {
+  request_count: number
+  success_count: number
+}
+
 export interface ServiceStatusGroup extends ServiceStatusStats {
   group: string
+  availability?: ServiceStatusAvailability
   current?: ServiceStatusStats
   last_probe_at?: number
   active_probe_enabled?: boolean
@@ -82,6 +88,9 @@ export interface ServiceQualityEvent {
 }
 
 export interface ServiceStatusData {
+  availability_window_start?: number
+  availability_window_end?: number
+  availability?: ServiceStatusAvailability
   anchor?: number
   coverage_start?: number | null
   data_through?: number | null
