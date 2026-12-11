@@ -173,7 +173,7 @@ func TestMapleAPIResponsesAreNotStoredBeforeAuthenticationOrFailures(t *testing.
 			assert.Equal(t, "0", response.Header.Get("Expires"), tc.path)
 			require.NoError(t, response.Body.Close())
 		}
-		assert.Equal(t, "max-age=604800", serveMapleHeaders(router, "/static/js/app.js").Get("Cache-Control"))
+		assert.Equal(t, "no-store", serveMapleHeaders(router, "/static/js/app.js").Get("Cache-Control"))
 	}
 }
 

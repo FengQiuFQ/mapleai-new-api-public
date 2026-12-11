@@ -66,7 +66,7 @@ docker run -d --name "$SHADOW_NAME" --network "$SHADOW_NETWORK" --env-file "$REC
   "$(cat "$RECORD/target.image")" --log-dir /app/logs
 SHADOW_OK=0
 for ((i=0; i<${MAPLEAI_HEALTH_ATTEMPTS:-40}; i++)); do
-  if docker exec "$SHADOW_NAME" wget -q -T 5 -O - http://127.0.0.1:3000/api/status | grep -Eq '"success"[[:space:]]*:[[:space:]]*true'; then SHADOW_OK=1; break; fi
+  if docker exec "$SHADOW_NAME" wget -q -T 3 -O - http://127.0.0.1:3000/api/readyz | grep -Eq '"success"[[:space:]]*:[[:space:]]*true'; then SHADOW_OK=1; break; fi
   sleep "${MAPLEAI_HEALTH_INTERVAL:-2}"
 done
 [[ $SHADOW_OK == 1 ]] || { release_error 'Isolated PostgreSQL migration/startup check failed.'; exit 1; }
@@ -75,7 +75,7 @@ SHADOW_NAME=
 release_pg_drop_clone
 
 STOPPED=1
-release_compose stop --timeout 30 new-api
+release_stop_app
 release_is_stopped
 FENCED=1
 release_pg_fence

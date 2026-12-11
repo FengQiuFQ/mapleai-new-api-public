@@ -1,9 +1,29 @@
 package middleware
 
-import "github.com/gin-gonic/gin"
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+type frontendCacheWriter struct {
+	gin.ResponseWriter
+}
+
+func (w *frontendCacheWriter) WriteHeader(status int) {
+	if !w.Written() && status >= http.StatusBadRequest {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *frontendCacheWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
 
 func Cache() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		c.Writer = &frontendCacheWriter{ResponseWriter: c.Writer}
 		if mapleIsAPIPath(c.Request.URL.Path) {
 			// Unknown API paths also pass through the web fallback cache handler.
 			c.Header("Cache-Control", "no-store")

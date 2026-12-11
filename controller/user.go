@@ -61,7 +61,7 @@ func Login(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Invalid parameters"), gin.H{"code": "AUTH_INVALID_REQUEST"})
 		return
 	}
-	username := loginRequest.Username
+	username := strings.TrimSpace(loginRequest.Username)
 	password := loginRequest.Password
 	if common.PasswordLoginEncryptionEnabled {
 		if loginRequest.PasswordEncrypted == "" || loginRequest.EncryptionKeyID == "" {
@@ -78,12 +78,25 @@ func Login(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Invalid parameters"), gin.H{"code": "AUTH_INVALID_REQUEST"})
 		return
 	}
+	attempt, budgetErr := service.BeginPasswordLoginAttempt(c.Request.Context(), service.SubsiteTenantID(c.Request.Context()), username)
+	if budgetErr != nil || attempt == nil {
+		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Username or password is incorrect, or user has been banned"), gin.H{"code": "AUTH_INVALID_CREDENTIALS"})
+		return
+	}
+	defer attempt.Cancel()
 	user := model.User{
 		Username:  username,
 		Password:  password,
 		SubsiteID: service.SubsiteTenantID(c.Request.Context()),
 	}
 	err = user.ValidateAndFill()
+	if err == nil || errors.Is(err, model.ErrInvalidCredentials) {
+		allowed, budgetErr := attempt.Complete(user.Id, err != nil)
+		if budgetErr != nil || !allowed {
+			common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Username or password is incorrect, or user has been banned"), gin.H{"code": "AUTH_INVALID_CREDENTIALS"})
+			return
+		}
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, model.ErrDatabase):
@@ -221,6 +234,9 @@ func writeLoginResponse(c *gin.Context, user *model.User, bundle *service.AuthBu
 			"user":              buildSelfUserData(user),
 		},
 	})
+	if err := service.ClearPasswordLoginFailures(c.Request.Context(), user.SubsiteID, user.Id); err != nil {
+		common.SysError("Password login failure budget reset failed")
+	}
 }
 
 func Register(c *gin.Context) {

@@ -36,6 +36,8 @@ def tool_main(tool, args):
     root = pathlib.Path(os.environ['FIXTURE_ROOT'])
     path = root / 'docker.json'
     state = json.loads(path.read_text())
+    with (root / 'calls.jsonl').open('a') as log:
+        log.write(json.dumps([tool] + args) + '\n')
     if tool == 'git':
         args = args[2:]
         if args[0] == 'rev-parse':
@@ -119,6 +121,12 @@ def tool_main(tool, args):
             return 1
         if args[1] == 'new-api' and state['image'] == NEW and state.get('health_fail'):
             return 1
+        if args[1] == 'new-api' and args[-1].endswith('/api/readyz'):
+            status = state.get('readiness_status', {}).get(state['image'], 200)
+            if status != 200:
+                print(f'  HTTP/1.1 {status} Unavailable', file=sys.stderr)
+                print('{"success":false}')
+                return 1
         print('{"success":true}')
     elif args[0] not in ('rm', 'ps'):
         return 1
@@ -297,6 +305,25 @@ class PostgresReleaseTests(unittest.TestCase):
         result = self.release()
         self.assertEqual(result.returncode, 0, result.stderr + self.record().joinpath('operations.log').read_text())
         self.assertEqual((self.record() / 'shadow.runtime.args').read_bytes(), b'')
+
+    def test_legacy_rollback_checks_database_and_running_shutdown_budget(self):
+        self.env['SHUTDOWN_TIMEOUT_SECONDS'] = '45'
+        self.config['services']['new-api']['environment'] = self.env
+        (self.root / 'app/compose.yml').write_text(json.dumps(self.config).replace('$', '$$'))
+        self.write_state(self.state() | {'env': self.env})
+        result = self.release()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target = json.loads((self.record() / 'target.compose.json').read_text())['services']['new-api']
+        self.assertEqual(target['stop_grace_period'], '105s')
+        self.assertIn('/api/readyz', target['healthcheck']['test'][1])
+        self.write_state(self.state() | {'readiness_status': {OLD: 404}})
+        restored = self.run_script('mapleai-rollback.sh', self.record().name)
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        calls = [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
+        stops = [args[args.index('--timeout') + 1] for args in calls if args[:2] == ['docker', 'compose'] and 'stop' in args]
+        self.assertEqual(stops, ['105', '105'])
+        self.assertTrue(any(args[:2] == ['docker', 'exec'] and self.container in args and args[-1] == 'SELECT 1' for args in calls))
+        self.assertTrue(any(args[:2] == ['docker', 'exec'] and args[-1].endswith('/api/status') for args in calls))
 
 
 if __name__ == '__main__':

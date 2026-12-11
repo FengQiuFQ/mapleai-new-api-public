@@ -32,6 +32,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/setup", controller.GetSetup)
 		apiRouter.POST("/setup", anonymousRequestBodyLimit, controller.PostSetup)
 		apiRouter.GET("/status", controller.GetStatus)
+		apiRouter.GET("/readyz", middleware.DisableCache(), controller.GetReadiness)
 		// Narrow signed order-view capability for the legacy client form.
 		// This grants no dashboard identity or payment mutation authority.
 		apiRouter.POST("/payment/view", anonymousRequestBodyLimit, controller.GetEpayPaymentView)

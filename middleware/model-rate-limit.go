@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -23,78 +24,135 @@ const (
 	ModelRequestRateLimitCountMark        = "MRRL"
 	ModelRequestRateLimitSuccessCountMark = "MRRLS"
 	modelRateLimitTimeFormat              = "2006-01-02T15:04:05.000Z"
+	modelSuccessReservationLease          = time.Minute
 )
 
-// 检查Redis中的请求限制
-func checkRedisRateLimit(ctx context.Context, rdb *redis.Client, key string, maxCount int, duration int64) (bool, error) {
-	// 如果maxCount为0，表示不限制
-	if maxCount == 0 {
-		return true, nil
-	}
+// Keep the existing UTC success list, and atomically count active leases
+// alongside it. A process exit releases its abandoned leases after one minute.
+var reserveModelSuccessScript = redis.NewScript(`
+local oldest = redis.call('LINDEX', KEYS[1], -1)
+while oldest and oldest <= ARGV[2] do
+    redis.call('RPOP', KEYS[1])
+    oldest = redis.call('LINDEX', KEYS[1], -1)
+end
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
+if redis.call('LLEN', KEYS[1]) + redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[1]) then
+    return 0
+end
+redis.call('ZADD', KEYS[2], now + tonumber(ARGV[4]), ARGV[3])
+redis.call('PEXPIRE', KEYS[2], tonumber(ARGV[4]) * 2)
+return 1
+`)
 
-	// 获取当前计数
-	length, err := rdb.LLen(ctx, key).Result()
-	if err != nil {
-		return false, err
-	}
+var renewModelSuccessScript = redis.NewScript(`
+if not redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 0 end
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[2]), ARGV[1])
+redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[2]) * 2)
+return 1
+`)
 
-	// 如果未达到限制，允许请求
-	if length < int64(maxCount) {
-		return true, nil
-	}
+var completeModelSuccessScript = redis.NewScript(`
+local removed = redis.call('ZREM', KEYS[2], ARGV[1])
+if removed == 1 and ARGV[2] == '1' then
+    redis.call('LPUSH', KEYS[1], ARGV[3])
+    redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[4]) - 1)
+    redis.call('PEXPIRE', KEYS[1], ARGV[5])
+end
+if redis.call('ZCARD', KEYS[2]) == 0 then redis.call('DEL', KEYS[2]) end
+return removed
+`)
 
-	// 检查时间窗口
-	oldTimeStr, _ := rdb.LIndex(ctx, key, -1).Result()
-	oldTime, err := time.Parse(modelRateLimitTimeFormat, oldTimeStr)
-	if err != nil {
-		return false, err
-	}
-
-	nowTimeStr := time.Now().UTC().Format(modelRateLimitTimeFormat)
-	nowTime, err := time.Parse(modelRateLimitTimeFormat, nowTimeStr)
-	if err != nil {
-		return false, err
-	}
-	// 如果在时间窗口内已达到限制，拒绝请求
-	subTime := nowTime.Sub(oldTime).Seconds()
-	if int64(subTime) < duration {
-		rdb.Expire(ctx, key, time.Duration(setting.ModelRequestRateLimitDurationMinutes)*time.Minute)
-		return false, nil
-	}
-
-	return true, nil
+type redisModelSuccessReservation struct {
+	rdb     *redis.Client
+	key     string
+	id      string
+	maximum int
+	window  time.Duration
+	stop    chan struct{}
+	once    sync.Once
 }
 
-// 记录Redis请求
-func recordRedisRequest(ctx context.Context, rdb *redis.Client, key string, maxCount int) {
-	// 如果maxCount为0，不记录请求
-	if maxCount == 0 {
+func reserveRedisModelSuccess(ctx context.Context, rdb *redis.Client, key string, maximum int, duration int64) (*redisModelSuccessReservation, error) {
+	window := time.Duration(min(duration, int64(24*time.Hour/time.Second))) * time.Second
+	reservation := &redisModelSuccessReservation{
+		rdb: rdb, key: key, id: common.GetUUID(), maximum: maximum, window: window, stop: make(chan struct{}),
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	admitted, err := reserveModelSuccessScript.Run(ctx, rdb, []string{key, key + ":pending"},
+		maximum, time.Now().UTC().Add(-window).Format(modelRateLimitTimeFormat), reservation.id, modelSuccessReservationLease.Milliseconds()).Int()
+	if err != nil || admitted == 0 {
+		return nil, err
+	}
+	go reservation.maintainLease()
+	return reservation, nil
+}
+
+func (reservation *redisModelSuccessReservation) maintainLease() {
+	ticker := time.NewTicker(modelSuccessReservationLease / 3)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-reservation.stop:
+			return
+		case <-ticker.C:
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_, err := renewModelSuccessScript.Run(ctx, reservation.rdb, []string{reservation.key + ":pending"}, reservation.id, modelSuccessReservationLease.Milliseconds()).Result()
+			cancel()
+			if err != nil {
+				common.SysError("failed to renew the model success limit reservation")
+			}
+		}
+	}
+}
+
+func (reservation *redisModelSuccessReservation) Complete(success bool) {
+	if reservation == nil {
 		return
 	}
-
-	now := time.Now().UTC().Format(modelRateLimitTimeFormat)
-	rdb.LPush(ctx, key, now)
-	rdb.LTrim(ctx, key, 0, int64(maxCount-1))
-	rdb.Expire(ctx, key, time.Duration(setting.ModelRequestRateLimitDurationMinutes)*time.Minute)
+	reservation.once.Do(func() {
+		close(reservation.stop)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		completed := "0"
+		if success {
+			completed = "1"
+		}
+		_, err := completeModelSuccessScript.Run(ctx, reservation.rdb, []string{reservation.key, reservation.key + ":pending"},
+			reservation.id, completed, time.Now().UTC().Format(modelRateLimitTimeFormat), reservation.maximum, reservation.window.Milliseconds()).Result()
+		if err != nil {
+			common.SysError("failed to complete the model success limit reservation")
+		}
+	})
 }
 
 // Redis限流处理器
 func redisRateLimitHandler(subject string, duration int64, totalMaxCount, successMaxCount int) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx := context.Background()
+		ctx := c.Request.Context()
 		rdb := common.RDB
 
-		// 1. 检查成功请求数限制
+		// Reserve success capacity before dispatch, including other instances'
+		// active requests. Rejections and panics release the same reservation.
 		successKey := fmt.Sprintf("rateLimit:%s:%s", ModelRequestRateLimitSuccessCountMark, subject)
-		allowed, err := checkRedisRateLimit(ctx, rdb, successKey, successMaxCount, duration)
-		if err != nil {
-			fmt.Println(common.LogText("failed to check the successful request limit: %s", err.Error()))
-			abortWithOpenAiMessage(c, http.StatusInternalServerError, "rate_limit_check_failed")
-			return
-		}
-		if !allowed {
-			abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": successMaxCount}))
-			return
+		var reservation *redisModelSuccessReservation
+		if successMaxCount > 0 && duration > 0 {
+			var err error
+			reservation, err = reserveRedisModelSuccess(ctx, rdb, successKey, successMaxCount, duration)
+			if err != nil {
+				fmt.Println(common.LogText("failed to check the successful request limit: %s", err.Error()))
+				abortWithOpenAiMessage(c, http.StatusInternalServerError, "rate_limit_check_failed")
+				return
+			}
+			if reservation == nil {
+				abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": successMaxCount}))
+				return
+			}
+			defer reservation.Complete(false)
 		}
 
 		//2.检查总请求数限制并记录总请求（当totalMaxCount为0时会自动跳过，使用令牌桶限流器
@@ -102,7 +160,7 @@ func redisRateLimitHandler(subject string, duration int64, totalMaxCount, succes
 			totalKey := fmt.Sprintf("rateLimit:%s", subject)
 			// 初始化
 			tb := limiter.New(ctx, rdb)
-			allowed, err = tb.Allow(
+			allowed, err := tb.Allow(
 				ctx,
 				totalKey,
 				limiter.WithCapacity(rateLimitCapacity(totalMaxCount, duration)),
@@ -126,9 +184,7 @@ func redisRateLimitHandler(subject string, duration int64, totalMaxCount, succes
 		c.Next()
 
 		// 5. 如果请求成功，记录成功请求
-		if modelRequestSucceeded(c) {
-			recordRedisRequest(ctx, rdb, successKey, successMaxCount)
-		}
+		reservation.Complete(modelRequestSucceeded(c))
 	}
 }
 

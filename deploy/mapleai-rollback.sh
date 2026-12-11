@@ -27,10 +27,36 @@ release_init() {
 
 release_unlock() { if [[ ${LOCKED:-0} == 1 ]]; then rmdir "$STATE/.lock"; fi; }
 release_compose() { docker compose --project-directory "$APP" -f "$APP/compose.yml" "$@"; }
+release_stop_app() {
+  local timeout
+  # Read the running image's effective environment, including rollback stops.
+  # HTTP drain and the subsequent writer cleanup each get the configured budget.
+  timeout=$(docker inspect new-api | python3 -c '
+import json,sys
+try:
+ env=dict(v.split("=",1) for v in json.load(sys.stdin)[0]["Config"]["Env"])
+ seconds=int(env.get("SHUTDOWN_TIMEOUT_SECONDS") or "120")
+ print(2*max(0,seconds)+15)
+except (ValueError,KeyError,IndexError,TypeError):
+ sys.exit(1)
+') || { release_error 'Application shutdown budget could not be validated.'; return 1; }
+  [[ $timeout =~ ^[0-9]+$ ]] || { release_error 'Application shutdown budget is invalid.'; return 1; }
+  release_compose stop --timeout "$timeout" new-api
+}
 release_health() {
-  local attempt
+  local attempt response allow_legacy=${1:-false}
   for ((attempt=0; attempt<${MAPLEAI_HEALTH_ATTEMPTS:-40}; attempt++)); do
-    if docker exec new-api wget -q -T 5 -O - http://127.0.0.1:3000/api/status 2>/dev/null | grep -Eq '"success"[[:space:]]*:[[:space:]]*true'; then return 0; fi
+    if response=$(docker exec new-api wget -S -q -T 3 -O - http://127.0.0.1:3000/api/readyz 2>&1) && grep -Eq '"success"[[:space:]]*:[[:space:]]*true' <<< "$response"; then return 0; fi
+    # Previous production images predate readyz. Never fall back on a 503 or a
+    # network failure; only an explicit missing route permits legacy rollback.
+    if [[ $allow_legacy == true ]] && grep -Eq '^[[:space:]]*HTTP/[0-9.]+[[:space:]]+404([[:space:]]|$)' <<< "$response"; then
+      if [[ -n ${PG_CONTAINER:-} ]]; then
+        timeout 3 docker exec --user postgres "$PG_CONTAINER" psql -X --no-password --username "$PG_ADMIN" --dbname "$PG_DATABASE" --set ON_ERROR_STOP=1 -Atc 'SELECT 1' > /dev/null 2>&1 || continue
+      else
+        timeout 3 sqlite3 "$DB" 'SELECT 1;' > /dev/null 2>&1 || continue
+      fi
+      if docker exec new-api wget -q -T 3 -O - http://127.0.0.1:3000/api/status 2>/dev/null | grep -Eq '"success"[[:space:]]*:[[:space:]]*true'; then return 0; fi
+    fi
     sleep "${MAPLEAI_HEALTH_INTERVAL:-2}"
   done
   return 1
@@ -65,7 +91,7 @@ release_restore() {
   sqlite3 "$record/before.sqlite" ".backup '$staging'" || return 1
   chmod --reference="$DB" "$staging" || return 1
   chown --reference="$DB" "$staging" || return 1
-  release_compose stop --timeout 30 new-api || return 1
+  release_stop_app || return 1
   release_is_stopped || { release_error 'Application stop is unconfirmed; database was not replaced.'; return 1; }
   # Sidecars belong to the stopped newer database, never to the restored file.
   rm -f -- "$DB-wal" "$DB-shm" || return 1
@@ -78,7 +104,7 @@ release_restore() {
   fi
   release_compose up -d --no-deps --no-build --force-recreate new-api || return 1
   [[ $(docker inspect new-api --format '{{.Image}}') == "$(cat "$record/previous.image")" ]] || { release_error 'Rollback image activation is unconfirmed.'; return 1; }
-  release_health || { release_error 'Rollback started but its health check failed.'; return 1; }
+  release_health true || { release_error 'Rollback started but its health check failed.'; return 1; }
   if [[ -s "$record/previous.current" ]]; then
     install -m 600 "$record/previous.current" "$STATE/current" || return 1
   else

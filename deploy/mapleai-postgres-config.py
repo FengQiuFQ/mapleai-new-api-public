@@ -55,6 +55,8 @@ def prepare(record):
     (record / 'rollback.compose.json').write_text(json.dumps(rollback).replace('$', '$$'))
     service['environment'] = target
     service.pop('env_file', None)
+    service['healthcheck'] = {'test': ['CMD-SHELL', 'wget -q -T 3 -O - http://127.0.0.1:3000/api/readyz | grep -Eq \'"success"[[:space:]]*:[[:space:]]*true\''], 'interval': '30s', 'timeout': '5s', 'retries': 3}
+    service['stop_grace_period'] = str(2 * max(0, int(target.get('SHUTDOWN_TIMEOUT_SECONDS') or '120')) + 15) + 's'
     (record / 'target.compose.json').write_text(json.dumps(target_config).replace('$', '$$'))
     shadow_name = os.environ['PG_SHADOW']
     # Only this short-lived role can authenticate from the isolated application.

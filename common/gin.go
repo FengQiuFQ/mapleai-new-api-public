@@ -39,6 +39,10 @@ func IsRequestBodyTooLargeError(err error) bool {
 }
 
 func GetRequestBody(c *gin.Context) (io.Seeker, error) {
+	var reservation *RequestBodyReservation
+	if value, exists := c.Get(KeyRequestBodyReservation); exists {
+		reservation, _ = value.(*RequestBodyReservation)
+	}
 	// 首先检查是否有 BodyStorage 缓存
 	if storage, exists := c.Get(KeyBodyStorage); exists && storage != nil {
 		if bs, ok := storage.(BodyStorage); ok {
@@ -53,11 +57,17 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 	cached, exists := c.Get(KeyRequestBody)
 	if exists && cached != nil {
 		if b, ok := cached.([]byte); ok {
+			if reservation != nil && int64(len(b)) > reservation.Limit() {
+				return nil, ErrRequestBodyTooLarge
+			}
 			bs, err := CreateBodyStorage(b)
 			if err != nil {
 				return nil, err
 			}
 			c.Set(KeyBodyStorage, bs)
+			if reservation != nil {
+				reservation.Shrink(bs.Size())
+			}
 			return bs, nil
 		}
 	}
@@ -73,6 +83,12 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 		maxMB = 128 // 默认 128MB
 	}
 	maxBytes := int64(maxMB) << 20
+	if reservation != nil {
+		// ContentLength was reserved before reading. Even a malformed reader
+		// cannot retain more than that reservation; unknown and decoded bodies
+		// reserve the complete per-request limit instead.
+		maxBytes = min(maxBytes, reservation.Limit())
+	}
 
 	contentLength := c.Request.ContentLength
 
@@ -90,6 +106,9 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 
 	// 缓存存储对象
 	c.Set(KeyBodyStorage, storage)
+	if reservation != nil {
+		reservation.Shrink(storage.Size())
+	}
 	if handle := requestcapture.SmallFromContext(c.Request.Context()); handle != nil {
 		// Observe only the decoded bytes already consumed by the normal body
 		// reader, with a bounded prefix sufficient to reject oversized inputs.
