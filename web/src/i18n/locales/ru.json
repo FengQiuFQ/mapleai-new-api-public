@@ -3522,7 +3522,7 @@
     "footer.columns.related.links.oneApi": "Один API",
     "footer.columns.related.title": "Связанные проекты",
     "footer.defaultCopyright": "Все права защищены.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
+    "footer.newapi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
     "For a stronger password": "Чтобы сделать пароль надёжнее",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Для расширенных пользовательских каналов это действует только для маршрутов /v1/responses без преобразования протокола.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Для каналов, добавленных после 10 мая 2025 г., не нужно удалять \".\" из имён моделей при развёртывании",
@@ -9325,6 +9325,12 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Payment method routing": "Маршрутизация способов оплаты",
+    "{{method}} gateway": "Шлюз {{method}}",
+    "{{method}} large payment gateway": "Шлюз крупных платежей {{method}}",
+    "{{method}} large payment threshold (CNY)": "Порог крупного платежа {{method}} (CNY)",
+    "Rules use the actual payment amount in CNY.": "Правила учитывают фактическую сумму платежа в CNY.",
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "Суммы выше порога, включая предустановленные, направляются в выбранный шлюз."
   }
 }

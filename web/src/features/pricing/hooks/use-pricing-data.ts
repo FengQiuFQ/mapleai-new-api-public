@@ -21,24 +21,28 @@ import { useMemo } from 'react'
 
 import { useActorScope } from '@/hooks/use-actor-scope'
 import { useStatus } from '@/hooks/use-status'
-import { api, type getUserGroups } from '@/lib/api'
+import { api, getUserGroups } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getPricing } from '../api'
 
 export function usePricingData(enabled = true) {
   const { status } = useStatus()
   const actor = useActorScope()
+  const signedIn = useAuthStore((state) => Boolean(state.auth.user))
   const groups = useQuery({
     queryKey: ['pricing-group-info', actor],
     queryFn: async () =>
-      requireServerSuccess(
-        (
-          await api.get<Awaited<ReturnType<typeof getUserGroups>>>(
-            '/api/user/groups'
-          )
-        ).data
-      ),
+      signedIn
+        ? requireServerSuccess(await getUserGroups())
+        : requireServerSuccess(
+            (
+              await api.get<Awaited<ReturnType<typeof getUserGroups>>>(
+                '/api/user/groups'
+              )
+            ).data
+          ),
     staleTime: 60_000,
     refetchInterval: 60_000,
     enabled,
@@ -83,16 +87,13 @@ export function usePricingData(enabled = true) {
     })
   }, [data])
 
-  const groupLabels = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(groups.data?.data ?? {}).map(([value, group]) => [
-          value,
-          group.label || value,
-        ])
-      ),
-    [groups.data]
-  )
+  const groupLabels = useMemo(() => {
+    const labels: Record<string, string> = Object.create(null)
+    for (const [value, group] of Object.entries(groups.data?.data ?? {})) {
+      labels[value] = group.label || value
+    }
+    return labels
+  }, [groups.data])
 
   return {
     models,

@@ -252,6 +252,7 @@ func GetEpayQROrder(c *gin.Context) {
 	if claims, ok := c.Get("epay_view_claims"); ok && result.Status == common.TopUpStatusPending && (result.PaymentMethod == "wxpay" || result.PaymentMethod == "alipay") {
 		if entry, err := epayRedirectForView(c, claims.(*epayViewClaims)); err == nil && entry.PaymentMethod == result.PaymentMethod {
 			result.Action, result.ActionExpiresAt = "redirect", entry.ExpiresAt
+			result.CheckoutURL = entry.URL
 			if entry.BrowserSubmit {
 				result.Action = "browser_submit"
 			}

@@ -130,6 +130,7 @@ func publishEpayPayment(c *gin.Context, order epayQROrder, creationErr error) {
 				unresolved = true
 			} else {
 				claims.ContinueID = id
+				order.CheckoutURL = entry.URL
 				order.Action, order.ActionExpiresAt = "redirect", entry.ExpiresAt
 				if entry.BrowserSubmit {
 					order.Action = "browser_submit"
@@ -154,9 +155,11 @@ func publishEpayPayment(c *gin.Context, order epayQROrder, creationErr error) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "code": "payment_creation_unresolved", "message": "Failed to start payment", "order": order})
 		return
 	}
-	// The old client POSTs data to url. Both the form destination and its
-	// fields are now ours; the ticket grants only this order's view/action.
-	order.CheckoutURL = paymentSiteOrigin(c) + "/app/payment#ticket=" + url.QueryEscape(ticket) + "&launch=1"
+	// New scans open the signed checkout directly. Keep the ticket-based view
+	// and POST destination for clients holding the earlier payment contract.
+	if order.CheckoutURL == "" {
+		order.CheckoutURL = paymentSiteOrigin(c) + "/app/payment#ticket=" + url.QueryEscape(ticket) + "&launch=1"
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "success", "url": paymentSiteOrigin(c) + "/app/payment", "data": order})
 }
 

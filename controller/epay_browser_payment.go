@@ -48,6 +48,10 @@ func requestEpayPayment(ctx context.Context, client *epay.Client, args *epay.Pur
 	if err != nil {
 		return epayPaymentInstruction{}, errors.New("invalid_transport")
 	}
+	// The compatible cashier entry accepts signed GET navigation. The V3
+	// /api/pay/submit entry reads POST fields and rejects the same scan URL.
+	u.Path = strings.TrimRight(endpoint.Path, "/") + "/submit.php"
+	u.RawPath = ""
 	query := url.Values{}
 	for key, value := range fields {
 		query.Set(key, value)

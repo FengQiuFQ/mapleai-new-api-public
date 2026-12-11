@@ -52,5 +52,5 @@ export function ChannelGroupsCell(props: { group: string; card?: boolean }) {
   if (props.card) {
     return <div className='-ml-1.5 flex min-w-0 flex-wrap gap-1'>{items}</div>
   }
-  return <BadgeListCell items={items} />
+  return <BadgeListCell items={items} max={items.length} />
 }

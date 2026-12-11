@@ -183,7 +183,7 @@ func TestEpayQRRedirectIsLocalUntilExplicitPendingOrderPost(t *testing.T) {
 			target, postedFields := epayBrowserPostFormForTest(t, continued)
 			assert.Equal(t, "https", target.Scheme)
 			assert.Equal(t, "fixture.example", target.Host)
-			assert.Equal(t, "/api/pay/submit", target.Path)
+			assert.Equal(t, "/submit.php", target.Path)
 			assert.Equal(t, "2.00", postedFields.Get("money"))
 			assert.Equal(t, method, postedFields.Get("type"))
 			assert.Equal(t, tradeNo, postedFields.Get("out_trade_no"))
@@ -429,7 +429,8 @@ func TestEpayQRCreatePersistsBeforeGatewayAndCreditsOnlyVerifiedCallback(t *test
 	assert.Empty(t, result.Data.QRCode)
 	assert.Equal(t, "browser_submit", result.Data.Action)
 	assert.Zero(t, calls.Load())
-	for _, private := range []string{"fixture.example", server.URL, "fixture-merchant", "fixture-key", "private diagnostics", "payurl", "\"sign\""} {
+	assert.Contains(t, result.Data.CheckoutURL, "https://fixture.example/submit.php?")
+	for _, private := range []string{server.URL, "fixture-key", "private diagnostics", "payurl", "\"sign\""} {
 		assert.NotContains(t, response.Body.String(), private)
 	}
 	require.NoError(t, db.First(&user, user.Id).Error)

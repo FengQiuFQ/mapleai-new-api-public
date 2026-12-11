@@ -54,6 +54,11 @@ func TestAppClientTokenUnicodeGroupBoundaries(t *testing.T) {
 			assert.Equal(t, test.group, stored.Group)
 		})
 	}
+	t.Run("invalid raw UTF-8", func(t *testing.T) {
+		body := `{"device_id":"unicode-device","name":"Application key","group":"` + string([]byte{0xff}) + `"}`
+		response := securityEnrollmentRequest("POST", "/api/app/token/ensure", body, "", identity, ensure)
+		require.Equal(t, http.StatusBadRequest, response.Code)
+	})
 }
 
 func TestAppClientTokenPublicRenamePreservesKeyAndRouteChangesRemainBound(t *testing.T) {

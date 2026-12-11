@@ -91,9 +91,6 @@ func TestEpayQRBrowserSubmitSignsWithoutCallingGateway(t *testing.T) {
 				target, err := url.Parse(instruction.redirectURL)
 				require.NoError(t, err)
 				path := "/base/submit.php"
-				if signType == epay.SignTypeRSA {
-					path = "/base/api/pay/submit"
-				}
 				assert.Equal(t, "https", target.Scheme)
 				assert.Equal(t, "fixture.example", target.Host)
 				assert.Equal(t, path, target.Path)
@@ -155,7 +152,7 @@ func TestEpayQRBrowserSubmitSignsNativeFormLineEndings(t *testing.T) {
 	}
 }
 
-func TestEpayQRBrowserSubmitRemainsPrivateUntilExplicitNavigation(t *testing.T) {
+func TestEpayQRBrowserSubmitPublishesSignedCheckoutWithoutLocalPage(t *testing.T) {
 	db := setupEpayQRDatabaseTest(t)
 	user := model.User{Username: "browser-submit-owner", Group: "default", Status: common.UserStatusEnabled}
 	require.NoError(t, db.Create(&user).Error)
@@ -186,9 +183,9 @@ func TestEpayQRBrowserSubmitRemainsPrivateUntilExplicitNavigation(t *testing.T) 
 				}
 			}
 			require.NoError(t, common.Unmarshal(published.Body.Bytes(), &checkout))
-			assert.Equal(t, "https://app.example/app/payment#ticket="+url.QueryEscape(result.Data.Ticket)+"&launch=1", checkout.Data.CheckoutURL)
+			assert.Equal(t, instruction.redirectURL, checkout.Data.CheckoutURL)
 			assert.InDelta(t, time.Now().Add(epayRedirectTTL).Unix(), result.Data.ActionExpiresAt, 2)
-			for _, private := range []string{"fixture.example", "fixture-merchant", "fixture-key", "sign=", "money="} {
+			for _, private := range []string{"fixture-key", "merchant_private_key", "platform_public_key"} {
 				assert.NotContains(t, published.Body.String(), private)
 			}
 			claims := &epayViewClaims{}
@@ -201,7 +198,9 @@ func TestEpayQRBrowserSubmitRemainsPrivateUntilExplicitNavigation(t *testing.T) 
 			require.NoError(t, err)
 			view := epayQRRequest(t, 0, 0, 0, http.MethodPost, "/api/payment/view", string(viewBody), GetEpayPaymentView)
 			assert.Contains(t, view.Body.String(), `"action":"browser_submit"`)
-			assert.NotContains(t, view.Body.String(), "fixture.example")
+			var resumed struct{ Data epayQROrder }
+			require.NoError(t, common.Unmarshal(view.Body.Bytes(), &resumed))
+			assert.Equal(t, instruction.redirectURL, resumed.Data.CheckoutURL)
 			post := func(ticket string, tenant int, origin string) *httptest.ResponseRecorder {
 				writer := httptest.NewRecorder()
 				ctx, _ := gin.CreateTestContext(writer)
@@ -282,7 +281,8 @@ func TestEpayQRBrowserSubmitSubscriptionPersistsPendingWithoutNetwork(t *testing
 	assert.Equal(t, "browser_submit", result.Data.Action)
 	assert.Equal(t, "100.00", result.Data.Amount)
 	assert.Equal(t, "pending", result.Data.Status)
-	assert.NotContains(t, response.Body.String(), "fixture.example")
+	assert.Contains(t, result.Data.CheckoutURL, "https://fixture.example/submit.php?")
+	assert.NotContains(t, response.Body.String(), "fixture-key")
 	var orders []model.SubscriptionOrder
 	require.NoError(t, db.Find(&orders).Error)
 	require.Len(t, orders, 1)

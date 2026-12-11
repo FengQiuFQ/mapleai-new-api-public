@@ -33,7 +33,7 @@ func EnsureAppClientToken(c *gin.Context) {
 		Name     string `json:"name"`
 		Group    string `json:"group"`
 	}
-	if err != nil || common.DecodeJsonBody(bytes.NewReader(body), &request) != nil {
+	if err != nil || !utf8.Valid(body) || common.DecodeJsonBody(bytes.NewReader(body), &request) != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}

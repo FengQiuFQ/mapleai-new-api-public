@@ -43,6 +43,10 @@ import {
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import type { BillingSettings } from '../types'
+import {
+  EpayMethodRoutingFields,
+  type EpayMethodRoute,
+} from './epay-method-routing-fields'
 
 const routingDefaults = {
   mode: 'primary',
@@ -53,6 +57,7 @@ const routingDefaults = {
   custom_amount_max: 10,
   custom_route_threshold: 10,
   custom_route_gateway: 'secondary',
+  method_routes: {} as Record<string, EpayMethodRoute>,
 }
 type Routing = typeof routingDefaults
 
@@ -253,6 +258,12 @@ export function EpayRoutingSettings(props: {
               )}
             </SettingsFormGrid>
           )}
+          <EpayMethodRoutingFields
+            value={routing.method_routes || {}}
+            onChange={(value) =>
+              setRouting((current) => ({ ...current, method_routes: value }))
+            }
+          />
           <SettingsSwitchField
             controlId='epay-custom-enabled'
             label={t('Custom top-up amounts')}

@@ -364,7 +364,8 @@ func RequestEpay(c *gin.Context) {
 	tradeNo := fmt.Sprintf("%s%d", common.GetRandomString(6), time.Now().Unix())
 	tradeNo = fmt.Sprintf("USR%dNO%s", id, tradeNo)
 	returnUrl, _ := url.Parse(paymentSiteOrigin(c) + paymentDonePath(tradeNo))
-	gateway, supported := operation_setting.GetEpayRouting().Gateway(tradeNo, req.PaymentMethod, req.Amount, operation_setting.IsCustomTopUp(req.Amount, req.CustomAmount))
+	paymentAmount := strconv.FormatFloat(payMoney, 'f', 2, 64)
+	gateway, supported := operation_setting.GetEpayRouting().Gateway(tradeNo, req.PaymentMethod, req.Amount, operation_setting.IsCustomTopUp(req.Amount, req.CustomAmount), paymentAmount)
 	if !supported {
 		paymentError(c, common.NewMessage("This payment method is not available for the selected amount"))
 		return
@@ -402,7 +403,7 @@ func RequestEpay(c *gin.Context) {
 		return
 	}
 	logger.LogInfo(c.Request.Context(), common.LogText("Epay top-up order created user_id=%d trade_no=%s payment_method=%s amount=%d money=%.2f", id, tradeNo, req.PaymentMethod, req.Amount, payMoney))
-	order := epayQROrder{OrderID: tradeNo, Kind: "topup", Amount: strconv.FormatFloat(payMoney, 'f', 2, 64), Currency: "CNY", PaymentMethod: req.PaymentMethod, Status: topUp.Status, gateway: gateway}
+	order := epayQROrder{OrderID: tradeNo, Kind: "topup", Amount: paymentAmount, Currency: "CNY", PaymentMethod: req.PaymentMethod, Status: topUp.Status, gateway: gateway}
 	instruction, err := requestEpayPayment(c.Request.Context(), client, &epay.PurchaseArgs{
 		Type: req.PaymentMethod, ServiceTradeNo: tradeNo, Name: fmt.Sprintf("TUC%d", req.Amount), Money: order.Amount,
 		Device: epay.PC, NotifyUrl: notifyUrl, ReturnUrl: returnUrl,

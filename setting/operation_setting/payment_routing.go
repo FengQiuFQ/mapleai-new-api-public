@@ -3,12 +3,14 @@ package operation_setting
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/QuantumNous/new-api/common"
+	"github.com/shopspring/decimal"
 )
 
 const EpayRoutingOptionKey = "payment_setting.epay_routing"
@@ -16,14 +18,35 @@ const EpayRoutingOptionKey = "payment_setting.epay_routing"
 // Routing applies only when creating an order. Existing orders retain their
 // gateway, including when the operator switches back to a single gateway.
 type EpayRouting struct {
-	Mode                 string   `json:"mode"`
-	SecondaryWeight      int      `json:"secondary_weight"`
-	SecondaryMethods     []string `json:"secondary_methods"`
-	CustomAmountEnabled  bool     `json:"custom_amount_enabled"`
-	CustomAmountMin      int64    `json:"custom_amount_min"`
-	CustomAmountMax      int64    `json:"custom_amount_max"`
-	CustomRouteThreshold int64    `json:"custom_route_threshold"`
-	CustomRouteGateway   string   `json:"custom_route_gateway"`
+	Mode                 string                     `json:"mode"`
+	SecondaryWeight      int                        `json:"secondary_weight"`
+	SecondaryMethods     []string                   `json:"secondary_methods"`
+	CustomAmountEnabled  bool                       `json:"custom_amount_enabled"`
+	CustomAmountMin      int64                      `json:"custom_amount_min"`
+	CustomAmountMax      int64                      `json:"custom_amount_max"`
+	CustomRouteThreshold int64                      `json:"custom_route_threshold"`
+	CustomRouteGateway   string                     `json:"custom_route_gateway"`
+	MethodRoutes         map[string]EpayMethodRoute `json:"method_routes,omitempty"`
+}
+
+type EpayMethodRoute struct {
+	Mode                 string `json:"mode"`
+	LargeAmountThreshold int64  `json:"large_amount_threshold"`
+	LargeAmountGateway   string `json:"large_amount_gateway"`
+}
+
+// Replace method overrides when a saved option is reloaded, including an empty
+// map. Decode into an independent value so failed validation cannot change it.
+func (r *EpayRouting) UnmarshalJSON(data []byte) error {
+	type routingJSON EpayRouting
+	next := routingJSON(*r)
+	next.MethodRoutes = nil
+	next.SecondaryMethods = slices.Clone(r.SecondaryMethods)
+	if err := common.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	*r = EpayRouting(next)
+	return nil
 }
 
 func DefaultEpayRouting() EpayRouting {
@@ -37,6 +60,7 @@ func GetEpayRouting() EpayRouting {
 	defer common.OptionMapRWMutex.RUnlock()
 	routing := paymentSetting.EpayRouting
 	routing.SecondaryMethods = slices.Clone(routing.SecondaryMethods)
+	routing.MethodRoutes = maps.Clone(routing.MethodRoutes)
 	return routing
 }
 
@@ -56,9 +80,24 @@ func IsCustomTopUp(amount int64, explicitlyCustom bool) bool {
 
 // Gateway uses the server-generated order ID for a stable weighted assignment
 // across replicas. Unsupported methods are never sent to another merchant.
-func (r EpayRouting) Gateway(orderID, method string, amount int64, custom bool) (string, bool) {
+func (r EpayRouting) Gateway(orderID, method string, amount int64, custom bool, money string) (string, bool) {
 	secondarySupports := slices.Contains(r.SecondaryMethods, method)
-	switch r.Mode {
+	rule := r.MethodRoutes[method]
+	if rule.LargeAmountGateway != "" {
+		paidAmount, err := decimal.NewFromString(money)
+		if err != nil || !paidAmount.IsPositive() {
+			return "", false
+		}
+		if paidAmount.GreaterThan(decimal.NewFromInt(rule.LargeAmountThreshold)) {
+			return rule.LargeAmountGateway, rule.LargeAmountGateway == "primary" || secondarySupports
+		}
+	}
+	mode := r.Mode
+	if rule.Mode != "" {
+		mode = rule.Mode
+		custom = false
+	}
+	switch mode {
 	case "primary":
 		return "primary", true
 	case "secondary":
@@ -149,6 +188,26 @@ func ValidateEpayRoutingOption(key, value string) error {
 			return invalid
 		}
 	}
+	needsSecondary := routing.Mode == "split" || routing.Mode == "secondary"
+	needsPrimary := routing.Mode == "split"
+	if len(routing.MethodRoutes) > 3 {
+		return invalid
+	}
+	for method, rule := range routing.MethodRoutes {
+		if !slices.Contains([]string{"alipay", "wxpay", "usdt"}, method) ||
+			!slices.Contains([]string{"", "primary", "secondary", "split"}, rule.Mode) ||
+			!slices.Contains([]string{"", "primary", "secondary"}, rule.LargeAmountGateway) ||
+			rule.LargeAmountThreshold < 0 || rule.LargeAmountThreshold > common.MaxWalletQuota {
+			return invalid
+		}
+		needsPrimary = needsPrimary || rule.Mode == "split"
+		if rule.Mode == "secondary" || rule.Mode == "split" || rule.LargeAmountGateway == "secondary" {
+			if !slices.Contains(routing.SecondaryMethods, method) {
+				return invalid
+			}
+			needsSecondary = true
+		}
+	}
 	if address != "" {
 		u, err := url.Parse(address)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -165,12 +224,12 @@ func ValidateEpayRoutingOption(key, value string) error {
 			return common.NewMessage("The Epay platform public key is missing or invalid")
 		}
 	}
-	if routing.Mode == "split" || routing.Mode == "secondary" {
+	if needsSecondary {
 		if address == "" || id == "" || privateKey == "" || publicKey == "" || len(routing.SecondaryMethods) == 0 {
 			return invalid
 		}
 	}
-	if routing.Mode == "split" && (primaryAddress == "" || primaryID == "") {
+	if needsPrimary && (primaryAddress == "" || primaryID == "") {
 		return invalid
 	}
 	return nil

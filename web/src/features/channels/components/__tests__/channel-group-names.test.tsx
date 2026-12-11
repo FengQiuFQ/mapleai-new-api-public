@@ -75,7 +75,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function Fixture(props: { card: boolean; masked?: boolean }) {
+function Fixture(props: { card: boolean; masked?: boolean; group?: string }) {
   const { setSensitiveVisible } = useChannels()
   useEffect(
     () => setSensitiveVisible(!props.masked),
@@ -85,7 +85,7 @@ function Fixture(props: { card: boolean; masked?: boolean }) {
     (column) => 'accessorKey' in column && column.accessorKey === 'group'
   )
   const table = useReactTable({
-    data: [channel],
+    data: [{ ...channel, group: props.group || channel.group }],
     columns: [
       ...groupColumns,
       { accessorKey: 'name', cell: () => channel.name },
@@ -100,7 +100,7 @@ function Fixture(props: { card: boolean; masked?: boolean }) {
 
 function setup(
   card: boolean,
-  options: { masked?: boolean; readOnly?: boolean } = {}
+  options: { masked?: boolean; readOnly?: boolean; group?: string } = {}
 ) {
   useAuthStore.getState().auth.setUser({
     id: 2,
@@ -121,11 +121,37 @@ function setup(
   return render(
     <QueryClientProvider client={client}>
       <ChannelsProvider>
-        <Fixture card={card} masked={options.masked} />
+        <Fixture card={card} masked={options.masked} group={options.group} />
       </ChannelsProvider>
     </QueryClientProvider>
   )
 }
+
+test('the third table group opens a persistent editor without an overflow tooltip', async () => {
+  setup(false, { group: 'first,second,third' })
+  const catalog = {
+    ...initialCatalog,
+    groups: ['first', 'second', 'third'].map((value) => ({
+      ...initialCatalog.groups[0],
+      value,
+      label: `Public ${value}`,
+    })),
+  }
+  vi.mocked(api.get).mockResolvedValue({
+    data: { success: true, data: catalog },
+  })
+  act(() =>
+    client.setQueryData(['group-catalog'], { success: true, data: catalog })
+  )
+  const trigger = await screen.findByRole('button', {
+    name: 'Edit public group Public third',
+  })
+  fireEvent.click(trigger)
+  const input = await screen.findByLabelText('Display name')
+  fireEvent.change(input, { target: { value: 'Updated third' } })
+  fireEvent.pointerLeave(trigger)
+  expect(screen.getByLabelText('Display name')).toHaveValue('Updated third')
+})
 
 test.each([false, true])(
   'channel %s uses the current public group name instead of its routing key',

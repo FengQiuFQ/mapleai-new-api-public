@@ -36,6 +36,7 @@ const routing = {
   custom_amount_max: 120,
   custom_route_threshold: 10,
   custom_route_gateway: 'secondary',
+  method_routes: {},
 }
 const settings = {
   'payment_setting.epay_routing': JSON.stringify(routing),
@@ -58,6 +59,51 @@ function Fixture() {
 afterEach(() => vi.restoreAllMocks())
 
 describe('payment routing administration', () => {
+  it('saves independent USDT and large Alipay routes while keeping WeChat on normal routing', async () => {
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const actor = userEvent.setup()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Fixture />
+      </QueryClientProvider>
+    )
+    await actor.click(screen.getByRole('combobox', { name: 'USDT gateway' }))
+    await actor.click(
+      screen.getByRole('option', { name: 'Primary gateway only' })
+    )
+    await actor.click(
+      screen.getByRole('combobox', { name: 'Alipay large payment gateway' })
+    )
+    await actor.click(screen.getByRole('option', { name: 'Primary gateway' }))
+    await actor.clear(
+      screen.getByLabelText('Alipay large payment threshold (CNY)')
+    )
+    await actor.type(
+      screen.getByLabelText('Alipay large payment threshold (CNY)'),
+      '10'
+    )
+    expect(
+      screen.getByRole('combobox', { name: 'WeChat Pay gateway' })
+    ).toHaveTextContent('Follow normal routing')
+    await actor.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    const saved = put.mock.calls[0][1] as { key: string; value: string }
+    expect(JSON.parse(saved.value).method_routes).toEqual({
+      usdt: {
+        mode: 'primary',
+        large_amount_threshold: 0,
+        large_amount_gateway: '',
+      },
+      alipay: {
+        mode: '',
+        large_amount_threshold: 10,
+        large_amount_gateway: 'primary',
+      },
+    })
+  })
+
   it('switches to one gateway and saves a custom cap without clearing the private key', async () => {
     const put = vi
       .spyOn(api, 'put')
