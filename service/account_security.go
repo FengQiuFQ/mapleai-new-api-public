@@ -121,6 +121,8 @@ func RenderAccountEmail(lang string, message common.EmailTemplate, subsiteIDs ..
 	message.Brand = brand
 	message.BannerURL = strings.TrimRight(system_setting.ServerAddress, "/") + "/maple-mail-banner.png"
 	message.CodeLabel = i18n.Translate(lang, i18n.MsgEmailCodeLabel)
-	message.Footer = i18n.Translate(lang, i18n.MsgEmailAutomatedFooter, map[string]any{"SystemName": brand})
+	if message.Footer == "" {
+		message.Footer = i18n.Translate(lang, i18n.MsgEmailAutomatedFooter, map[string]any{"SystemName": brand})
+	}
 	return common.RenderEmailTemplate(message)
 }

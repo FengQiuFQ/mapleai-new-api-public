@@ -44,7 +44,7 @@ describe('post-first-token output rate', () => {
       </>
     )
     expect(screen.getAllByText('90 t/s')).toHaveLength(2)
-    expect(screen.getByText('After first token')).toBeTruthy()
+    expect(screen.getByText('Token rate')).toBeTruthy()
   })
 
   it('prefers precise recorded milliseconds to rounded legacy seconds', () => {
@@ -96,7 +96,7 @@ describe('post-first-token output rate', () => {
         useTimeSec={2}
       />
     )
-    expect(screen.queryByText('After first token')).toBeNull()
+    expect(screen.queryByText('Token rate')).toBeNull()
   })
 
   it('does not show a made-up speed without a valid first token', () => {

@@ -140,7 +140,17 @@ export function GroupCatalogManager(
       row.order <= 100000 &&
       (row.ratio === undefined ||
         (Number.isFinite(row.ratio) && row.ratio >= 0)) &&
-      (!row.free_fast_enabled || getFreeFastWindow(row, Date.now()) !== null)
+      (!row.free_fast_enabled || getFreeFastWindow(row, Date.now()) !== null) &&
+      (!row.cyber_policy ||
+        (Number.isInteger(row.cyber_policy.ban_threshold) &&
+          row.cyber_policy.ban_threshold >= 1 &&
+          row.cyber_policy.ban_threshold <= 10000 &&
+          Number.isInteger(row.cyber_policy.window_minutes) &&
+          row.cyber_policy.window_minutes >= 1 &&
+          row.cyber_policy.window_minutes <= 43200 &&
+          Number.isInteger(row.cyber_policy.notify_every) &&
+          row.cyber_policy.notify_every >= 0 &&
+          row.cyber_policy.notify_every <= 10000))
   )
   const term = search.trim().toLowerCase()
   const matches = (document?.groups ?? []).filter((row) =>

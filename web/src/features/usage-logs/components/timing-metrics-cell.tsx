@@ -171,7 +171,7 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
           )}
         >
           <span className='text-muted-foreground shrink-0'>
-            {t('After first token')}
+            {t('Token rate')}
           </span>
           <span className='text-info text-right tabular-nums'>
             {formatNumber(generationRate, locale)} t/s

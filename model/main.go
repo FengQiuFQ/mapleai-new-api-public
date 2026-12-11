@@ -413,6 +413,7 @@ func migrateDB() error {
 		SmallRequestMigrationModels(),
 		ServiceStatusMigrationModels(),
 		ChannelQualityMigrationModels(),
+		{&CyberPolicyEvent{}},
 		ChannelProbeMigrationModels(),
 		OpsIncidentMigrationModels(),
 		BatchUpdateReceiptMigrationModels(),

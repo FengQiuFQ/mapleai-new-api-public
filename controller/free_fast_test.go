@@ -18,10 +18,38 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	appTypes "github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCyberPolicyCatalogRejectsInvalidSettings(t *testing.T) {
+	setupSecurityEnrollmentTest(t)
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	preserveGroupCatalog(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Option{}, &model.Channel{}, &model.User{}, &model.AuditLog{}, &model.SystemTask{}))
+	for _, policy := range []appTypes.CyberPolicySettings{
+		{Enabled: true, BanThreshold: 0, WindowMinutes: 1440},
+		{Enabled: true, BanThreshold: 10001, WindowMinutes: 1440},
+		{Enabled: true, BanThreshold: 5, WindowMinutes: 0},
+		{Enabled: true, BanThreshold: 5, WindowMinutes: 43201},
+		{Enabled: true, BanThreshold: 5, WindowMinutes: 1440, NotifyEvery: -1},
+		{Enabled: true, BanThreshold: 5, WindowMinutes: 1440, NotifyEvery: 10001},
+	} {
+		document := currentGroupCatalog()
+		for index := range document.Groups {
+			if document.Groups[index].Value == "default" {
+				document.Groups[index].CyberPolicy = &policy
+			}
+		}
+		ctx, recorder := newAuthenticatedContext(t, http.MethodPut, "/api/channel/group-catalog", document, 1)
+		UpdateGroupCatalog(ctx)
+		require.Equal(t, http.StatusBadRequest, recorder.Code)
+		assert.Nil(t, system_setting.GetGroupDisplay("default").CyberPolicy)
+		assert.Equal(t, document.Revision, currentGroupCatalog().Revision, "invalid policies leave the saved catalog unchanged")
+	}
+}
 
 func TestFreeFastCatalogPreservesLegacyFieldsAndHidesChannelIDs(t *testing.T) {
 	setupSecurityEnrollmentTest(t)
@@ -31,7 +59,7 @@ func TestFreeFastCatalogPreservesLegacyFieldsAndHidesChannelIDs(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&model.Option{}, &model.Channel{}, &model.User{}, &model.AuditLog{}, &model.SystemTask{}))
 	require.NoError(t, db.Create(&model.Channel{Id: 11, Name: "Standard route", Group: "default", Key: "private-fixture"}).Error)
 	require.NoError(t, db.Create(&model.Channel{Id: 12, Name: "Other route", Group: "vip"}).Error)
-	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"default":{"platform":"openai","label":"Standard","free_fast_enabled":true,"free_fast_channel_ids":[11]}}`}))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"default":{"platform":"openai","label":"Standard","free_fast_enabled":true,"free_fast_channel_ids":[11],"cyber_policy":{"enabled":true,"ban_threshold":5,"window_minutes":1440,"notify_every":1,"notify_on_ban":true}}}`}))
 	ctx, recorder := newAuthenticatedContext(t, http.MethodGet, "/api/channel/group-catalog", nil, 1)
 	GetGroupCatalog(ctx)
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
@@ -49,6 +77,8 @@ func TestFreeFastCatalogPreservesLegacyFieldsAndHidesChannelIDs(t *testing.T) {
 	ctx, _ = gin.CreateTestContext(recorder)
 	GetUserGroups(ctx)
 	assert.NotContains(t, recorder.Body.String(), "free_fast_channel_ids")
+	assert.NotContains(t, recorder.Body.String(), "cyber_policy")
+	assert.NotContains(t, recorder.Body.String(), "ban_threshold")
 	var groups struct {
 		Data map[string]map[string]any `json:"data"`
 	}
@@ -63,7 +93,7 @@ func TestFreeFastCatalogPreservesLegacyFieldsAndHidesChannelIDs(t *testing.T) {
 	require.NoError(t, common.Unmarshal(encoded, &legacy))
 	for _, raw := range legacy["groups"].([]any) {
 		row := raw.(map[string]any)
-		for _, field := range []string{"free_fast_enabled", "free_fast_start_time", "free_fast_end_time", "free_fast_channel_ids"} {
+		for _, field := range []string{"free_fast_enabled", "free_fast_start_time", "free_fast_end_time", "free_fast_channel_ids", "cyber_policy"} {
 			delete(row, field)
 		}
 	}
@@ -73,6 +103,9 @@ func TestFreeFastCatalogPreservesLegacyFieldsAndHidesChannelIDs(t *testing.T) {
 	display := system_setting.GetGroupDisplay("default")
 	assert.True(t, display.FreeFastEnabled)
 	assert.Equal(t, []int{11}, display.FreeFastChannelIDs)
+	require.NotNil(t, display.CyberPolicy)
+	assert.True(t, display.CyberPolicy.Enabled, "legacy catalog saves preserve private enforcement settings")
+	assert.Equal(t, 5, display.CyberPolicy.BanThreshold)
 
 	document := currentGroupCatalog()
 	document.Groups[0].FreeFastEnabled = false

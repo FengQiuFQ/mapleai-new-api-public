@@ -573,6 +573,7 @@ func mapleWithRequestID(c *gin.Context, message string) string {
 // started, or a WebSocket error event. The raw error was logged by the
 // caller; nothing of it reaches the client except a clean caller-fault detail.
 func MapleWriteRelayError(c *gin.Context, format types.RelayFormat, ws *websocket.Conn, err *types.NewAPIError) {
+	ObserveCyberPolicyRelayError(c, err)
 	pub := MapleClassifyRelayError(err)
 	message := mapleWithRequestID(c, pub.Message)
 	if !c.Writer.Written() && (pub.Status == http.StatusTooManyRequests || pub.Status == http.StatusServiceUnavailable) && c.Writer.Header().Get("Retry-After") == "" {
@@ -1033,6 +1034,7 @@ func MapleGuardWSMessage(c *gin.Context, message []byte) []byte {
 	if len(message) == 0 {
 		return message
 	}
+	ObserveCyberPolicyPayload(c, message)
 	if mapleIsErrorFrame(message) {
 		rewritten, _ := mapleRewriteErrorEvent(c, message)
 		return rewritten

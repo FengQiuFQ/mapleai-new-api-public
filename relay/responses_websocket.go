@@ -509,6 +509,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						}
 						continue
 					}
+					service.ObserveCyberPolicyPayload(c, incoming.body)
 					if accepted {
 						if rejection.Error != nil {
 							code := ""
@@ -538,6 +539,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					}
 					return rejected
 				}
+				service.ObserveCyberPolicyPayload(c, incoming.body)
 				if strings.HasPrefix(event.Type, "response.") {
 					if !accepted {
 						// Like HTTP, bind the session only once upstream accepted the request.
