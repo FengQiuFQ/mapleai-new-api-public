@@ -209,6 +209,12 @@ func PutAppSyncItem(ctx context.Context, userID, subsiteID int, kind, id string,
 		if item.Rev != baseRev {
 			return ErrAppSyncConflict
 		}
+		// A never-synced deletion has no revision to propagate. Keep saved
+		// tombstones for stale-write checks after a real deletion.
+		if deleted && errors.Is(err, gorm.ErrRecordNotFound) {
+			item.Deleted = true
+			return nil
+		}
 		used := state.UsedBytes - item.Size + size
 		if used > state.QuotaBytes && used > state.UsedBytes {
 			return ErrAppSyncQuota

@@ -268,6 +268,29 @@ func TestAppSyncDatabaseMatrix(t *testing.T) {
 				otherPage = appSyncResponseData[model.AppSyncPage](t, other.call(t, http.StatusOK, http.MethodGet, "/items", nil))
 				assert.Empty(t, otherPage.Items, "body owner fields must not select another account")
 			})
+			t.Run("absent_delete_is_read_only", func(t *testing.T) {
+				client := f.client(t, 0)
+				client.enable(t)
+				before := appSyncResponseData[model.AppSyncPage](t, client.call(t, http.StatusOK, http.MethodGet, "/items", nil))
+				var original model.AppSyncState
+				require.NoError(t, f.db.Where("user_id = ? AND subsite_id = ?", client.user.Id, 0).First(&original).Error)
+				for _, id := range []string{"never-synced", "never-synced", "another-absent"} {
+					item := client.put(t, http.StatusOK, "conversation", id, 0, "", true)
+					assert.Equal(t, id, item.ItemID)
+					assert.True(t, item.Deleted)
+					assert.Zero(t, item.Rev)
+				}
+				client.put(t, http.StatusConflict, "conversation", "stale-absent", 1, "", true)
+				var rows int64
+				require.NoError(t, f.db.Model(&model.AppSyncItem{}).Where("user_id = ? AND subsite_id = ?", client.user.Id, 0).Count(&rows).Error)
+				assert.Zero(t, rows)
+				var unchanged model.AppSyncState
+				require.NoError(t, f.db.Where("user_id = ? AND subsite_id = ?", client.user.Id, 0).First(&unchanged).Error)
+				assert.Equal(t, original, unchanged)
+				after := appSyncResponseData[model.AppSyncPage](t, client.call(t, http.StatusOK, http.MethodGet, "/items?since="+before.Cursor, nil))
+				assert.Empty(t, after.Items)
+				assert.Equal(t, before.Cursor, after.Cursor)
+			})
 			t.Run("revision_pagination_and_tombstone", func(t *testing.T) {
 				client := f.client(t, 0)
 				client.enable(t)
@@ -307,6 +330,8 @@ func TestAppSyncDatabaseMatrix(t *testing.T) {
 				assert.Zero(t, deleted.Size)
 				assert.Empty(t, deleted.Blob)
 				client.put(t, http.StatusConflict, "conversation", "b", b.Rev, "cmV2aXZl", false)
+				replayed := client.put(t, http.StatusConflict, "conversation", "b", b.Rev, "", true)
+				assert.Equal(t, deleted, replayed, "a saved tombstone still rejects an earlier revision")
 				next := appSyncResponseData[model.AppSyncPage](t, client.call(t, http.StatusOK, http.MethodGet, "/items?kind=conversation&since="+first.Cursor+"&limit=200", nil))
 				require.Len(t, next.Items, 3)
 				assert.Equal(t, "a", next.Items[0].ItemID)

@@ -116,6 +116,12 @@ def tool_main(tool, args):
             return 1
         if args[1] == "new-api" and state["image"] == NEW and state.get("health_fail"):
             return 1
+        if args[1] == "new-api" and args[-1].endswith("/api/readyz"):
+            status = state.get("readiness_status", {}).get(state["image"], 200)
+            if status != 200:
+                print(f"  HTTP/1.1 {status} Unavailable", file=sys.stderr)
+                print('{"success":false}')
+                return 1
         print('{"success":true}')
     elif args[0] in ("rm", "logs", "ps"):
         pass
@@ -294,6 +300,64 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT value FROM payload ORDER BY rowid DESC LIMIT 1").fetchone()[0], "post-release")
         self.assertEqual(self.state()["image"], NEW)
         self.assertFalse((record / "rolled-back").exists())
+
+    def test_shutdown_uses_running_budget_and_target_health_is_dependency_aware(self):
+        # Empty values have the same default as common.GetEnvOrDefault.
+        self.write_state(self.state() | {"env": self.env | {"SHUTDOWN_TIMEOUT_SECONDS": ""}})
+        self.target["services"]["new-api"]["environment"]["SHUTDOWN_TIMEOUT_SECONDS"] = "45"
+        self.target_path.write_text(json.dumps(self.target).replace('$', '$$'))
+        result = self.release()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target = json.loads((self.record() / "target.compose.json").read_text())['services']['new-api']
+        self.assertEqual(target['stop_grace_period'], '105s')
+        self.assertIn('/api/readyz', target['healthcheck']['test'][1])
+        rollback = json.loads((self.record() / "rollback.compose.json").read_text())['services']['new-api']
+        self.assertNotIn('healthcheck', rollback)
+        self.assertNotIn('stop_grace_period', rollback)
+        self.assertEqual(self.run_script('mapleai-rollback.sh', self.record().name).returncode, 0)
+        calls = [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
+        stops = [args[args.index('--timeout') + 1] for args in calls if args[:2] == ['docker', 'compose'] and 'stop' in args]
+        self.assertEqual(stops, ['255', '105'])
+        health = [args[-1] for args in calls if args[:2] == ['docker', 'exec'] and 'wget' in args]
+        self.assertTrue(health and all(url.endswith('/api/readyz') for url in health))
+
+    def test_legacy_rollback_falls_back_only_on_missing_route(self):
+        self.assertEqual(self.release().returncode, 0)
+        self.write_state(self.state() | {'readiness_status': {OLD: 404}})
+        restored = self.run_script('mapleai-rollback.sh', self.record().name)
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        calls = [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
+        self.assertTrue(any(args[0] == 'sqlite3' and pathlib.Path(native(args[1])).resolve() == self.db.resolve() and args[-1] == 'SELECT 1;' for args in calls))
+        self.assertTrue(any(args[:2] == ['docker', 'exec'] and args[-1].endswith('/api/status') for args in calls))
+
+    def test_readiness_failure_cannot_fall_back_to_public_status(self):
+        self.assertEqual(self.release().returncode, 0)
+        self.write_state(self.state() | {'readiness_status': {OLD: 503}})
+        restored = self.run_script('mapleai-rollback.sh', self.record().name)
+        self.assertNotEqual(restored.returncode, 0)
+        self.assertFalse((self.record() / 'rolled-back').exists())
+        calls = [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
+        self.assertFalse(any(args[:2] == ['docker', 'exec'] and args[-1].endswith('/api/status') for args in calls))
+
+    def test_postgres_log_review_changes_only_selected_service_and_never_overwrites(self):
+        config = self.config | {'services': self.config['services'] | {
+            'database': {'image': 'mirror.example/library/postgres:16.16', 'environment': {'POSTGRES_PASSWORD': SECRET}, 'volumes': ['data:/var/lib/postgresql/data']}}}
+        source, output = self.root / 'postgres.json', self.root / 'review.json'
+        source.write_text(json.dumps(config))
+        script = HERE.parents[1] / 'prepare-postgres-log-rotation.py'
+        prepared = subprocess.run([sys.executable, str(script), str(source), str(output)], capture_output=True, text=True)
+        self.assertEqual(prepared.returncode, 0, prepared.stderr)
+        target = json.loads(output.read_text().replace('$$', '$'))
+        self.assertEqual(target['services']['database'].pop('logging'), {'driver': 'json-file', 'options': {'max-size': '20m', 'max-file': '3'}})
+        self.assertEqual(target, config)
+        self.assertEqual(json.loads(source.read_text()), config)
+        self.assertNotIn(SECRET, prepared.stdout + prepared.stderr)
+        previous = output.read_bytes()
+        repeated = subprocess.run([sys.executable, str(script), str(source), str(output)], capture_output=True, text=True)
+        self.assertNotEqual(repeated.returncode, 0)
+        self.assertEqual(output.read_bytes(), previous)
+        if os.name != 'nt':
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ services:
     image: calciumion/new-api:latest
     container_name: new-api
     restart: always
+    stop_grace_period: 255s # Two 120-second application shutdown stages plus exit margin
     command: --log-dir /app/logs
     ports:
       - "3000:3000"
@@ -62,7 +63,7 @@ services:
     networks:
       - new-api-network
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -o '\"success\":\\s*true' || exit 1"]
+      test: ["CMD-SHELL", "wget -q -T 3 -O - http://127.0.0.1:3000/api/readyz | grep -Eq '\"success\"[[:space:]]*:[[:space:]]*true'"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -79,6 +80,11 @@ services:
     image: postgres:15
     container_name: postgres
     restart: always
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
     environment:
       POSTGRES_USER: root
       POSTGRES_PASSWORD: 123456  # ⚠️ IMPORTANT: Change this password in production!

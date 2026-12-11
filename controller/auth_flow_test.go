@@ -373,6 +373,101 @@ func TestLoginInvalidCredentialsReturnUniformUnauthorizedWithoutChallenge(t *tes
 	}
 }
 
+func TestPasswordLoginFailureBudgetFollowsAccountAcrossIPAndAliases(t *testing.T) {
+	user, _ := setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.Model(user).Update("email", "login-budget@example.com").Error)
+	previous := common.PasswordLoginEnabled
+	common.PasswordLoginEnabled = true
+	t.Cleanup(func() { common.PasswordLoginEnabled = previous })
+	router := gin.New()
+	router.POST("/api/user/login", Login)
+	aliases := []string{user.Username, "login-budget@example.com", "LOGIN-BUDGET@EXAMPLE.COM", " " + user.Username + " ", " Login-Budget@Example.Com "}
+	for index, alias := range aliases {
+		body, err := common.Marshal(map[string]string{"username": alias, "password": "incorrect-password"})
+		require.NoError(t, err)
+		request := httptest.NewRequest("POST", "/api/user/login", strings.NewReader(string(body)))
+		request.RemoteAddr = fmt.Sprintf("192.0.2.%d:10000", index+1)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		require.Equal(t, http.StatusUnauthorized, response.Code)
+	}
+	response := securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"enrollment-password"}`, "", service.AuthIdentity{}, Login)
+	assert.Equal(t, http.StatusUnauthorized, response.Code, "rotating IP and username/email aliases must not reset the account budget")
+	assert.Contains(t, response.Body.String(), `"code":"AUTH_INVALID_CREDENTIALS"`)
+	assert.NotContains(t, response.Body.String(), "access_token")
+	assert.Empty(t, response.Header().Values("Set-Cookie"))
+	count, err := model.CountActiveUserSessions(user.Id, time.Now().Unix())
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count)
+	other := &model.User{Username: "budget-other", Password: user.Password, AffCode: "budget-other", Status: common.UserStatusEnabled, Role: common.RoleCommonUser, Group: "default", AuthVersion: 1}
+	require.NoError(t, model.DB.Create(other).Error)
+	response = securityEnrollmentRequest("POST", "/api/user/login", `{"username":"budget-other","password":"enrollment-password"}`, "", service.AuthIdentity{}, Login)
+	assert.Contains(t, response.Body.String(), "access_token", "a different account must remain usable")
+}
+
+func TestPasswordLoginBudgetClearsOnlyAfterMFAIssuesSession(t *testing.T) {
+	user, _ := setupSecurityEnrollmentTest(t)
+	previous := common.PasswordLoginEnabled
+	common.PasswordLoginEnabled = true
+	t.Cleanup(func() { common.PasswordLoginEnabled = previous })
+	factor := &model.TwoFA{UserId: user.Id, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true}
+	require.NoError(t, model.DB.Create(factor).Error)
+	for range 4 {
+		response := securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"incorrect-password"}`, "", service.AuthIdentity{}, Login)
+		require.Equal(t, http.StatusUnauthorized, response.Code)
+	}
+	response := securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"enrollment-password"}`, "", service.AuthIdentity{}, Login)
+	var pending struct {
+		Data service.LoginChallenge `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &pending))
+	require.NotEmpty(t, pending.Data.FlowToken)
+	assert.Empty(t, response.Header().Values("Set-Cookie"))
+	code, err := totp.GenerateCode(factor.Secret, time.Now())
+	require.NoError(t, err)
+	wrong := "000000"
+	if wrong == code {
+		wrong = "111111"
+	}
+	body, err := common.Marshal(map[string]string{"flow_token": pending.Data.FlowToken, "code": wrong})
+	require.NoError(t, err)
+	failedMFA := securityEnrollmentRequest("POST", "/api/user/login/verify", string(body), "", service.AuthIdentity{}, VerifyLogin)
+	assert.NotContains(t, failedMFA.Body.String(), "access_token")
+	response = securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"incorrect-password"}`, "", service.AuthIdentity{}, Login)
+	require.Equal(t, http.StatusUnauthorized, response.Code)
+	response = securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"enrollment-password"}`, "", service.AuthIdentity{}, Login)
+	assert.Equal(t, http.StatusUnauthorized, response.Code, "neither the correct primary password nor failed MFA may clear earlier failures")
+	body, err = common.Marshal(map[string]string{"flow_token": pending.Data.FlowToken, "code": code})
+	require.NoError(t, err)
+	completed := securityEnrollmentRequest("POST", "/api/user/login/verify", string(body), "", service.AuthIdentity{}, VerifyLogin)
+	require.Contains(t, completed.Body.String(), "access_token")
+	require.NotEmpty(t, completed.Header().Values("Set-Cookie"))
+	for range 4 {
+		response = securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"incorrect-password"}`, "", service.AuthIdentity{}, Login)
+		require.Equal(t, http.StatusUnauthorized, response.Code)
+	}
+	response = securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"enrollment-password"}`, "", service.AuthIdentity{}, Login)
+	assert.Contains(t, response.Body.String(), `"require_verification":true`, "a final authenticated session must clear the previous failure budget")
+}
+
+func TestPasswordLoginBudgetDoesNotCountDatabaseErrors(t *testing.T) {
+	_, _ = setupSecurityEnrollmentTest(t)
+	previous := common.PasswordLoginEnabled
+	common.PasswordLoginEnabled = true
+	t.Cleanup(func() { common.PasswordLoginEnabled = previous })
+	require.NoError(t, model.DB.Callback().Query().Before("gorm:query").Register("password_budget_database_failure", func(tx *gorm.DB) {
+		tx.AddError(errors.New("credential database unavailable"))
+	}))
+	t.Cleanup(func() { _ = model.DB.Callback().Query().Remove("password_budget_database_failure") })
+	for range 5 {
+		response := securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"enrollment-password"}`, "", service.AuthIdentity{}, Login)
+		require.Contains(t, response.Body.String(), `"code":"AUTH_INTERNAL_ERROR"`)
+	}
+	require.NoError(t, model.DB.Callback().Query().Remove("password_budget_database_failure"))
+	response := securityEnrollmentRequest("POST", "/api/user/login", `{"username":"enrollment-user","password":"enrollment-password"}`, "", service.AuthIdentity{}, Login)
+	assert.Contains(t, response.Body.String(), "access_token", "database errors must release pending work without locking an account")
+}
+
 type boundLoginOAuthProvider struct {
 	authFlowTestOAuthProvider
 	userID int

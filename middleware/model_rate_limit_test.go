@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -27,7 +29,10 @@ func TestModelRedisRateLimitUsesUTCRegardlessOfLocalTimezone(t *testing.T) {
 
 	ctx := context.Background()
 	recordKey := "rateLimit:model-utc-record"
-	recordRedisRequest(ctx, redisClient, recordKey, 2)
+	reservation, err := reserveRedisModelSuccess(ctx, redisClient, recordKey, 2, 60)
+	require.NoError(t, err)
+	require.NotNil(t, reservation)
+	reservation.Complete(true)
 	recorded, err := redisClient.LIndex(ctx, recordKey, 0).Result()
 	require.NoError(t, err)
 	recordedAt, err := time.Parse(modelRateLimitTimeFormat, recorded)
@@ -38,9 +43,9 @@ func TestModelRedisRateLimitUsesUTCRegardlessOfLocalTimezone(t *testing.T) {
 	withinWindow := time.Now().UTC().Add(-30 * time.Second).Format(modelRateLimitTimeFormat)
 	_, err = redisServer.Push(checkKey, withinWindow, withinWindow)
 	require.NoError(t, err)
-	allowed, err := checkRedisRateLimit(ctx, redisClient, checkKey, 2, 60)
+	reservation, err = reserveRedisModelSuccess(ctx, redisClient, checkKey, 2, 60)
 	require.NoError(t, err)
-	assert.False(t, allowed, "an existing UTC timestamp inside the window must remain limited on a non-UTC host")
+	assert.Nil(t, reservation, "an existing UTC timestamp inside the window must remain limited on a non-UTC host")
 }
 
 var modelRateLimitTestUsers atomic.Int64
@@ -79,31 +84,148 @@ func TestModelRateLimitStreamFailuresDoNotConsumeSuccessLimit(t *testing.T) {
 	}
 }
 
-func TestModelMemoryRateLimitReservesConcurrentSuccessAdmission(t *testing.T) {
+func TestModelRateLimitReservesConcurrentSuccessAdmission(t *testing.T) {
 	require.NoError(t, i18n.Init())
-	subject := strconv.Itoa(7200000 + int(modelRateLimitTestUsers.Add(1)))
-	entered, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	for _, backend := range []string{"memory", "redis"} {
+		t.Run(backend, func(t *testing.T) {
+			subject := strconv.Itoa(7200000 + int(modelRateLimitTestUsers.Add(1)))
+			limiter := memoryRateLimitHandler(subject, 60, 0, 1)
+			if backend == "redis" {
+				useRateLimitMiniRedis(t)
+				limiter = redisRateLimitHandler(subject, 60, 0, 1)
+			}
+			entered, release, finished := make(chan struct{}), make(chan struct{}), make(chan int, 1)
+			router := gin.New()
+			router.GET("/:outcome", limiter, func(c *gin.Context) {
+				if c.Param("outcome") == "failed" {
+					close(entered)
+					<-release
+					status := relaycommon.NewStreamStatus()
+					status.MarkFailed("server_error", "", 0)
+					common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, status)
+				}
+				c.Status(http.StatusOK)
+			})
+			go func() { finished <- performRateLimitRequest(router, "/failed", "127.0.0.1:1000").Code }()
+			<-entered
+			secondStatus := performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code
+			close(release)
+			assert.Equal(t, http.StatusOK, <-finished)
+			assert.Equal(t, http.StatusTooManyRequests, secondStatus)
+			assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
+			assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
+		})
+	}
+}
+
+func TestModelRedisSuccessReservationLifecycle(t *testing.T) {
+	redisServer, client := useRateLimitMiniRedis(t)
+	otherClient := redis.NewClient(client.Options())
+	t.Cleanup(func() { require.NoError(t, otherClient.Close()) })
+	ctx := context.Background()
+	key := "rateLimit:MRRLS:lifecycle"
+
+	first, err := reserveRedisModelSuccess(ctx, client, key, 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, first)
+	blocked, err := reserveRedisModelSuccess(ctx, otherClient, key, 1, 60)
+	require.NoError(t, err)
+	assert.Nil(t, blocked, "another instance must see the in-flight admission")
+	first.Complete(false)
+	first.Complete(true)
+
+	second, err := reserveRedisModelSuccess(ctx, otherClient, key, 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, second, "a failed request must release its slot exactly once")
+	second.Complete(true)
+	second.Complete(false)
+	blocked, err = reserveRedisModelSuccess(ctx, client, key, 1, 60)
+	require.NoError(t, err)
+	assert.Nil(t, blocked, "replaying completion must not refund successful use")
+
+	require.NoError(t, client.Del(ctx, key).Err())
+	legacy := time.Now().UTC().Add(-2 * time.Minute).Format(modelRateLimitTimeFormat)
+	require.NoError(t, client.LPush(ctx, key, legacy).Err())
+	fresh, err := reserveRedisModelSuccess(ctx, client, key, 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, fresh, "expired legacy successes must not consume the new window")
+	t.Cleanup(func() { fresh.Complete(false) })
+
+	redisServer.SetTime(time.Now().Add(modelSuccessReservationLease + time.Second))
+	reclaimed, err := reserveRedisModelSuccess(ctx, otherClient, key, 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, reclaimed, "a terminated process must not strand its lease")
+	fresh.Complete(true)
+	blocked, err = reserveRedisModelSuccess(ctx, client, key, 1, 60)
+	require.NoError(t, err)
+	assert.Nil(t, blocked, "late completion must not release another request's lease")
+	reclaimed.Complete(false)
+}
+
+func TestModelRedisSuccessReservationRenewsLongStreams(t *testing.T) {
+	server, client := useRateLimitMiniRedis(t)
+	now := time.Now()
+	server.SetTime(now)
+	ctx := context.Background()
+	key := "rateLimit:MRRLS:long-stream"
+	reservation, err := reserveRedisModelSuccess(ctx, client, key, 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, reservation)
+	t.Cleanup(func() { reservation.Complete(false) })
+	server.SetTime(now.Add(modelSuccessReservationLease / 2))
+	renewed, err := renewModelSuccessScript.Run(ctx, client, []string{key + ":pending"}, reservation.id, modelSuccessReservationLease.Milliseconds()).Int()
+	require.NoError(t, err)
+	require.Equal(t, 1, renewed)
+	server.SetTime(now.Add(modelSuccessReservationLease + time.Second))
+	blocked, err := reserveRedisModelSuccess(ctx, client, key, 1, 60)
+	require.NoError(t, err)
+	assert.Nil(t, blocked, "a renewed active stream must remain admitted across its window")
+	reservation.Complete(true)
+	blocked, err = reserveRedisModelSuccess(ctx, client, key, 1, 60)
+	require.NoError(t, err)
+	assert.Nil(t, blocked, "stream completion converts its lease to one success")
+}
+
+func TestModelRedisSuccessReservationFailsClosed(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	_, client := useRateLimitMiniRedis(t)
+	require.NoError(t, client.Close())
 	router := gin.New()
-	router.GET("/:outcome", memoryRateLimitHandler(subject, 60, 0, 1), func(c *gin.Context) {
-		if c.Param("outcome") == "failed" {
-			close(entered)
-			<-release
-			status := relaycommon.NewStreamStatus()
-			status.MarkFailed("server_error", "", 0)
-			common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, status)
-		}
-		c.Status(http.StatusOK)
+	router.GET("/", redisRateLimitHandler("redis-unavailable", 60, 0, 1), func(c *gin.Context) {
+		t.Error("business handler must not run when shared admission fails")
 	})
-	go func() {
-		defer close(finished)
-		assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/failed", "127.0.0.1:1000").Code)
-	}()
-	<-entered
-	assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
-	close(release)
-	<-finished
-	assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
-	assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
+	assert.Equal(t, http.StatusInternalServerError, performRateLimitRequest(router, "/", "127.0.0.1:1000").Code)
+}
+
+func TestModelRedisSuccessReservationReleasesAbortedRequests(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	for _, outcome := range []string{"cancelled", "panic"} {
+		t.Run(outcome, func(t *testing.T) {
+			useRateLimitMiniRedis(t)
+			router := gin.New()
+			router.Use(gin.RecoveryWithWriter(io.Discard))
+			router.GET("/:outcome", redisRateLimitHandler("aborted-"+outcome, 60, 0, 1), func(c *gin.Context) {
+				switch c.Param("outcome") {
+				case "cancelled":
+					ctx, cancel := context.WithCancel(c.Request.Context())
+					c.Request = c.Request.WithContext(ctx)
+					cancel()
+					c.Status(http.StatusServiceUnavailable)
+				case "panic":
+					panic("handler failed")
+				default:
+					c.Status(http.StatusOK)
+				}
+			})
+			status := http.StatusServiceUnavailable
+			if outcome == "panic" {
+				status = http.StatusInternalServerError
+			}
+			assert.Equal(t, status, performRateLimitRequest(router, "/"+outcome, "127.0.0.1:1000").Code)
+			assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
+			assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
+		})
+	}
 }
 
 // The memory limiter answers like the Redis limiter: an OpenAI error body

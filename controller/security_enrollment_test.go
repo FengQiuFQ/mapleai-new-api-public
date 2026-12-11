@@ -112,6 +112,7 @@ func setupSecurityEnrollmentTest(t *testing.T) (*model.User, service.AuthIdentit
 	require.NoError(t, err)
 	user := &model.User{Username: "enrollment-user", Password: password, Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1}
 	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, service.ClearPasswordLoginFailures(context.Background(), user.SubsiteID, user.Id))
 	require.NoError(t, model.PublishUserAuthCache(user.Id))
 	bundle, err := service.CreateLoginSession(user.Id, "password", "127.0.0.1", "enrollment-test")
 	require.NoError(t, err)
