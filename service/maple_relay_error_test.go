@@ -89,6 +89,8 @@ func TestCyberPolicyShortRelayCodesCountOnce(t *testing.T) {
 		types.WithOpenAIError(types.OpenAIError{Code: "Cyber", Type: "invalid_request_error"}, http.StatusForbidden),
 		types.WithClaudeError(types.ClaudeError{Type: "CYB"}, http.StatusForbidden),
 		types.WithClaudeError(types.ClaudeError{Type: "Cyber"}, http.StatusForbidden),
+		upstreamError(t, http.StatusForbidden, `{"code":"CYB","message":"private prompt"}`),
+		upstreamError(t, http.StatusForbidden, `{"code":"Cyber","message":"private prompt"}`),
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
@@ -101,8 +103,8 @@ func TestCyberPolicyShortRelayCodesCountOnce(t *testing.T) {
 	}
 	var events []model.CyberPolicyEvent
 	require.NoError(t, db.Order("id").Find(&events).Error)
-	require.Len(t, events, 4)
-	assert.EqualValues(t, 4, events[3].TriggerCount)
+	require.Len(t, events, 6)
+	assert.EqualValues(t, 6, events[5].TriggerCount)
 }
 
 func TestCyberPolicyCountsSelectedRouteOnceAndRevokesAccount(t *testing.T) {
@@ -591,6 +593,21 @@ func TestMapleAppRelayContracts(t *testing.T) {
 		assert.Equal(t, "cyber_policy_violation", pub.wireCode())
 		assert.Equal(t, MapleErrContentBlocked, pub.Code)
 		assert.NotContains(t, pub.Message, "private prompt")
+	}
+	for _, code := range []string{"CYB", "cyb", "cYb", "Cyber", "CYBER"} {
+		for _, body := range []string{
+			`{"code":"` + code + `","message":"private prompt"}`,
+			`{"error":{"code":"` + code + `","message":"private prompt"}}`,
+			`{"error":{"type":"` + code + `","message":"private prompt"}}`,
+		} {
+			apiErr := upstreamError(t, http.StatusForbidden, body)
+			pub := MapleClassifyRelayError(apiErr)
+			assert.Equal(t, strings.ToLower(code), pub.wireCode())
+			assert.Equal(t, MapleErrContentBlocked, pub.Code)
+			assert.False(t, pub.ChannelFault)
+			assert.False(t, ShouldRetryRelayError(nil, apiErr, 4))
+			assert.NotContains(t, pub.Message, "private prompt")
+		}
 	}
 	frame := []byte(`{"type":"error","status":403,"error":{"code":"cyber_policy_violation","message":"private prompt at api.relay-a.test"}}`)
 	guarded := MapleGuardWSMessage(nil, frame)

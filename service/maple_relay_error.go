@@ -153,7 +153,7 @@ var (
 	mapleDecoderTextPattern    = regexp.MustCompile(`(?i)json: |go struct field|\bdto\.|invalid character .* (?:looking for|in |after )|unexpected end of json|unexpected eof|runtime error|nil pointer|goroutine|\.go:\d+`)
 	mapleContentBlockedPattern = regexp.MustCompile(`(?i)content[_ ]?(?:policy|filter|management)|\bsafety\b|moderation|prompt_blocked|sensitive[_ ]words?|\bblocked\b`)
 	mapleAccountTokenPattern   = regexp.MustCompile(`authentication|permission|api_key|apikey|quota|billing|account|unauthori[sz]ed|forbidden|balance|credit|subscription|organization|deactivated|suspended`)
-	mapleCyberCodePattern      = regexp.MustCompile(`^cyber(?:_[a-z0-9]{1,24}){0,3}$`)
+	mapleCyberCodePattern      = regexp.MustCompile(`(?i)^(?:cyb|cyber(?:_[a-z0-9]{1,24}){0,3})$`)
 )
 
 // MapleClassifyRelayError maps a relay error to its public form. It needs no

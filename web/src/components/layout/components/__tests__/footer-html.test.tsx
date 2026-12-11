@@ -48,18 +48,45 @@ test('operator footer HTML keeps its formatting but loses active content', async
   expect(screen.getByText('bad link').getAttribute('href')).toBeNull()
 })
 
-test('the default product brand is MapleAI while the open-source attribution remains visible', async () => {
+test('the default product brand is MapleAI', async () => {
   useSystemConfigStore.getState().setConfig({ systemName: '' })
   await renderFooterWith('')
 
   expect(await screen.findByRole('link', { name: /^MapleAI/ })).toBeVisible()
-  expect(screen.getByRole('link', { name: 'New API' })).toHaveAttribute(
-    'href',
-    'https://github.com/QuantumNous/new-api'
-  )
   expect(
     screen.queryByRole('link', {
       name: 'footer.columns.about.links.aboutProject',
     })
   ).not.toBeInTheDocument()
 })
+
+test.each(['', '<p>Own footer</p>'])(
+  'production footer %s links to the local about page without an upstream product entry',
+  async (footerHtml) => {
+    useSystemConfigStore.getState().setConfig({ demoSiteEnabled: false })
+    await renderFooterWith(footerHtml)
+
+    expect(await screen.findByRole('link', { name: 'About' })).toHaveAttribute(
+      'href',
+      '/about'
+    )
+    expect(
+      screen.queryByRole('link', { name: 'New API' })
+    ).not.toBeInTheDocument()
+  }
+)
+
+test.each(['', '<p>Own footer</p>'])(
+  'demo footer %s retains the original project attribution',
+  async (footerHtml) => {
+    useSystemConfigStore.getState().setConfig({ demoSiteEnabled: true })
+    await renderFooterWith(footerHtml)
+
+    expect(
+      await screen.findByRole('link', { name: 'New API' })
+    ).toHaveAttribute('href', 'https://github.com/QuantumNous/new-api')
+    expect(
+      screen.queryByRole('link', { name: 'About' })
+    ).not.toBeInTheDocument()
+  }
+)
