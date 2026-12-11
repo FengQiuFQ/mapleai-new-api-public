@@ -43,7 +43,7 @@ func (row *groupCatalogRow) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("group ratio must be a number")
 	}
 	value.mediaFields = make(map[string]bool)
-	for _, key := range []string{"image_rate_independent", "image_rate_multiplier", "video_rate_independent", "video_rate_multiplier", "free_fast_enabled", "free_fast_start_time", "free_fast_end_time", "free_fast_channel_ids"} {
+	for _, key := range []string{"image_rate_independent", "image_rate_multiplier", "video_rate_independent", "video_rate_multiplier", "free_fast_enabled", "free_fast_start_time", "free_fast_end_time", "free_fast_channel_ids", "cyber_policy"} {
 		if raw, ok := fields[key]; ok {
 			if (key == "image_rate_independent" || key == "video_rate_independent" || key == "free_fast_enabled") && string(raw) == "null" {
 				return fmt.Errorf("media independent flag must be boolean")
@@ -152,6 +152,9 @@ func UpdateGroupCatalog(c *gin.Context) {
 			}
 		}
 		old := previous[row.Value]
+		if !row.mediaFields["cyber_policy"] {
+			row.CyberPolicy = old.CyberPolicy
+		}
 		if !row.mediaFields["free_fast_enabled"] {
 			row.FreeFastEnabled = old.FreeFastEnabled
 		}
@@ -204,6 +207,10 @@ func UpdateGroupCatalog(c *gin.Context) {
 			break
 		}
 		if err := system_setting.ValidateGroupDisplayFast(row.GroupDisplay); err != nil {
+			valid = false
+			break
+		}
+		if err := system_setting.ValidateGroupCyberPolicy(row.GroupDisplay); err != nil {
 			valid = false
 			break
 		}

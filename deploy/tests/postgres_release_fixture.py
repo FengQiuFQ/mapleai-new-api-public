@@ -60,6 +60,8 @@ def tool_main(tool, args):
     if args[0] == 'inspect' and args[1] == container:
         return subprocess.run([os.environ['MAPLEAI_REAL_DOCKER'], *args]).returncode
     if args[0] == 'inspect':
+        if state.get('absent'):
+            return 1
         if '--format' in args:
             print(str(state['running']).lower() if 'State.Running' in args[-1] else state['image'])
         else:
@@ -78,6 +80,7 @@ def tool_main(tool, args):
             if not state.get('unconfirmed_stop'):
                 state['running'] = False
         elif 'up' in args:
+            state.pop('absent', None)
             assert '--no-deps' in args and '--no-build' in args
             config = json.loads(config.read_text().replace('$$', '$'))
             state['image'] = config['services']['new-api']['image']
@@ -232,6 +235,15 @@ class PostgresReleaseTests(unittest.TestCase):
         self.assertEqual(sql(f"SELECT rolcanlogin FROM pg_roles WHERE rolname='{self.role}'"), 't')
         self.assertTrue((self.record() / 'rolled-back').exists())
         self.assert_private(failed)
+
+    def test_rollback_restores_when_application_container_is_absent(self):
+        result = self.release()
+        self.assertEqual(result.returncode, 0, result.stderr + self.record().joinpath('operations.log').read_text())
+        self.write_state(self.state() | {'absent': True, 'running': False})
+        restored = self.run_script('mapleai-rollback.sh', self.record().name)
+        self.assertEqual(restored.returncode, 0, restored.stderr + self.root.joinpath('state/rollback.log').read_text())
+        self.assertEqual(self.snapshot(), self.original)
+        self.assertEqual(self.state()['image'], OLD)
 
     def test_shadow_failure_never_stops_or_changes_production(self):
         self.write_state(self.state() | {'shadow_fail': True})

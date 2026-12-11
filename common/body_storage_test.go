@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -16,6 +17,51 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type bodyStorageReadFunc func([]byte) (int, error)
+
+func (read bodyStorageReadFunc) Read(p []byte) (int, error) { return read(p) }
+
+func TestUnknownBodySpillsBeforeReadingBeyondMemoryThreshold(t *testing.T) {
+	previous := GetDiskCacheConfig()
+	t.Cleanup(func() { SetDiskCacheConfig(previous) })
+	directory := t.TempDir()
+	SetDiskCacheConfig(DiskCacheConfig{Enabled: true, ThresholdMB: 1, MaxSizeMB: 16, Path: directory})
+	prefix := bytes.Repeat([]byte("p"), (1<<20)+1)
+	remainder := bytes.NewReader([]byte("rest"))
+	reader := io.MultiReader(bytes.NewReader(prefix), bodyStorageReadFunc(func(p []byte) (int, error) {
+		entries, err := os.ReadDir(GetDiskCacheDir())
+		require.NoError(t, err)
+		require.NotEmpty(t, entries, "large unknown bodies must spill before consuming the rest")
+		return remainder.Read(p)
+	}))
+	storage, err := CreateBodyStorageFromReader(reader, -1, 2<<20)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = storage.Close() })
+	require.True(t, storage.IsDisk())
+	actual, err := storage.Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, append(prefix, []byte("rest")...), actual)
+	require.NoError(t, storage.Close())
+	entries, err := os.ReadDir(GetDiskCacheDir())
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+
+	small, err := CreateBodyStorageFromReader(strings.NewReader("small"), -1, 2<<20)
+	require.NoError(t, err)
+	defer small.Close()
+	assert.False(t, small.IsDisk())
+
+	broken := io.MultiReader(bytes.NewReader(prefix), bodyStorageReadFunc(func([]byte) (int, error) {
+		return 0, io.ErrUnexpectedEOF
+	}))
+	brokenStorage, err := CreateBodyStorageFromReader(broken, -1, 2<<20)
+	assert.ErrorIs(t, err, io.ErrUnexpectedEOF, "a consumed input error must not be replayed as an empty fallback")
+	assert.Nil(t, brokenStorage)
+	entries, err = os.ReadDir(GetDiskCacheDir())
+	require.NoError(t, err)
+	assert.Empty(t, entries, "failed incremental intake removes its temporary file")
+}
 
 func TestReplayableBodiesOverOneStorageKeepOwnCursors(t *testing.T) {
 	previous := GetDiskCacheConfig()

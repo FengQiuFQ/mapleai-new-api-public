@@ -56,6 +56,8 @@ def tool_main(tool, args):
     if tool != "docker":
         return 1
     if args[0] == "inspect":
+        if state.get('absent'):
+            return 1
         if "--format" not in args:
             print(json.dumps([{
                 "Image": state["image"], "State": {"Running": state["running"]},
@@ -83,6 +85,7 @@ def tool_main(tool, args):
                 return 0
             state["running"] = False
         elif "up" in args:
+            state.pop('absent', None)
             assert "--no-deps" in args and "--no-build" in args
             config = json.loads(config.read_text().replace("$$", "$"))
             state["image"] = config["services"]["new-api"]["image"]
@@ -321,6 +324,23 @@ class ReleaseTests(unittest.TestCase):
         health = [args[-1] for args in calls if args[:2] == ['docker', 'exec'] and 'wget' in args]
         self.assertTrue(health and all(url.endswith('/api/readyz') for url in health))
 
+    def test_rollback_restores_when_application_container_is_absent(self):
+        self.assertEqual(self.release().returncode, 0)
+        self.write_state(self.state() | {'absent': True, 'running': False})
+        restored = self.run_script('mapleai-rollback.sh', self.record().name)
+        self.assertEqual(restored.returncode, 0, restored.stderr + self.root.joinpath('state/rollback.log').read_text())
+        self.assert_old_database()
+        self.assertEqual(self.state()['image'], OLD)
+
+    def test_existing_sqlite_ignores_stale_postgres_metadata(self):
+        self.assertEqual(self.release().returncode, 0)
+        metadata = self.root / 'stale-postgres.env'
+        metadata.write_text('stale-postgres-config\n')
+        self.process_env['MAPLEAI_POSTGRES_CONFIG'] = str(metadata)
+        restored = self.run_script('mapleai-rollback.sh', self.record().name)
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assert_old_database()
+
     def test_legacy_rollback_falls_back_only_on_missing_route(self):
         self.assertEqual(self.release().returncode, 0)
         self.write_state(self.state() | {'readiness_status': {OLD: 404}})
@@ -341,15 +361,16 @@ class ReleaseTests(unittest.TestCase):
 
     def test_postgres_log_review_changes_only_selected_service_and_never_overwrites(self):
         config = self.config | {'services': self.config['services'] | {
-            'database': {'image': 'mirror.example/library/postgres:16.16', 'environment': {'POSTGRES_PASSWORD': SECRET}, 'volumes': ['data:/var/lib/postgresql/data']}}}
+            'database': {'image': 'mirror.example/library/postgres:16.16', 'environment': {'POSTGRES_PASSWORD': SECRET.replace('$', '$$')}, 'volumes': ['data:/var/lib/postgresql/data']}}}
         source, output = self.root / 'postgres.json', self.root / 'review.json'
         source.write_text(json.dumps(config))
         script = HERE.parents[1] / 'prepare-postgres-log-rotation.py'
         prepared = subprocess.run([sys.executable, str(script), str(source), str(output)], capture_output=True, text=True)
         self.assertEqual(prepared.returncode, 0, prepared.stderr)
-        target = json.loads(output.read_text().replace('$$', '$'))
+        target = json.loads(output.read_text())
         self.assertEqual(target['services']['database'].pop('logging'), {'driver': 'json-file', 'options': {'max-size': '20m', 'max-file': '3'}})
         self.assertEqual(target, config)
+        self.assertEqual(target['services']['database']['environment']['POSTGRES_PASSWORD'].replace('$$', '$'), SECRET)
         self.assertEqual(json.loads(source.read_text()), config)
         self.assertNotIn(SECRET, prepared.stdout + prepared.stderr)
         previous = output.read_bytes()

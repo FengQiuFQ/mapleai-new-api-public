@@ -84,7 +84,11 @@ func SubscriptionRequestEpay(c *gin.Context) {
 
 	tradeNo := fmt.Sprintf("%s%d", common.GetRandomString(6), time.Now().Unix())
 	tradeNo = fmt.Sprintf("SUBUSR%dNO%s", userId, tradeNo)
-	returnUrl, _ = url.Parse(paymentSiteOrigin(c) + paymentDonePath(tradeNo))
+	returnUrl, err = epayPaymentReturnURL(c, "subscription", tradeNo)
+	if err != nil {
+		paymentError(c, common.NewMessage("Failed to start payment"))
+		return
+	}
 
 	gateway, supported := operation_setting.GetEpayRouting().Gateway(tradeNo, req.PaymentMethod, 0, false, strconv.FormatFloat(plan.PriceAmount, 'f', 2, 64))
 	if !supported {
@@ -98,6 +102,7 @@ func SubscriptionRequestEpay(c *gin.Context) {
 	}
 
 	order := &model.SubscriptionOrder{
+		EpayReconciliationState: model.EpayReconciliationState{EpayReconcileEnabled: true},
 		UserId:                  userId,
 		PlanId:                  plan.Id,
 		Money:                   plan.PriceAmount,
@@ -169,6 +174,10 @@ func SubscriptionEpayNotify(c *gin.Context) {
 	}
 	verifyInfo, err := client.Verify(params)
 	if err != nil || !verifyInfo.VerifyStatus {
+		if reconcileEpayCallback(c, client, params, "subscription") {
+			_, _ = c.Writer.Write([]byte("success"))
+			return
+		}
 		_, _ = c.Writer.Write([]byte("fail"))
 		return
 	}

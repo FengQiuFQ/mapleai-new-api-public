@@ -1,15 +1,18 @@
 package middleware
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,6 +24,34 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRequestBodyAdmissionTimesOutStalledIntakeAndReleasesCapacity(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	budget := common.NewRequestBodyBudget(64, 1)
+	router := gin.New()
+	router.POST("/", requestBodyAdmissionWithTimeout(budget, 50*time.Millisecond), func(c *gin.Context) {
+		if _, err := io.Copy(io.Discard, c.Request.Body); err != nil {
+			c.Status(http.StatusRequestTimeout)
+			return
+		}
+		c.Status(http.StatusNoContent)
+	})
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+	connection, err := net.Dial("tcp", server.Listener.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = connection.Close() })
+	require.NoError(t, connection.SetDeadline(time.Now().Add(2*time.Second)))
+	_, err = io.WriteString(connection, "POST / HTTP/1.1\r\nHost: example.test\r\nContent-Length: 8\r\nConnection: close\r\n\r\nx")
+	require.NoError(t, err)
+	response, err := http.ReadResponse(bufio.NewReader(connection), nil)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	assert.Equal(t, http.StatusRequestTimeout, response.StatusCode)
+	result := httptest.NewRecorder()
+	router.ServeHTTP(result, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("complete")))
+	assert.Equal(t, http.StatusNoContent, result.Code, "timed-out intake releases the shared slot")
+}
 
 type admissionReadCounter struct {
 	io.Reader

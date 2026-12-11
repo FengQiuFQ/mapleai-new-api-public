@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/go-redis/redis/v8"
@@ -27,13 +28,16 @@ var (
 func New(ctx context.Context, r *redis.Client) *RedisLimiter {
 	once.Do(func() {
 		// 预加载脚本
-		limitSHA, err := r.ScriptLoad(ctx, rateLimitScript).Result()
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		script := redis.NewScript(rateLimitScript)
+		_, err := script.Load(loadCtx, r).Result()
 		if err != nil {
 			common.SysLog(common.LogText("Failed to load rate limit script: %v", err))
 		}
 		instance = &RedisLimiter{
 			client:         r,
-			limitScriptSHA: limitSHA,
+			limitScriptSHA: script.Hash(),
 		}
 	})
 

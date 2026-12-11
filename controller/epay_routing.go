@@ -3,12 +3,25 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
+
+// A legacy MD5 notification for an RSA merchant is only a query hint. Its
+// signature, payment identity, amount and status never enter settlement.
+func reconcileEpayCallback(c *gin.Context, client *epay.Client, params map[string]string, kind string) bool {
+	if client == nil || client.Config == nil || !strings.EqualFold(client.Config.SignType, epay.SignTypeRSA) || !strings.EqualFold(params["sign_type"], epay.SignTypeMD5) || len(params["sign"]) != 32 || params["trade_status"] != epay.StatusTradeSuccess || !epayCallbackPartnerMatches(client, params) {
+		return false
+	}
+	paid, err := service.ReconcileEpayOrder(c.Request.Context(), kind, params["out_trade_no"])
+	return err == nil && paid
+}
 
 // The unverified order number only selects a saved merchant. Its signature,
 // amount and status still have to pass the existing settlement checks.

@@ -37,6 +37,13 @@ export type ChannelGroupDisplay = {
   free_fast_start_time?: string
   free_fast_end_time?: string
   free_fast_channel_ids?: number[]
+  cyber_policy?: {
+    enabled: boolean
+    ban_threshold: number
+    window_minutes: number
+    notify_every: number
+    notify_on_ban: boolean
+  } | null
   description?: string
   default_description?: string
   image_rate_independent?: boolean

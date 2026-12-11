@@ -28,6 +28,8 @@ import {
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import { useSystemConfigStore } from '@/stores/system-config-store'
+
 import { GeneralError } from '../general-error'
 
 const reload = vi.fn()
@@ -48,6 +50,7 @@ beforeEach(() => {
 
 afterEach(() => {
   sessionStorage.clear()
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   vi.unstubAllGlobals()
 })
 
@@ -72,6 +75,25 @@ function createTestRouter(error: Error | { response: { status: number } }) {
     defaultPreload: 'intent',
   })
 }
+
+test('production errors retain recovery actions without sending users to another project for support', async () => {
+  useSystemConfigStore.getState().setConfig({ demoSiteEnabled: false })
+  const router = createTestRouter(new Error('Render failed'))
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Current page')
+  await act(() => router.navigate({ to: '/wallet' }))
+
+  expect(
+    await screen.findByRole('button', { name: 'Back to Home' })
+  ).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Go Back' })).toBeVisible()
+  expect(screen.queryByText('Report an issue')).not.toBeInTheDocument()
+  expect(
+    screen.queryByText(
+      'If this keeps happening, please report it on GitHub Issues.'
+    )
+  ).not.toBeInTheDocument()
+})
 
 test.each([
   Object.assign(

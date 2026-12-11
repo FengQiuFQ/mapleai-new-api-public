@@ -47,6 +47,22 @@ func TestEmailTemplateNoticeHasNoVerificationOrActionFields(t *testing.T) {
 	assert.Contains(t, content, "密码已更新。")
 }
 
+func TestEmailTemplateDetailsEscapeAndWrapPolicyMetadata(t *testing.T) {
+	content, err := RenderEmailTemplate(EmailTemplate{Title: "Cyber", Details: []EmailDetail{
+		{Label: "Group", Value: strings.Repeat("企业", 40)},
+		{Label: "<script>", Value: `<img src=x onerror=alert(1)>`},
+		{Label: "Count", Value: "5 / 5"},
+	}})
+	require.NoError(t, err)
+	assert.Contains(t, content, "&lt;script&gt;")
+	assert.NotContains(t, content, "<img src=x")
+	assert.Contains(t, content, "5 / 5")
+	assert.Contains(t, content, "table-layout:fixed")
+	for _, line := range strings.Split(content, "\n") {
+		assert.LessOrEqual(t, len(line), 998)
+	}
+}
+
 func TestEmailTemplateUsesProvidedWebsiteBanner(t *testing.T) {
 	content, err := RenderEmailTemplate(EmailTemplate{Brand: "MapleAI", BannerURL: "https://mapleai.example/maple-mail-banner.png"})
 	require.NoError(t, err)

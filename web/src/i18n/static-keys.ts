@@ -19,6 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  'Disable account after this many blocks',
+  'Counting window (minutes)',
+  'Email every this many blocks (0 disables)',
   'Subsite provisioning is not configured',
   'Subsite managed DNS configuration conflicts',
   'Subsite DNS service is unavailable',

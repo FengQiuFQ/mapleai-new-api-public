@@ -8,7 +8,11 @@ release_error() { printf '%s\n' "$1" >&2; return 1; }
 
 release_postgres_requested() {
   [[ -z ${MAPLEAI_POSTGRES_CONTAINER:-} ]] || return 0
-  docker inspect new-api 2>/dev/null | python3 -c 'import json,sys; env=dict(v.split("=",1) for v in json.load(sys.stdin)[0]["Config"]["Env"]); sys.exit(0 if env.get("SQL_DSN", "").startswith(("postgres://", "postgresql://")) else 1)' 2>/dev/null
+  if docker inspect new-api --format '{{.State.Running}}' >/dev/null 2>&1; then
+    docker inspect new-api 2>/dev/null | python3 -c 'import json,sys; env=dict(v.split("=",1) for v in json.load(sys.stdin)[0]["Config"]["Env"]); sys.exit(0 if env.get("SQL_DSN", "").startswith(("postgres://", "postgresql://")) else 1)' 2>/dev/null
+    return $?
+  fi
+  [[ -e ${MAPLEAI_POSTGRES_CONFIG:-/opt/new-api-postgres/deploy.env} ]] && release_is_stopped
 }
 
 release_init() {
@@ -29,6 +33,12 @@ release_unlock() { if [[ ${LOCKED:-0} == 1 ]]; then rmdir "$STATE/.lock"; fi; }
 release_compose() { docker compose --project-directory "$APP" -f "$APP/compose.yml" "$@"; }
 release_stop_app() {
   local timeout
+  # Absence is a valid stopped state after an interrupted replacement. A
+  # failed inspect is not proof of absence; confirm it with Docker's inventory.
+  if ! docker inspect new-api --format '{{.State.Running}}' >/dev/null 2>&1; then
+    release_is_stopped || { release_error 'Application container state is unknown.'; return 1; }
+    return 0
+  fi
   # Read the running image's effective environment, including rollback stops.
   # HTTP drain and the subsequent writer cleanup each get the configured budget.
   timeout=$(docker inspect new-api | python3 -c '

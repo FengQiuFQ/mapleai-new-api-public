@@ -25,12 +25,14 @@ type passwordLoginBucket struct {
 	expires, blockedUntil int64
 	failures              int
 	pending               map[string]struct{}
+	accountKey            string
 }
 
 type passwordLoginStore struct {
-	mu      sync.Mutex
-	entries map[string]*passwordLoginBucket
-	sweepAt int64
+	mu       sync.Mutex
+	entries  map[string]*passwordLoginBucket
+	accounts map[string]*passwordLoginBucket
+	sweepAt  int64
 }
 
 var passwordLoginMemory = passwordLoginStore{entries: make(map[string]*passwordLoginBucket)}
@@ -74,6 +76,7 @@ func (attempt *PasswordLoginAttempt) Complete(userID int, invalidCredentials boo
 	if userID > 0 {
 		accountKey = passwordLoginKey(attempt.tenantID, "account", strconv.Itoa(userID))
 	}
+	attempt.ctx = context.WithoutCancel(attempt.ctx)
 	allowed, err := attempt.apply("finish", accountKey, invalidCredentials)
 	attempt.completed = err == nil
 	return allowed != 0, err
@@ -93,7 +96,7 @@ func (attempt *PasswordLoginAttempt) Cancel() {
 // has been issued. A correct primary password with pending MFA must not call it.
 func ClearPasswordLoginFailures(ctx context.Context, tenantID, userID int) error {
 	key := passwordLoginKey(tenantID, "account", strconv.Itoa(userID))
-	attempt := PasswordLoginAttempt{ctx: ctx, key: key, redis: common.RedisEnabled}
+	attempt := PasswordLoginAttempt{ctx: context.WithoutCancel(ctx), key: key, redis: common.RedisEnabled}
 	_, err := attempt.apply("reset", "", false)
 	return err
 }
@@ -120,10 +123,15 @@ func (store *passwordLoginStore) apply(now int64, action, key, accountKey, reser
 				delete(store.entries, key)
 			}
 		}
+		for key, bucket := range store.accounts {
+			if bucket.expires <= now {
+				delete(store.accounts, key)
+			}
+		}
 		store.sweepAt = now + time.Minute.Milliseconds()
 	}
 	if action == "reset" {
-		delete(store.entries, key)
+		delete(store.accounts, key)
 		return 1
 	}
 	bucket := store.entries[key]
@@ -134,12 +142,29 @@ func (store *passwordLoginStore) apply(now int64, action, key, accountKey, reser
 	if action == "begin" {
 		if bucket == nil {
 			if len(store.entries) >= passwordLoginMemoryLimit {
-				return 0
+				// Unresolved names may evict only idle identifier records. Account
+				// failures live in a separate bounded store and remain protected.
+				for candidate, entry := range store.entries {
+					if len(entry.pending) == 0 {
+						delete(store.entries, candidate)
+						break
+					}
+				}
+				if len(store.entries) >= passwordLoginMemoryLimit {
+					return 0
+				}
 			}
 			bucket = &passwordLoginBucket{expires: now + passwordLoginWindow.Milliseconds()}
 			store.entries[key] = bucket
 		}
-		if bucket.blockedUntil > now || (bucket.failures < passwordLoginFailureLimit && bucket.failures+len(bucket.pending) >= passwordLoginFailureLimit) || (bucket.failures >= passwordLoginFailureLimit && len(bucket.pending) > 0) {
+		failures, blockedUntil := bucket.failures, bucket.blockedUntil
+		if bucket.accountKey != "" {
+			failures, blockedUntil = 0, 0
+			if account := store.accounts[bucket.accountKey]; account != nil && account.expires > now {
+				failures, blockedUntil = account.failures, account.blockedUntil
+			}
+		}
+		if blockedUntil > now || (failures < passwordLoginFailureLimit && failures+len(bucket.pending) >= passwordLoginFailureLimit) || (failures >= passwordLoginFailureLimit && len(bucket.pending) > 0) {
 			return 0
 		}
 		if bucket.pending == nil {
@@ -155,16 +180,17 @@ func (store *passwordLoginStore) apply(now int64, action, key, accountKey, reser
 		return 0
 	}
 	delete(bucket.pending, reservation)
-	if (action == "cancel" || accountKey != "") && bucket.failures == 0 && len(bucket.pending) == 0 {
+	if action == "cancel" && bucket.accountKey == "" && bucket.failures == 0 && len(bucket.pending) == 0 {
 		delete(store.entries, key)
 	}
 	if action == "cancel" {
 		return 1
 	}
 	if accountKey != "" {
-		bucket = store.entries[accountKey]
+		bucket.accountKey = accountKey
+		bucket = store.accounts[accountKey]
 		if bucket != nil && bucket.expires <= now {
-			delete(store.entries, accountKey)
+			delete(store.accounts, accountKey)
 			bucket = nil
 		}
 		key = accountKey
@@ -174,11 +200,18 @@ func (store *passwordLoginStore) apply(now int64, action, key, accountKey, reser
 	}
 	if failed {
 		if bucket == nil {
-			if len(store.entries) >= passwordLoginMemoryLimit {
+			if accountKey != "" && len(store.accounts) >= passwordLoginMemoryLimit {
 				return 0
 			}
 			bucket = &passwordLoginBucket{expires: now + passwordLoginWindow.Milliseconds()}
-			store.entries[key] = bucket
+			if accountKey == "" {
+				store.entries[key] = bucket
+			} else {
+				if store.accounts == nil {
+					store.accounts = make(map[string]*passwordLoginBucket)
+				}
+				store.accounts[key] = bucket
+			}
 		}
 		bucket.failures = min(bucket.failures+1, passwordLoginFailureLimit)
 		if bucket.failures == passwordLoginFailureLimit {
@@ -211,17 +244,27 @@ if action == 'reset' then redis.call('DEL', KEYS[1]); return 1 end
 local bucket = load(KEYS[1])
 if action == 'begin' then
   if not bucket then bucket = create(KEYS[1]) end
-  if bucket[4] > now or (bucket[2] < limit and bucket[2] + bucket[3] >= limit) or (bucket[2] >= limit and bucket[3] > 0) then return 0 end
+  local target = redis.call('HGET', KEYS[1], 'account')
+  local failures, blocked = bucket[2], bucket[4]
+  if target then
+    local account = load(target)
+    failures, blocked = 0, 0
+    if account then failures, blocked = account[2], account[4] end
+  end
+  if blocked > now or (failures < limit and failures + bucket[3] >= limit) or (failures >= limit and bucket[3] > 0) then return 0 end
   redis.call('HINCRBY', KEYS[1], 'pending', 1)
   redis.call('HSET', KEYS[1], reservation, 1)
   return 1
 end
 if not bucket or redis.call('HDEL', KEYS[1], reservation) == 0 then return 0 end
 bucket[3] = redis.call('HINCRBY', KEYS[1], 'pending', -1)
-if (action == 'cancel' or KEYS[2] ~= '') and bucket[2] == 0 and bucket[3] == 0 then redis.call('DEL', KEYS[1]) end
+if action == 'cancel' and not redis.call('HGET', KEYS[1], 'account') and bucket[2] == 0 and bucket[3] == 0 then redis.call('DEL', KEYS[1]) end
 if action == 'cancel' then return 1 end
 local target = KEYS[1]
-if KEYS[2] ~= '' then target = KEYS[2]; bucket = load(target) end
+if KEYS[2] ~= '' then
+  redis.call('HSET', KEYS[1], 'account', KEYS[2])
+  target = KEYS[2]; bucket = load(target)
+end
 if bucket and bucket[4] > now then return 0 end
 if failed then
   if not bucket then bucket = create(target) end

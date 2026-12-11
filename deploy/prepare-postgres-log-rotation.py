@@ -12,7 +12,7 @@ def main():
     parser.add_argument('output', type=pathlib.Path, help='New private review file; must not exist')
     parser.add_argument('--service', help='PostgreSQL service; otherwise detect its unique image')
     args = parser.parse_args()
-    config = json.loads(args.source.read_text())
+    config = json.loads(args.source.read_text(encoding='utf-8'))
     services = config['services']
     candidates = [name for name, service in services.items()
                   if service.get('image', '').split('@')[0].rsplit('/', 1)[-1].split(':')[0] == 'postgres']
@@ -24,8 +24,7 @@ def main():
     if name not in services:
         parser.error('The selected service does not exist.')
     services[name]['logging'] = {'driver': 'json-file', 'options': {'max-size': '20m', 'max-file': '3'}}
-    # Resolved config contains literal dollar signs; escape them for compose reload.
-    payload = (json.dumps(config, indent=2).replace('$', '$$') + '\n').encode()
+    payload = (json.dumps(config, indent=2) + '\n').encode('utf-8')
     # O_EXCL also rejects existing files and symlinks. Original compose stays intact.
     descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, 'wb') as output:

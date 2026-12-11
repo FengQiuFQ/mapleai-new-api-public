@@ -87,6 +87,15 @@ export function NativePaymentDialog(props: Props) {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     let current = true
+    const deadline = setTimeout(
+      () => {
+        current = false
+        controller.abort()
+        if (timer) clearTimeout(timer)
+        setRefreshFailed(true)
+      },
+      15 * 60 * 1000
+    )
     async function poll() {
       try {
         const response = props.viewTicket
@@ -114,7 +123,10 @@ export function NativePaymentDialog(props: Props) {
           paidReported.current = true
           void onPaid.current?.()
         }
-        if (receipt.status !== 'pending') current = false
+        if (receipt.status !== 'pending') {
+          current = false
+          clearTimeout(deadline)
+        }
       } catch {
         if (current) setRefreshFailed(true)
       } finally {
@@ -126,6 +138,7 @@ export function NativePaymentDialog(props: Props) {
       current = false
       controller.abort()
       if (timer) clearTimeout(timer)
+      clearTimeout(deadline)
     }
   }, [active, identity, order.order_id, order.kind, props.viewTicket])
 

@@ -108,6 +108,9 @@ func ShouldDisableChannel(err *types.NewAPIError) bool {
 	case "local":
 		return false
 	}
+	if MapleClassifyRelayError(err).Code == MapleErrContentBlocked {
+		return false
+	}
 	if types.IsSkipRetryError(err) {
 		return false
 	}

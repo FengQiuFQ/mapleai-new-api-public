@@ -88,6 +88,9 @@ func (w *retainedLogWriter) rotate() error {
 			continue
 		}
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -106,7 +109,7 @@ func (w *retainedLogWriter) rotate() error {
 			bytes += info.Size()
 			continue
 		}
-		if err := os.Remove(filepath.Join(w.directory, info.Name())); err != nil {
+		if err := os.Remove(filepath.Join(w.directory, info.Name())); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}

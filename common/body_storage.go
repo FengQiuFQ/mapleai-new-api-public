@@ -2,6 +2,7 @@ package common
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -63,6 +64,8 @@ func ReadBodyJSONFields(storage BodyStorage, paths ...string) ([]ojson.Result, e
 
 // ErrStorageClosed 存储已关闭错误
 var ErrStorageClosed = fmt.Errorf("body storage is closed")
+
+var errDiskStorageCreate = errors.New("failed to create body cache file")
 
 // memoryStorage 内存存储实现
 type memoryStorage struct {
@@ -186,7 +189,7 @@ func newDiskStorageFromReader(reader io.Reader, maxBytes int64, cachePath string
 	// 使用统一的缓存目录管理
 	filePath, file, err := CreateDiskCacheFile(DiskCacheTypeBody)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errDiskStorageCreate, err)
 	}
 
 	// 从 reader 读取并写入文件
@@ -333,6 +336,32 @@ func CreateBodyStorage(data []byte) (BodyStorage, error) {
 // CreateBodyStorageFromReader 从 Reader 创建存储（用于大请求的流式处理）
 func CreateBodyStorageFromReader(reader io.Reader, contentLength int64, maxBytes int64) (BodyStorage, error) {
 	threshold := GetDiskCacheThresholdBytes()
+	// Decoded and chunked bodies have no useful Content-Length. Read only a
+	// threshold-sized prefix before spilling, instead of buffering the whole body.
+	if IsDiskCacheEnabled() && contentLength <= 0 && threshold <= maxBytes && IsDiskCacheAvailable(maxBytes) {
+		prefix, err := io.ReadAll(io.LimitReader(reader, threshold+1))
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(prefix)) > maxBytes {
+			return nil, ErrRequestBodyTooLarge
+		}
+		if int64(len(prefix)) <= threshold {
+			IncrementMemoryCacheHits()
+			return newMemoryStorage(prefix), nil
+		}
+		reader = io.MultiReader(bytes.NewReader(prefix), reader)
+		storage, err := newDiskStorageFromReader(reader, maxBytes, GetDiskCachePath())
+		if err == nil {
+			IncrementDiskCacheHits()
+			return storage, nil
+		}
+		if !errors.Is(err, errDiskStorageCreate) {
+			return nil, err
+		}
+		// Creating the file failed before consuming reader; the same bounded
+		// intake can still fall back to memory under its existing reservation.
+	}
 
 	// 如果启用了磁盘缓存且内容长度超过阈值，直接使用磁盘存储
 	if IsDiskCacheEnabled() &&

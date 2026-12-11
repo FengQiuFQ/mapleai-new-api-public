@@ -9331,6 +9331,13 @@
     "{{method}} large payment gateway": "Cổng thanh toán giá trị lớn {{method}}",
     "{{method}} large payment threshold (CNY)": "Ngưỡng thanh toán giá trị lớn {{method}} (CNY)",
     "Rules use the actual payment amount in CNY.": "Quy tắc dựa trên số tiền thực trả bằng CNY.",
-    "Amounts above this threshold use the selected gateway, including preset amounts.": "Số tiền vượt ngưỡng sẽ dùng cổng đã chọn, áp dụng cả cho mức tiền có sẵn."
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "Số tiền vượt ngưỡng sẽ dùng cổng đã chọn, áp dụng cả cho mức tiền có sẵn.",
+    "Token rate": "Tốc độ token",
+    "Cyber monitoring": "Giám sát Cyber",
+    "Count confirmed Cyber policy blocks for GPT and Claude across all channels in this group.": "Đếm các lần chặn Cyber được GPT và Claude xác nhận trên mọi kênh trong nhóm này.",
+    "Disable account after this many blocks": "Vô hiệu hóa tài khoản sau số lần chặn này",
+    "Counting window (minutes)": "Khoảng thời gian thống kê (phút)",
+    "Email every this many blocks (0 disables)": "Gửi email sau mỗi số lần chặn này (0 để tắt)",
+    "Email when an account is disabled": "Gửi email khi tài khoản bị vô hiệu hóa"
   }
 }

@@ -72,9 +72,12 @@ func AccessTokenFingerprint(token string) string {
 // RecordAuditLog captures safe request metadata only; raw URLs, query strings,
 // credentials and response/request bodies must never enter this table.
 func RecordAuditLog(c *gin.Context, entry AuditLog) error {
-	ctx := context.Background()
+	return RecordAuditLogContext(context.Background(), c, entry)
+}
+
+// RecordAuditLogContext bounds both account lookup and the independent log write.
+func RecordAuditLogContext(ctx context.Context, c *gin.Context, entry AuditLog) error {
 	if c != nil && c.Request != nil {
-		ctx = c.Request.Context()
 		entry.RequestId = c.GetString(common.RequestIdKey)
 		entry.Ip = c.ClientIP()
 		entry.UserAgent = c.Request.UserAgent()
@@ -106,7 +109,10 @@ func RecordAuditLog(c *gin.Context, entry AuditLog) error {
 		entry.ActorRole = 0 // Unknown actors remain visible to root only.
 	}
 	if entry.Username == "" {
-		entry.Username, _ = GetUsernameById(entry.UserId, false)
+		_ = DB.WithContext(ctx).Model(&User{}).Where("id = ?", entry.UserId).Select("username").Find(&entry.Username).Error
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	ua := []rune(entry.UserAgent)
 	if len(ua) > 512 {
@@ -131,7 +137,7 @@ func RecordAuditLog(c *gin.Context, entry AuditLog) error {
 			EncodedOther string `gorm:"column:other;type:json"`
 		}{AuditLog: entry, EncodedOther: string(encoded)}
 	}
-	if err := LOG_DB.Table("audit_logs").Create(row).Error; err != nil {
+	if err := LOG_DB.WithContext(ctx).Table("audit_logs").Create(row).Error; err != nil {
 		logger.LogError(ctx, common.LogText("audit log write failed (request_id=%s): %v", entry.RequestId, err))
 		return err
 	}

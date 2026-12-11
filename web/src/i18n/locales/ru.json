@@ -9331,6 +9331,13 @@
     "{{method}} large payment gateway": "Шлюз крупных платежей {{method}}",
     "{{method}} large payment threshold (CNY)": "Порог крупного платежа {{method}} (CNY)",
     "Rules use the actual payment amount in CNY.": "Правила учитывают фактическую сумму платежа в CNY.",
-    "Amounts above this threshold use the selected gateway, including preset amounts.": "Суммы выше порога, включая предустановленные, направляются в выбранный шлюз."
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "Суммы выше порога, включая предустановленные, направляются в выбранный шлюз.",
+    "Token rate": "Скорость токенов",
+    "Cyber monitoring": "Мониторинг Cyber",
+    "Count confirmed Cyber policy blocks for GPT and Claude across all channels in this group.": "Учитывать подтверждённые блокировки Cyber от GPT и Claude по всем каналам группы.",
+    "Disable account after this many blocks": "Отключать аккаунт после этого числа блокировок",
+    "Counting window (minutes)": "Период подсчёта (минуты)",
+    "Email every this many blocks (0 disables)": "Письмо каждые N блокировок (0 — отключено)",
+    "Email when an account is disabled": "Отправлять письмо при отключении аккаунта"
   }
 }

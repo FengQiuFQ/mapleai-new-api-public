@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/types"
 	"maps"
 	"math"
 	"slices"
@@ -14,17 +15,18 @@ type GroupDisplay struct {
 	Platform string `json:"platform"`
 	Label    string `json:"label"`
 	// Nil inherits the usable-group description; an explicit empty value clears it.
-	Description          *string  `json:"description,omitempty"`
-	Order                int      `json:"order"`
-	Hidden               bool     `json:"hidden"`
-	FreeFastEnabled      bool     `json:"free_fast_enabled"`
-	FreeFastStartTime    string   `json:"free_fast_start_time"`
-	FreeFastEndTime      string   `json:"free_fast_end_time"`
-	FreeFastChannelIDs   []int    `json:"free_fast_channel_ids,omitempty"`
-	ImageRateIndependent bool     `json:"image_rate_independent"`
-	ImageRateMultiplier  *float64 `json:"image_rate_multiplier,omitempty"`
-	VideoRateIndependent bool     `json:"video_rate_independent"`
-	VideoRateMultiplier  *float64 `json:"video_rate_multiplier,omitempty"`
+	Description          *string                    `json:"description,omitempty"`
+	Order                int                        `json:"order"`
+	Hidden               bool                       `json:"hidden"`
+	FreeFastEnabled      bool                       `json:"free_fast_enabled"`
+	FreeFastStartTime    string                     `json:"free_fast_start_time"`
+	FreeFastEndTime      string                     `json:"free_fast_end_time"`
+	FreeFastChannelIDs   []int                      `json:"free_fast_channel_ids,omitempty"`
+	CyberPolicy          *types.CyberPolicySettings `json:"cyber_policy,omitempty"`
+	ImageRateIndependent bool                       `json:"image_rate_independent"`
+	ImageRateMultiplier  *float64                   `json:"image_rate_multiplier,omitempty"`
+	VideoRateIndependent bool                       `json:"video_rate_independent"`
+	VideoRateMultiplier  *float64                   `json:"video_rate_multiplier,omitempty"`
 }
 
 func ValidateGroupDisplayRates(display GroupDisplay) error {
@@ -46,6 +48,9 @@ func ValidateGroupCatalogEntries(value string) error {
 			return err
 		}
 		if err := ValidateGroupDisplayFast(display); err != nil {
+			return err
+		}
+		if err := ValidateGroupCyberPolicy(display); err != nil {
 			return err
 		}
 	}
@@ -126,7 +131,22 @@ func GetGroupDisplay(group string) GroupDisplay {
 		entry.FreeFastEndTime = "17:00"
 	}
 	entry.FreeFastChannelIDs = slices.Clone(entry.FreeFastChannelIDs)
+	if entry.CyberPolicy != nil {
+		policy := *entry.CyberPolicy
+		entry.CyberPolicy = &policy
+	}
 	return entry
+}
+
+func ValidateGroupCyberPolicy(display GroupDisplay) error {
+	policy := display.CyberPolicy
+	if policy == nil {
+		return nil
+	}
+	if policy.BanThreshold < 1 || policy.BanThreshold > 10000 || policy.WindowMinutes < 1 || policy.WindowMinutes > 43200 || policy.NotifyEvery < 0 || policy.NotifyEvery > 10000 {
+		return fmt.Errorf("invalid Cyber monitoring settings")
+	}
+	return nil
 }
 
 func ValidateGroupDisplayFast(display GroupDisplay) error {

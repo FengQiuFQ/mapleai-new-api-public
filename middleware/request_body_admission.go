@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -31,6 +32,30 @@ func RequestBodyAdmission() gin.HandlerFunc {
 }
 
 func requestBodyAdmission(budget *common.RequestBodyBudget) gin.HandlerFunc {
+	return requestBodyAdmissionWithTimeout(budget, 2*time.Minute)
+}
+
+// Only body intake is timed. EOF/Close clears the connection's read deadline,
+// so an admitted long-lived SSE response retains its normal lifetime.
+type admissionIntakeBody struct {
+	io.ReadCloser
+	finish func()
+}
+
+func (body *admissionIntakeBody) Read(p []byte) (int, error) {
+	n, err := body.ReadCloser.Read(p)
+	if err != nil {
+		body.finish()
+	}
+	return n, err
+}
+
+func (body *admissionIntakeBody) Close() error {
+	body.finish()
+	return body.ReadCloser.Close()
+}
+
+func requestBodyAdmissionWithTimeout(budget *common.RequestBodyBudget, intakeTimeout time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.Body == nil || c.Request.Body == http.NoBody {
 			c.Next()
@@ -63,10 +88,15 @@ func requestBodyAdmission(budget *common.RequestBodyBudget) gin.HandlerFunc {
 			return
 		}
 		c.Set(common.KeyRequestBodyReservation, reservation)
+		controller := http.NewResponseController(c.Writer)
+		_ = controller.SetReadDeadline(time.Now().Add(intakeTimeout))
+		clearDeadline := sync.OnceFunc(func() { _ = controller.SetReadDeadline(time.Time{}) })
+		c.Request.Body = &admissionIntakeBody{ReadCloser: c.Request.Body, finish: clearDeadline}
 		// Also bound handlers that consume Body directly instead of using the
 		// reusable storage helper. This is the decoded reader after decompression.
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, size)
 		defer func() {
+			clearDeadline()
 			// The global cleanup middleware runs after this defer. Close here as
 			// well so retained storage never outlives its budget reservation.
 			common.CleanupBodyStorage(c)

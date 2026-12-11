@@ -178,8 +178,8 @@ docker compose -f /PRIVATE/postgres-compose.yml config --format json > /PRIVATE/
 python3 deploy/prepare-postgres-log-rotation.py /PRIVATE/postgres-resolved.json /PRIVATE/postgres-log-review.json --service postgres
 ```
 
-The generator refuses to overwrite an existing output, escapes literal dollar signs for
-compose reload and changes only that service's logging section. Its receipt contains no
+The generator refuses to overwrite an existing output, preserves the resolved Compose
+dollar escaping and changes only that service's logging section. Its receipt contains no
 environment values and reports `applied: false`. Inspect the private diff before applying.
 Docker log-driver changes require recreating PostgreSQL; schedule this separately with the
 existing backup and maintenance process. Routine application release never restarts the

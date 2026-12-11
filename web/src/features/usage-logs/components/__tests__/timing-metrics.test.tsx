@@ -132,7 +132,7 @@ describe('usage timing display', () => {
     expect(screen.getByText('First token').closest('.grid')).toHaveClass(
       'grid-cols-[max-content_max-content]'
     )
-    expect(screen.getByText('After first token')).not.toHaveAttribute('title')
+    expect(screen.getByText('Token rate')).not.toHaveAttribute('title')
     expect(document.querySelector('[title*="recorded duration"]')).toBeNull()
   })
 
@@ -202,7 +202,7 @@ describe('localized timing', () => {
           />
         </I18nextProvider>
       )
-      const key = 'After first token'
+      const key = 'Token rate'
       const translations = resource.translation as Record<string, string>
       expect(translations[key]).toBeTruthy()
       expect(screen.getByText(translations[key])).toBeVisible()
@@ -231,7 +231,7 @@ describe('localized timing', () => {
     expect(screen.getByText('2.05s')).toBeVisible()
     await act(() => instance.changeLanguage('fr'))
     expect(screen.getByText('2,05s')).toBeVisible()
-    expect(screen.getByText('Après le premier token')).toBeVisible()
+    expect(screen.getByText('Débit de tokens')).toBeVisible()
   })
 
   it('falls back to the runtime number locale for an invalid interface language', () => {

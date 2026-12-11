@@ -22,8 +22,14 @@ type EmailTemplate struct {
 	ActionURL   string
 	LinkHint    string
 	Paragraphs  []string
+	Details     []EmailDetail
 	Footer      string
 	HTMLContent template.HTML
+}
+
+type EmailDetail struct {
+	Label string
+	Value string
 }
 
 var brandedEmailTemplate = template.Must(template.New("email").Parse(`<!doctype html>
@@ -50,6 +56,9 @@ var brandedEmailTemplate = template.Must(template.New("email").Parse(`<!doctype 
 {{.ActionURL}}
 </a></p>
 {{end}}
+{{if .Details}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 24px;table-layout:fixed;">
+{{range .Details}}<tr><td class="mail-muted" style="width:30%;padding:8px 12px 8px 0;vertical-align:top;font-size:13px;line-height:1.7;color:#71717b;">{{.Label}}</td><td class="mail-text" style="padding:8px 0;vertical-align:top;font-size:14px;line-height:1.7;overflow-wrap:anywhere;word-break:break-word;color:#202027;">{{.Value}}</td></tr>
+{{end}}</table>{{end}}
 {{range .Paragraphs}}<p class="mail-muted" style="margin:0 0 16px;color:#71717b;font-size:14px;line-height:1.8;">{{.}}</p>{{end}}
 {{if .HTMLContent}}<div class="mail-muted" style="font-size:14px;color:#71717b;line-height:1.8;overflow-wrap:anywhere;">{{.HTMLContent}}</div>{{end}}
 </td></tr><tr><td class="mail-muted" style="padding:22px 8px 0;color:#8a8a96;font-size:12px;line-height:1.8;">{{.Footer}}</td></tr></table>

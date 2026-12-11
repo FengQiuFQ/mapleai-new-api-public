@@ -9331,6 +9331,13 @@
     "{{method}} large payment gateway": "Passerelle {{method}} pour les montants élevés",
     "{{method}} large payment threshold (CNY)": "Seuil de paiement élevé {{method}} (CNY)",
     "Rules use the actual payment amount in CNY.": "Les règles utilisent le montant réellement dû en CNY.",
-    "Amounts above this threshold use the selected gateway, including preset amounts.": "Au-dessus de ce seuil, la passerelle sélectionnée est utilisée, y compris pour les montants prédéfinis."
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "Au-dessus de ce seuil, la passerelle sélectionnée est utilisée, y compris pour les montants prédéfinis.",
+    "Token rate": "Débit de tokens",
+    "Cyber monitoring": "Surveillance Cyber",
+    "Count confirmed Cyber policy blocks for GPT and Claude across all channels in this group.": "Compter les blocages Cyber confirmés de GPT et Claude sur tous les canaux de ce groupe.",
+    "Disable account after this many blocks": "Désactiver le compte après ce nombre de blocages",
+    "Counting window (minutes)": "Période de comptage (minutes)",
+    "Email every this many blocks (0 disables)": "Envoyer un e-mail tous les N blocages (0 : désactivé)",
+    "Email when an account is disabled": "Envoyer un e-mail à la désactivation du compte"
   }
 }

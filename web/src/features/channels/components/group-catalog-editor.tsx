@@ -30,6 +30,7 @@ import { getFreeFastWindow } from '@/lib/free-fast'
 import { GROUP_PLATFORMS, GROUP_PLATFORM_INFO } from '@/lib/group-provider'
 
 import type { ChannelGroupDisplay } from '../lib/channel-groups'
+import { GroupCyberPolicyFields } from './group-cyber-policy-fields'
 
 export function GroupCatalogEditor(props: {
   row: ChannelGroupDisplay
@@ -249,6 +250,9 @@ export function GroupCatalogEditor(props: {
               </>
             )}
           </div>
+        )}
+        {props.row.value !== 'auto' && (
+          <GroupCyberPolicyFields row={props.row} onChange={props.onChange} />
         )}
         <div className='space-y-2'>
           <Label htmlFor='catalog-description'>{t('Group description')}</Label>

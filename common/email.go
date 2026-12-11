@@ -1,11 +1,13 @@
 package common
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"mime/quotedprintable"
 	"net"
 	"net/smtp"
 	"slices"
@@ -138,13 +140,23 @@ func SendEmailContext(parent context.Context, subject, receiver, content string)
 		return NewMessage("SMTP server is not configured")
 	}
 	encodedSubject := fmt.Sprintf("=?UTF-8?B?%s?=", base64.StdEncoding.EncodeToString([]byte(subject)))
-	mail := []byte(fmt.Sprintf("To: %s\r\n"+
+	var mail bytes.Buffer
+	fmt.Fprintf(&mail, "To: %s\r\n"+
 		"From: %s <%s>\r\n"+
 		"Subject: %s\r\n"+
 		"Date: %s\r\n"+
 		"Message-ID: %s\r\n"+ // 添加 Message-ID 头
-		"Content-Type: text/html; charset=UTF-8\r\n\r\n%s\r\n",
-		receiver, SystemName, SMTPFrom, encodedSubject, time.Now().Format(time.RFC1123Z), id, content))
+		"MIME-Version: 1.0\r\n"+
+		"Content-Type: text/html; charset=UTF-8\r\n"+
+		"Content-Transfer-Encoding: quoted-printable\r\n\r\n",
+		receiver, SystemName, SMTPFrom, encodedSubject, time.Now().Format(time.RFC1123Z), id)
+	body := quotedprintable.NewWriter(&mail)
+	if _, err = body.Write([]byte(content)); err != nil {
+		return err
+	}
+	if err = body.Close(); err != nil {
+		return err
+	}
 	auth := getSMTPAuth()
 	addr := fmt.Sprintf("%s:%d", SMTPServer, SMTPPort)
 	to := strings.Split(receiver, ";")
@@ -171,7 +183,7 @@ func SendEmailContext(parent context.Context, subject, receiver, content string)
 	if err != nil {
 		return err
 	}
-	_, err = w.Write(mail)
+	_, err = w.Write(mail.Bytes())
 	if err != nil {
 		return err
 	}

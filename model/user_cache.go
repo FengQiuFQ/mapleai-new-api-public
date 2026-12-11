@@ -41,6 +41,7 @@ func (user UserBase) cacheMAC() (string, error) {
 
 func (user *UserBase) WriteContext(c *gin.Context) {
 	c.Set("user_subsite_id", user.SubsiteID)
+	c.Set("cyber_admission_auth_version", user.AuthVersion)
 	common.SetContextKey(c, constant.ContextKeyUserGroup, user.Group)
 	common.SetContextKey(c, constant.ContextKeyUserQuota, user.Quota)
 	common.SetContextKey(c, constant.ContextKeyUserStatus, user.Status)

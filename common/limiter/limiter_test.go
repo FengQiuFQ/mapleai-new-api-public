@@ -78,3 +78,28 @@ func TestAllowFallsBackToEvalAfterScriptFlush(t *testing.T) {
 	require.Len(t, exists, 1)
 	assert.True(t, exists[0])
 }
+
+func TestFirstCancelledCallerDoesNotPoisonScriptLoading(t *testing.T) {
+	_, client := useLimiterMiniRedis(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	limiter := New(ctx, client)
+	require.NotEmpty(t, limiter.limitScriptSHA)
+	allowed, err := limiter.Allow(context.Background(), "first-cancelled")
+	require.NoError(t, err)
+	assert.True(t, allowed)
+}
+
+func TestFailedScriptLoadRetainsExpectedHash(t *testing.T) {
+	server, client := useLimiterMiniRedis(t)
+	server.SetError("ERR temporary failure")
+	limiter := New(context.Background(), client)
+	require.Equal(t, redis.NewScript(rateLimitScript).Hash(), limiter.limitScriptSHA)
+	server.SetError("")
+	allowed, err := limiter.Allow(context.Background(), "after-load-failure")
+	require.NoError(t, err)
+	assert.True(t, allowed)
+	exists, err := client.ScriptExists(context.Background(), limiter.limitScriptSHA).Result()
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true}, exists, "the first successful fallback populates the expected SHA")
+}

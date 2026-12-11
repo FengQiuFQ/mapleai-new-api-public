@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -267,6 +268,9 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 				defer writeMutex.Unlock()
 				if info.RelayFormat == types.RelayFormatGemini && IsStreamHeartbeat(data) && info.StreamStatus.ResponseOutcome() != "" {
 					return
+				}
+				if strings.Contains(strings.ToLower(data), "cyber") || strings.Contains(data, `\u`) || strings.Contains(data, `"response.created"`) {
+					service.ObserveCyberPolicyPayload(c, []byte(data))
 				}
 				dataHandler(data, sr)
 			}()

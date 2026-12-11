@@ -13,6 +13,7 @@ import (
 )
 
 type TopUp struct {
+	EpayReconciliationState `json:"-"`
 	Id                      int     `json:"id"`
 	UserId                  int     `json:"user_id" gorm:"index"`
 	Amount                  int64   `json:"amount"`

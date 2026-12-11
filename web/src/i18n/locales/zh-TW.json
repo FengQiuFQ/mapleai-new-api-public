@@ -9331,6 +9331,13 @@
     "{{method}} large payment gateway": "{{method}}大額付款介面",
     "{{method}} large payment threshold (CNY)": "{{method}}大額分界金額（人民幣）",
     "Rules use the actual payment amount in CNY.": "以訂單實際應付人民幣金額判斷。",
-    "Amounts above this threshold use the selected gateway, including preset amounts.": "超過此金額後使用指定介面，預設金額同樣適用。"
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "超過此金額後使用指定介面，預設金額同樣適用。",
+    "Token rate": "Token 速率",
+    "Cyber monitoring": "Cyber 監測",
+    "Count confirmed Cyber policy blocks for GPT and Claude across all channels in this group.": "統計此群組所有通道中 GPT 與 Claude 明確回傳的 Cyber 策略攔截。",
+    "Disable account after this many blocks": "累計觸發多少次停用帳戶",
+    "Counting window (minutes)": "統計週期（分鐘）",
+    "Email every this many blocks (0 disables)": "每觸發多少次傳送郵件（0 為關閉）",
+    "Email when an account is disabled": "停用帳戶時傳送郵件"
   }
 }

@@ -8,10 +8,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	taskdto "github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
@@ -20,8 +25,161 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestCyberPolicyCategoryUsesOnlyConfirmedProtocolSignals(t *testing.T) {
+	for _, test := range []struct{ name, body, category string }{
+		{"GPT HTTP error", `{"error":{"code":"cyber_policy","message":"flagged"}}`, "cyber_policy"},
+		{"GPT short code", `{"error":{"code":"CYB","type":"invalid_request_error"}}`, "cyber_policy"},
+		{"GPT mixed case code", `{"error":{"code":"Cyber"}}`, "cyber_policy"},
+		{"GPT escaped short code", `{"error":{"code":"\u0043YB"}}`, "cyber_policy"},
+		{"GPT short stream error", `{"type":"response.failed","response":{"error":{"code":"cyb"}}}`, "cyber_policy"},
+		{"Realtime short error", `{"type":"error","code":"cYb"}`, "cyber_policy"},
+		{"GPT stream failure", `{"type":"response.failed","response":{"error":{"code":"cyber_policy_violation"}}}`, "cyber_policy"},
+		{"GPT incomplete policy", `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"cyber_policy"}}}`, "cyber_policy"},
+		{"Claude error type", `{"type":"error","error":{"type":"cyber_safety_error"}}`, "cyber_policy"},
+		{"Claude short error type", `{"type":"error","error":{"type":"CYB"}}`, "cyber_policy"},
+		{"Claude mixed case error type", `{"type":"error","error":{"type":"Cyber"}}`, "cyber_policy"},
+		{"Claude explicit error", `{"type":"error","error":{"type":"invalid_request_error","message":"This request has been flagged by our cyber safety system."}}`, "cyber_policy"},
+		{"Claude JSON refusal", `{"stop_reason":"refusal","stop_details":{"category":"cyber_safety"}}`, "cyber_policy"},
+		{"Claude stream refusal", `{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"category":"cyber"}}}`, "cyber_policy"},
+		{"generic refusal", `{"stop_reason":"refusal","stop_details":{"category":"general_harms"}}`, ""},
+		{"generic denied", `{"error":{"type":"permission_error","message":"Forbidden"}}`, ""},
+		{"generic moderation", `{"error":{"code":"content_filter"}}`, ""},
+		{"assistant discussion", `{"choices":[{"delta":{"content":"cyber_policy: This request has been flagged by our cyber safety system."}}]}`, ""},
+		{"assistant short code discussion", `{"choices":[{"message":{"content":"CYB and Cyber are error codes"}}]}`, ""},
+		{"prompt short code echo", `{"error":{"type":"invalid_request_error","message":"Invalid field: CYB"}}`, ""},
+		{"unrelated short code", `{"error":{"code":"CYB_allowed"}}`, ""},
+		{"unrelated word", `{"error":{"type":"cyborg"}}`, ""},
+		{"prompt echo", `{"error":{"type":"invalid_request_error","message":"Invalid field: cyber_policy"}}`, ""},
+		{"unrelated Cyber code", `{"error":{"code":"cyber_policy_allowed"}}`, ""},
+		{"metadata without refusal", `{"stop_reason":"end_turn","stop_details":{"category":"cyber"}}`, ""},
+		{"malformed body", `{"error":{"code":"cyber_policy"}`, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.category, CyberPolicyCategory([]byte(test.body)))
+		})
+	}
+}
+
+func BenchmarkCyberPolicyOrdinaryFrame(b *testing.B) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	payload := []byte(`{"type":"response.output_text.delta","delta":"ordinary output"}`)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		ObserveCyberPolicyPayload(c, payload)
+	}
+}
+
+func TestCyberPolicyShortRelayCodesCountOnce(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.CyberPolicyEvent{}, &model.AuditLog{}))
+	previousLogDB := model.LOG_DB
+	model.LOG_DB = db
+	t.Cleanup(func() { model.LOG_DB = previousLogDB })
+	previousEntries, err := common.Marshal(config.GlobalConfig.Get("group_catalog").(*system_setting.GroupCatalogSetting).Entries)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": string(previousEntries)}))
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"protected":{"cyber_policy":{"enabled":true,"ban_threshold":10,"window_minutes":1440}}}`}))
+	user := model.User{Username: "short-code-member", AffCode: "short-code-member", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&user).Error)
+	for i, apiErr := range []*types.NewAPIError{
+		types.WithOpenAIError(types.OpenAIError{Code: "CYB", Type: "invalid_request_error"}, http.StatusForbidden),
+		types.WithOpenAIError(types.OpenAIError{Code: "Cyber", Type: "invalid_request_error"}, http.StatusForbidden),
+		types.WithClaudeError(types.ClaudeError{Type: "CYB"}, http.StatusForbidden),
+		types.WithClaudeError(types.ClaudeError{Type: "Cyber"}, http.StatusForbidden),
+		upstreamError(t, http.StatusForbidden, `{"code":"CYB","message":"private prompt"}`),
+		upstreamError(t, http.StatusForbidden, `{"code":"Cyber","message":"private prompt"}`),
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		c.Set("id", user.Id)
+		c.Set(common.RequestIdKey, string(rune('a'+i)))
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "protected")
+		common.SetContextKey(c, constant.ContextKeyChannelId, 25)
+		ObserveCyberPolicyRelayError(c, apiErr)
+		ObserveCyberPolicyRelayError(c, apiErr)
+	}
+	var events []model.CyberPolicyEvent
+	require.NoError(t, db.Order("id").Find(&events).Error)
+	require.Len(t, events, 6)
+	assert.EqualValues(t, 6, events[5].TriggerCount)
+}
+
+func TestCyberPolicyRejectionDoesNotDisableChannel(t *testing.T) {
+	previous := common.AutomaticDisableChannelEnabled
+	common.AutomaticDisableChannelEnabled = true
+	t.Cleanup(func() { common.AutomaticDisableChannelEnabled = previous })
+	for _, code := range []string{"CYB", "Cyber", "cyber_policy_violation"} {
+		apiErr := upstreamError(t, http.StatusUnauthorized, `{"code":"`+code+`","message":"private prompt"}`)
+		assert.False(t, ShouldDisableChannel(apiErr), code)
+	}
+	assert.True(t, ShouldDisableChannel(types.WithOpenAIError(types.OpenAIError{Code: "invalid_api_key", Type: "authentication_error"}, http.StatusUnauthorized)))
+}
+
+func TestCyberPolicyCountsSelectedRouteOnceAndRevokesAccount(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.UserAccessToken{}, &model.CyberPolicyEvent{}, &model.AuditLog{}))
+	previousLogDB := model.LOG_DB
+	model.LOG_DB = db
+	t.Cleanup(func() { model.LOG_DB = previousLogDB })
+	originalEntries, err := common.Marshal(config.GlobalConfig.Get("group_catalog").(*system_setting.GroupCatalogSetting).Entries)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": string(originalEntries)}))
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"protected":{"platform":"other","label":"Protected group","cyber_policy":{"enabled":true,"ban_threshold":2,"window_minutes":1440,"notify_every":1,"notify_on_ban":true}}}`}))
+	user := model.User{Username: "policy-member", AffCode: "policy-member", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&user).Error)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	c.Set("id", user.Id)
+	c.Set("role", common.RoleCommonUser)
+	c.Set("group", "protected")
+	c.Set("token_group", "auto")
+	c.Set("original_model", "gpt-test")
+	c.Set(common.RequestIdKey, "policy-one")
+	common.SetContextKey(c, constant.ContextKeyChannelId, 25)
+	ObserveCyberPolicyPayload(c, []byte(`{"type":"response.output_text.delta","delta":"cyber_policy"}`))
+	ObserveCyberPolicyPayload(c, []byte(`{"type":"response.failed","response":{"error":{"code":"cyber_policy"}}}`))
+	MapleWriteRelayError(c, types.RelayFormatOpenAIResponses, nil, types.WithOpenAIError(types.OpenAIError{Code: "cyber_policy", Type: "invalid_request_error"}, 400))
+	var events []model.CyberPolicyEvent
+	require.NoError(t, db.Find(&events).Error)
+	require.Len(t, events, 1)
+	assert.Equal(t, "protected", events[0].RouteGroup)
+	assert.Equal(t, 25, events[0].ChannelID)
+	assert.EqualValues(t, 1, events[0].TriggerCount)
+	assert.Equal(t, "pending", events[0].DeliveryState)
+	// A new request routed to a different physical channel shares the group limit.
+	c.Set(common.RequestIdKey, "policy-two")
+	common.SetContextKey(c, constant.ContextKeyChannelId, 26)
+	c.Set("original_model", "claude-test")
+	ObserveCyberPolicyPayload(c, []byte(`{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"category":"cyber_safety"}}}`))
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, common.UserStatusDisabled, user.Status)
+	require.NoError(t, db.Order("id").Find(&events).Error)
+	require.Len(t, events, 2)
+	assert.True(t, events[1].Banned)
+	assert.Equal(t, 26, events[1].ChannelID)
+	assert.EqualValues(t, 2, events[1].TriggerCount)
+	require.NoError(t, i18n.Init())
+	user.Setting = `{"language":"zh-CN"}`
+	title, body, err := RenderCyberPolicyEmail(user, events[1])
+	require.NoError(t, err)
+	assert.Equal(t, "账户已禁用", title)
+	assert.Contains(t, body, "maple-mail-banner.png")
+	assert.Contains(t, body, "Protected group")
+	assert.Contains(t, body, "2 / 2")
+	assert.NotContains(t, body, "policy-one")
+	assert.NotContains(t, body, "channel_id")
+	assert.NotContains(t, body, "上游")
+	assert.WithinDuration(t, time.Now(), time.Unix(events[1].CreatedAt, 0), time.Second*2)
+}
+
 // mapleShieldTestSetup enables the shield with a known denylist built from
 // neutral fixture hosts.
+
 func mapleShieldTestSetup(t *testing.T) {
 	t.Helper()
 	setting := system_setting.GetMapleShieldSetting()
@@ -446,6 +604,21 @@ func TestMapleAppRelayContracts(t *testing.T) {
 		assert.Equal(t, "cyber_policy_violation", pub.wireCode())
 		assert.Equal(t, MapleErrContentBlocked, pub.Code)
 		assert.NotContains(t, pub.Message, "private prompt")
+	}
+	for _, code := range []string{"CYB", "cyb", "cYb", "Cyber", "CYBER"} {
+		for _, body := range []string{
+			`{"code":"` + code + `","message":"private prompt"}`,
+			`{"error":{"code":"` + code + `","message":"private prompt"}}`,
+			`{"error":{"type":"` + code + `","message":"private prompt"}}`,
+		} {
+			apiErr := upstreamError(t, http.StatusForbidden, body)
+			pub := MapleClassifyRelayError(apiErr)
+			assert.Equal(t, strings.ToLower(code), pub.wireCode())
+			assert.Equal(t, MapleErrContentBlocked, pub.Code)
+			assert.False(t, pub.ChannelFault)
+			assert.False(t, ShouldRetryRelayError(nil, apiErr, 4))
+			assert.NotContains(t, pub.Message, "private prompt")
+		}
 	}
 	frame := []byte(`{"type":"error","status":403,"error":{"code":"cyber_policy_violation","message":"private prompt at api.relay-a.test"}}`)
 	guarded := MapleGuardWSMessage(nil, frame)

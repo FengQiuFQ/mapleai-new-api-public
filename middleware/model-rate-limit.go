@@ -2,11 +2,13 @@ package middleware
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -27,17 +29,31 @@ const (
 	modelSuccessReservationLease          = time.Minute
 )
 
-// Keep the existing UTC success list, and atomically count active leases
-// alongside it. A process exit releases its abandoned leases after one minute.
+// Preserve the legacy success-list keys. New entries use Redis epoch millis;
+// pruning also accepts the existing UTC timestamps during an in-place upgrade.
 var reserveModelSuccessScript = redis.NewScript(`
-local oldest = redis.call('LINDEX', KEYS[1], -1)
-while oldest and oldest <= ARGV[2] do
-    redis.call('RPOP', KEYS[1])
-    oldest = redis.call('LINDEX', KEYS[1], -1)
+local function timestamp(value)
+    local numeric = tonumber(value)
+    if numeric then return numeric end
+    local y,m,d,h,n,s,ms = string.match(value, '^(%d+)%-(%d+)%-(%d+)T(%d+):(%d+):(%d+)%.(%d+)Z$')
+    if not y then return nil end
+    y,m,d,h,n,s,ms = tonumber(y),tonumber(m),tonumber(d),tonumber(h),tonumber(n),tonumber(s),tonumber(ms)
+    local months = {0,31,59,90,120,151,181,212,243,273,304,334}
+    if not months[m] then return nil end
+    local days = 365*(y-1970) + math.floor((y-1)/4)-492 - math.floor((y-1)/100)+19 + math.floor((y-1)/400)-4 + months[m] + d-1
+    if m > 2 and y%4 == 0 and (y%100 ~= 0 or y%400 == 0) then days = days+1 end
+    return ((days*24+h)*60+n)*60000 + s*1000 + ms
 end
 local clock = redis.call('TIME')
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local cutoff = now - tonumber(ARGV[2])
+local oldest = redis.call('LINDEX', KEYS[1], -1)
+while oldest and (not timestamp(oldest) or timestamp(oldest) <= cutoff) do
+    redis.call('RPOP', KEYS[1])
+    oldest = redis.call('LINDEX', KEYS[1], -1)
+end
 redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
+if redis.call('ZSCORE', KEYS[2], ARGV[3]) then return 1 end
 if redis.call('LLEN', KEYS[1]) + redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[1]) then
     return 0
 end
@@ -47,47 +63,72 @@ return 1
 `)
 
 var renewModelSuccessScript = redis.NewScript(`
-if not redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 0 end
 local clock = redis.call('TIME')
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local expires = redis.call('ZSCORE', KEYS[1], ARGV[1])
+if not expires or tonumber(expires) <= now then return 0 end
 redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[2]), ARGV[1])
 redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[2]) * 2)
 return 1
 `)
 
 var completeModelSuccessScript = redis.NewScript(`
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', now)
+if redis.call('ZSCORE', KEYS[3], ARGV[1]) then return 2 end
 local removed = redis.call('ZREM', KEYS[2], ARGV[1])
-if removed == 1 and ARGV[2] == '1' then
-    redis.call('LPUSH', KEYS[1], ARGV[3])
-    redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[4]) - 1)
-    redis.call('PEXPIRE', KEYS[1], ARGV[5])
+if ARGV[2] == '1' then
+    redis.call('LPUSH', KEYS[1], tostring(now))
+    redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[3]) - 1)
+    redis.call('PEXPIRE', KEYS[1], ARGV[4])
 end
+redis.call('ZADD', KEYS[3], now + tonumber(ARGV[5]), ARGV[1])
+redis.call('PEXPIRE', KEYS[3], ARGV[5])
 if redis.call('ZCARD', KEYS[2]) == 0 then redis.call('DEL', KEYS[2]) end
 return removed
 `)
 
 type redisModelSuccessReservation struct {
-	rdb     *redis.Client
-	key     string
-	id      string
-	maximum int
-	window  time.Duration
-	stop    chan struct{}
-	once    sync.Once
+	rdb          *redis.Client
+	key          string
+	pendingKey   string
+	completedKey string
+	id           string
+	maximum      int
+	window       time.Duration
+	stop         chan struct{}
+	once         sync.Once
+	ctx          context.Context
+	cancel       context.CancelFunc
+	deadline     *time.Timer
+	leaseMu      sync.Mutex
+	finished     bool
+	lost         atomic.Bool
 }
 
 func reserveRedisModelSuccess(ctx context.Context, rdb *redis.Client, key string, maximum int, duration int64) (*redisModelSuccessReservation, error) {
-	window := time.Duration(min(duration, int64(24*time.Hour/time.Second))) * time.Second
+	window := time.Duration(min(duration, int64(math.MaxInt64/int64(time.Second)))) * time.Second
+	started := time.Now()
+	namespace := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 	reservation := &redisModelSuccessReservation{
 		rdb: rdb, key: key, id: common.GetUUID(), maximum: maximum, window: window, stop: make(chan struct{}),
+		pendingKey:   "rateLimit:model-success:pending:" + namespace,
+		completedKey: "rateLimit:model-success:completed:" + namespace,
 	}
+	reservation.ctx, reservation.cancel = context.WithCancel(ctx)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	admitted, err := reserveModelSuccessScript.Run(ctx, rdb, []string{key, key + ":pending"},
-		maximum, time.Now().UTC().Add(-window).Format(modelRateLimitTimeFormat), reservation.id, modelSuccessReservationLease.Milliseconds()).Int()
+	admitted, err := reserveModelSuccessScript.Run(ctx, rdb, []string{key, reservation.pendingKey},
+		maximum, window.Milliseconds(), reservation.id, modelSuccessReservationLease.Milliseconds()).Int()
 	if err != nil || admitted == 0 {
+		reservation.cancel()
 		return nil, err
 	}
+	reservation.deadline = time.AfterFunc(time.Until(started.Add(modelSuccessReservationLease)), func() {
+		reservation.lost.Store(true)
+		reservation.cancel()
+	})
 	go reservation.maintainLease()
 	return reservation, nil
 }
@@ -99,13 +140,27 @@ func (reservation *redisModelSuccessReservation) maintainLease() {
 		select {
 		case <-reservation.stop:
 			return
+		case <-reservation.ctx.Done():
+			return
 		case <-ticker.C:
+			started := time.Now()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			_, err := renewModelSuccessScript.Run(ctx, reservation.rdb, []string{reservation.key + ":pending"}, reservation.id, modelSuccessReservationLease.Milliseconds()).Result()
+			renewed, err := renewModelSuccessScript.Run(ctx, reservation.rdb, []string{reservation.pendingKey}, reservation.id, modelSuccessReservationLease.Milliseconds()).Int()
 			cancel()
 			if err != nil {
 				common.SysError("failed to renew the model success limit reservation")
+				continue
 			}
+			reservation.leaseMu.Lock()
+			if !reservation.finished {
+				if renewed == 0 || reservation.lost.Load() {
+					reservation.lost.Store(true)
+					reservation.cancel()
+				} else {
+					reservation.deadline.Reset(time.Until(started.Add(modelSuccessReservationLease)))
+				}
+			}
+			reservation.leaseMu.Unlock()
 		}
 	}
 }
@@ -115,18 +170,31 @@ func (reservation *redisModelSuccessReservation) Complete(success bool) {
 		return
 	}
 	reservation.once.Do(func() {
+		reservation.leaseMu.Lock()
+		reservation.finished = true
+		reservation.deadline.Stop()
+		reservation.leaseMu.Unlock()
 		close(reservation.stop)
+		reservation.cancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		completed := "0"
 		if success {
 			completed = "1"
 		}
-		_, err := completeModelSuccessScript.Run(ctx, reservation.rdb, []string{reservation.key, reservation.key + ":pending"},
-			reservation.id, completed, time.Now().UTC().Format(modelRateLimitTimeFormat), reservation.maximum, reservation.window.Milliseconds()).Result()
-		if err != nil {
-			common.SysError("failed to complete the model success limit reservation")
+		for range 3 {
+			attemptCtx, attemptCancel := context.WithTimeout(ctx, time.Second)
+			_, err := completeModelSuccessScript.Run(attemptCtx, reservation.rdb, []string{reservation.key, reservation.pendingKey, reservation.completedKey},
+				reservation.id, completed, reservation.maximum, reservation.window.Milliseconds(), 2*modelSuccessReservationLease.Milliseconds()).Result()
+			attemptCancel()
+			if err == nil {
+				return
+			}
+			if ctx.Err() != nil {
+				break
+			}
 		}
+		common.SysError("failed to complete the model success limit reservation")
 	})
 }
 
@@ -153,6 +221,7 @@ func redisRateLimitHandler(subject string, duration int64, totalMaxCount, succes
 				return
 			}
 			defer reservation.Complete(false)
+			c.Request = c.Request.WithContext(reservation.ctx)
 		}
 
 		//2.检查总请求数限制并记录总请求（当totalMaxCount为0时会自动跳过，使用令牌桶限流器

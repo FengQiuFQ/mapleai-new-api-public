@@ -9331,6 +9331,13 @@
     "{{method}} large payment gateway": "{{method}}の高額決済ゲートウェイ",
     "{{method}} large payment threshold (CNY)": "{{method}}の高額決済基準額（CNY）",
     "Rules use the actual payment amount in CNY.": "注文で実際に支払う人民元の金額に基づいて判定します。",
-    "Amounts above this threshold use the selected gateway, including preset amounts.": "この金額を超える場合は指定のゲートウェイを使用します。定額の選択肢にも適用されます。"
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "この金額を超える場合は指定のゲートウェイを使用します。定額の選択肢にも適用されます。",
+    "Token rate": "Token 速度",
+    "Cyber monitoring": "Cyber 監視",
+    "Count confirmed Cyber policy blocks for GPT and Claude across all channels in this group.": "このグループの全チャネルで GPT と Claude が明示した Cyber ポリシーブロックを集計します。",
+    "Disable account after this many blocks": "アカウントを無効にする累計ブロック数",
+    "Counting window (minutes)": "集計期間（分）",
+    "Email every this many blocks (0 disables)": "メールを送信するブロック間隔（0 で無効）",
+    "Email when an account is disabled": "アカウント無効時にメールを送信"
   }
 }

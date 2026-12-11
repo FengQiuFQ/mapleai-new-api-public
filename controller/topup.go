@@ -363,7 +363,11 @@ func RequestEpay(c *gin.Context) {
 	notifyUrl, _ := url.Parse(callBackAddress + "/api/user/epay/notify")
 	tradeNo := fmt.Sprintf("%s%d", common.GetRandomString(6), time.Now().Unix())
 	tradeNo = fmt.Sprintf("USR%dNO%s", id, tradeNo)
-	returnUrl, _ := url.Parse(paymentSiteOrigin(c) + paymentDonePath(tradeNo))
+	returnUrl, err := epayPaymentReturnURL(c, "topup", tradeNo)
+	if err != nil {
+		paymentError(c, common.NewMessage("Failed to start payment"))
+		return
+	}
 	paymentAmount := strconv.FormatFloat(payMoney, 'f', 2, 64)
 	gateway, supported := operation_setting.GetEpayRouting().Gateway(tradeNo, req.PaymentMethod, req.Amount, operation_setting.IsCustomTopUp(req.Amount, req.CustomAmount), paymentAmount)
 	if !supported {
@@ -382,6 +386,7 @@ func RequestEpay(c *gin.Context) {
 		amount = dAmount.Div(dQuotaPerUnit).IntPart()
 	}
 	topUp := &model.TopUp{
+		EpayReconciliationState: model.EpayReconciliationState{EpayReconcileEnabled: true},
 		UserId:                  id,
 		Amount:                  amount,
 		Money:                   payMoney,
@@ -506,6 +511,10 @@ func EpayNotify(c *gin.Context) {
 	}
 	verifyInfo, err := client.Verify(params)
 	if err != nil || !verifyInfo.VerifyStatus {
+		if reconcileEpayCallback(c, client, params, "topup") {
+			_, _ = c.Writer.Write([]byte("success"))
+			return
+		}
 		if _, writeErr := c.Writer.Write([]byte("fail")); writeErr != nil {
 			logger.LogError(c.Request.Context(), common.LogText("Epay webhook failed to write response path=%q client_ip=%s error=%q", c.Request.URL.Path, c.ClientIP(), writeErr.Error()))
 		}

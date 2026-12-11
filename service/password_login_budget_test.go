@@ -19,7 +19,7 @@ import (
 func TestPasswordLoginBudgetBackends(t *testing.T) {
 	for _, backend := range []string{"memory", "redis"} {
 		t.Run(backend, func(t *testing.T) {
-			for _, scenario := range []string{"account aliases and tenants", "backoff does not renew", "unknown account reservations", "concurrent admission", "stale completion"} {
+			for _, scenario := range []string{"account aliases and tenants", "backoff does not renew", "unknown account reservations", "concurrent admission", "stale completion", "known and missing sixth admission"} {
 				t.Run(scenario, func(t *testing.T) {
 					now := time.Unix(1800000000, 0)
 					store := passwordLoginStore{entries: make(map[string]*passwordLoginBucket)}
@@ -58,6 +58,16 @@ func TestPasswordLoginBudgetBackends(t *testing.T) {
 						return allowed
 					}
 					switch scenario {
+					case "known and missing sixth admission":
+						for range passwordLoginFailureLimit {
+							require.EqualValues(t, 1, attempt("known", "resolved-account", true))
+							require.EqualValues(t, 1, attempt("missing", "", true))
+						}
+						for _, identifier := range []string{"known", "missing"} {
+							allowed, err := apply("begin", identifier, "", "sixth", false)
+							require.NoError(t, err)
+							assert.Zero(t, allowed, "both paths must reject before credential comparison")
+						}
 					case "account aliases and tenants":
 						account := passwordLoginKey(1, "account", "42")
 						for _, alias := range []string{"Alice", "alice@example.com", "ALICE@EXAMPLE.COM", "alice", "Alice@Example.Com"} {
@@ -153,12 +163,15 @@ func TestPasswordLoginBudgetBackends(t *testing.T) {
 
 func TestPasswordLoginBudgetMemoryCapacityPreservesExistingFailures(t *testing.T) {
 	now := time.Unix(1800000000, 0).UnixMilli()
-	store := passwordLoginStore{entries: make(map[string]*passwordLoginBucket)}
+	store := passwordLoginStore{entries: make(map[string]*passwordLoginBucket), accounts: make(map[string]*passwordLoginBucket)}
 	for index := range passwordLoginMemoryLimit {
-		store.entries[strconv.Itoa(index)] = &passwordLoginBucket{expires: now + passwordLoginWindow.Milliseconds(), failures: passwordLoginFailureLimit, blockedUntil: now + passwordLoginBackoff.Milliseconds()}
+		store.accounts[strconv.Itoa(index)] = &passwordLoginBucket{expires: now + passwordLoginWindow.Milliseconds(), failures: passwordLoginFailureLimit, blockedUntil: now + passwordLoginBackoff.Milliseconds()}
+		store.entries["unknown-"+strconv.Itoa(index)] = &passwordLoginBucket{expires: now + passwordLoginWindow.Milliseconds(), failures: passwordLoginFailureLimit, blockedUntil: now + passwordLoginBackoff.Milliseconds()}
 	}
-	assert.Zero(t, store.apply(now, "begin", "new", "", "reservation", false))
-	assert.Zero(t, store.apply(now, "begin", "0", "", "reservation", false), "capacity pressure must not evict an active failed account")
+	assert.EqualValues(t, 1, store.apply(now, "begin", "new", "", "reservation", false), "idle unknown identifiers cannot deny unrelated credentials admission")
+	assert.Zero(t, store.apply(now, "finish", "new", "0", "reservation", false), "capacity pressure must not evict an active failed account")
+	assert.Len(t, store.entries, passwordLoginMemoryLimit)
+	assert.Len(t, store.accounts, passwordLoginMemoryLimit)
 	assert.EqualValues(t, 1, store.apply(now+passwordLoginWindow.Milliseconds(), "begin", "new", "", "reservation", false))
 	assert.Len(t, store.entries, 1, "expired entries must actually leave memory")
 }
@@ -176,6 +189,16 @@ func TestPasswordLoginBudgetRedisFailureAndCancellation(t *testing.T) {
 	cancel()
 	attempt.Cancel()
 	assert.Empty(t, server.Keys(), "cancelling a disconnected request must release its reservation")
+	ctx, cancel = context.WithCancel(context.Background())
+	attempt, err = BeginPasswordLoginAttempt(ctx, 0, "computed-verdict")
+	require.NoError(t, err)
+	cancel()
+	allowed, err := attempt.Complete(314, true)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	assert.Equal(t, "1", client.HGet(context.Background(), passwordLoginKey(0, "account", "314"), "failures").Val())
+	require.NoError(t, ClearPasswordLoginFailures(ctx, 0, 314))
+	assert.Zero(t, client.Exists(context.Background(), passwordLoginKey(0, "account", "314")).Val(), "session-issued reset survives response cancellation")
 	server.Close()
 	attempt, err = BeginPasswordLoginAttempt(context.Background(), 0, "no-fallback")
 	require.Error(t, err)

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,8 +23,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestModelRedisRateLimitUsesUTCRegardlessOfLocalTimezone(t *testing.T) {
+func TestModelRedisRateLimitUsesRedisClockAndLegacyUTC(t *testing.T) {
 	redisServer, redisClient := useRateLimitMiniRedis(t)
+	now := time.Date(2024, 3, 1, 0, 0, 0, 123000000, time.UTC)
+	redisServer.SetTime(now)
 	previousLocation := time.Local
 	time.Local = time.FixedZone("test-utc-plus-eight", 8*60*60)
 	t.Cleanup(func() { time.Local = previousLocation })
@@ -35,17 +39,24 @@ func TestModelRedisRateLimitUsesUTCRegardlessOfLocalTimezone(t *testing.T) {
 	reservation.Complete(true)
 	recorded, err := redisClient.LIndex(ctx, recordKey, 0).Result()
 	require.NoError(t, err)
-	recordedAt, err := time.Parse(modelRateLimitTimeFormat, recorded)
+	recordedAt, err := strconv.ParseInt(recorded, 10, 64)
 	require.NoError(t, err)
-	assert.WithinDuration(t, time.Now().UTC(), recordedAt, 2*time.Second)
+	assert.Equal(t, now.UnixMilli(), recordedAt, "shared history uses Redis time, even when the node clock differs")
 
 	checkKey := "rateLimit:model-utc-check"
-	withinWindow := time.Now().UTC().Add(-30 * time.Second).Format(modelRateLimitTimeFormat)
+	withinWindow := now.Add(-30 * time.Second).Format(modelRateLimitTimeFormat)
 	_, err = redisServer.Push(checkKey, withinWindow, withinWindow)
 	require.NoError(t, err)
 	reservation, err = reserveRedisModelSuccess(ctx, redisClient, checkKey, 2, 60)
 	require.NoError(t, err)
 	assert.Nil(t, reservation, "an existing UTC timestamp inside the window must remain limited on a non-UTC host")
+
+	multiDayKey := "rateLimit:model-multi-day"
+	_, err = redisServer.Push(multiDayKey, now.Add(-36*time.Hour).Format(modelRateLimitTimeFormat))
+	require.NoError(t, err)
+	reservation, err = reserveRedisModelSuccess(ctx, redisClient, multiDayKey, 1, int64((48 * time.Hour).Seconds()))
+	require.NoError(t, err)
+	assert.Nil(t, reservation, "configured windows longer than one day retain their complete history")
 }
 
 var modelRateLimitTestUsers atomic.Int64
@@ -95,6 +106,9 @@ func TestModelRateLimitReservesConcurrentSuccessAdmission(t *testing.T) {
 				limiter = redisRateLimitHandler(subject, 60, 0, 1)
 			}
 			entered, release, finished := make(chan struct{}), make(chan struct{}), make(chan int, 1)
+			var releaseOnce sync.Once
+			releaseWorker := func() { releaseOnce.Do(func() { close(release) }) }
+			t.Cleanup(releaseWorker)
 			router := gin.New()
 			router.GET("/:outcome", limiter, func(c *gin.Context) {
 				if c.Param("outcome") == "failed" {
@@ -107,10 +121,21 @@ func TestModelRateLimitReservesConcurrentSuccessAdmission(t *testing.T) {
 				c.Status(http.StatusOK)
 			})
 			go func() { finished <- performRateLimitRequest(router, "/failed", "127.0.0.1:1000").Code }()
-			<-entered
+			select {
+			case <-entered:
+			case status := <-finished:
+				t.Fatalf("first request returned HTTP %d before entering the relay", status)
+			case <-time.After(2 * time.Second):
+				t.Fatal("first request did not enter the relay")
+			}
 			secondStatus := performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code
-			close(release)
-			assert.Equal(t, http.StatusOK, <-finished)
+			releaseWorker()
+			select {
+			case status := <-finished:
+				assert.Equal(t, http.StatusOK, status)
+			case <-time.After(2 * time.Second):
+				t.Fatal("first request did not finish after release")
+			}
 			assert.Equal(t, http.StatusTooManyRequests, secondStatus)
 			assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
 			assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/completed", "127.0.0.1:1000").Code)
@@ -156,6 +181,9 @@ func TestModelRedisSuccessReservationLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, reclaimed, "a terminated process must not strand its lease")
 	fresh.Complete(true)
+	_, err = client.ZScore(ctx, reclaimed.pendingKey, reclaimed.id).Result()
+	require.NoError(t, err, "late completion preserves the replacement request's exact lease")
+	assert.EqualValues(t, 1, client.LLen(ctx, key).Val(), "a completed success is recorded even after lease expiry")
 	blocked, err = reserveRedisModelSuccess(ctx, client, key, 1, 60)
 	require.NoError(t, err)
 	assert.Nil(t, blocked, "late completion must not release another request's lease")
@@ -172,10 +200,24 @@ func TestModelRedisSuccessReservationRenewsLongStreams(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, reservation)
 	t.Cleanup(func() { reservation.Complete(false) })
-	server.SetTime(now.Add(modelSuccessReservationLease / 2))
-	renewed, err := renewModelSuccessScript.Run(ctx, client, []string{key + ":pending"}, reservation.id, modelSuccessReservationLease.Milliseconds()).Int()
+	_, err = renewModelSuccessScript.Load(ctx, client).Result()
 	require.NoError(t, err)
-	require.Equal(t, 1, renewed)
+	renewed := make(chan struct{}, 1)
+	client.AddHook(&modelRateLimitRedisHook{after: func(_ context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "evalsha" && cmd.Args()[1] == renewModelSuccessScript.Hash() && cmd.Err() == nil {
+			select {
+			case renewed <- struct{}{}:
+			default:
+			}
+		}
+		return nil
+	}})
+	server.SetTime(now.Add(modelSuccessReservationLease / 2))
+	select {
+	case <-renewed:
+	case <-time.After(25 * time.Second):
+		t.Fatal("production renewal worker did not renew the active stream")
+	}
 	server.SetTime(now.Add(modelSuccessReservationLease + time.Second))
 	blocked, err := reserveRedisModelSuccess(ctx, client, key, 1, 60)
 	require.NoError(t, err)
@@ -184,6 +226,153 @@ func TestModelRedisSuccessReservationRenewsLongStreams(t *testing.T) {
 	blocked, err = reserveRedisModelSuccess(ctx, client, key, 1, 60)
 	require.NoError(t, err)
 	assert.Nil(t, blocked, "stream completion converts its lease to one success")
+}
+
+type modelRateLimitRedisHook struct {
+	before func(context.Context, redis.Cmder) error
+	after  func(context.Context, redis.Cmder) error
+}
+
+func (hook *modelRateLimitRedisHook) BeforeProcess(ctx context.Context, cmd redis.Cmder) (context.Context, error) {
+	if hook.before != nil {
+		return ctx, hook.before(ctx, cmd)
+	}
+	return ctx, nil
+}
+
+func (hook *modelRateLimitRedisHook) AfterProcess(ctx context.Context, cmd redis.Cmder) error {
+	if hook.after != nil {
+		return hook.after(ctx, cmd)
+	}
+	return nil
+}
+
+func (*modelRateLimitRedisHook) BeforeProcessPipeline(ctx context.Context, _ []redis.Cmder) (context.Context, error) {
+	return ctx, nil
+}
+
+func (*modelRateLimitRedisHook) AfterProcessPipeline(context.Context, []redis.Cmder) error {
+	return nil
+}
+
+func TestModelRedisSuccessReservationRetryAndGroupNamespace(t *testing.T) {
+	_, client := useRateLimitMiniRedis(t)
+	ctx := context.Background()
+	first, err := reserveRedisModelSuccess(ctx, client, "rateLimit:MRRLS:42:team", 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, first)
+	t.Cleanup(func() { first.Complete(false) })
+	admitted, err := reserveModelSuccessScript.Run(ctx, client, []string{first.key, first.pendingKey},
+		1, time.Minute.Milliseconds(), first.id, modelSuccessReservationLease.Milliseconds()).Int()
+	require.NoError(t, err)
+	assert.Equal(t, 1, admitted, "a replayed admission recognizes its existing lease")
+	assert.EqualValues(t, 1, client.ZCard(ctx, first.pendingKey).Val())
+
+	second, err := reserveRedisModelSuccess(ctx, client, "rateLimit:MRRLS:42:team:pending", 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, second, "valid group suffixes do not collide with reservation storage")
+	t.Cleanup(func() { second.Complete(false) })
+	second.Complete(true)
+	assert.EqualValues(t, 1, client.ZCard(ctx, first.pendingKey).Val())
+	assert.EqualValues(t, 1, client.LLen(ctx, second.key).Val())
+}
+
+func TestModelRedisSuccessCompletionRetriesSameOutcome(t *testing.T) {
+	for _, lostReply := range []bool{false, true} {
+		for _, success := range []bool{false, true} {
+			t.Run(fmt.Sprintf("reply-lost=%t/success=%t", lostReply, success), func(t *testing.T) {
+				_, client := useRateLimitMiniRedis(t)
+				ctx := context.Background()
+				_, err := completeModelSuccessScript.Load(ctx, client).Result()
+				require.NoError(t, err)
+				reservation, err := reserveRedisModelSuccess(ctx, client, "rateLimit:MRRLS:retry-completion", 2, 60)
+				require.NoError(t, err)
+				require.NotNil(t, reservation)
+				t.Cleanup(func() { reservation.Complete(false) })
+				var attempts atomic.Int32
+				interrupt := func(_ context.Context, cmd redis.Cmder) error {
+					if cmd.Name() == "evalsha" && cmd.Args()[1] == completeModelSuccessScript.Hash() && cmd.Err() == nil && attempts.Add(1) == 1 {
+						return io.ErrUnexpectedEOF
+					}
+					return nil
+				}
+				hook := &modelRateLimitRedisHook{before: interrupt}
+				if lostReply {
+					hook.before, hook.after = nil, interrupt
+				}
+				client.AddHook(hook)
+				reservation.Complete(success)
+				reservation.Complete(!success)
+				assert.EqualValues(t, 2, attempts.Load(), "a transient completion error retries the selected outcome")
+				assert.EqualValues(t, 0, client.ZCard(ctx, reservation.pendingKey).Val())
+				expected := int64(0)
+				if success {
+					expected = 1
+				}
+				assert.Equal(t, expected, client.LLen(ctx, reservation.key).Val(), "a lost reply neither duplicates nor replaces the outcome")
+			})
+		}
+	}
+}
+
+func TestModelRedisLostLeaseCancelsRelay(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	server, client := useRateLimitMiniRedis(t)
+	now := time.Now()
+	server.SetTime(now)
+	entered, finished := make(chan struct{}), make(chan int, 1)
+	router := gin.New()
+	router.GET("/", redisRateLimitHandler("lease-lost", 60, 0, 1), func(c *gin.Context) {
+		close(entered)
+		<-c.Request.Context().Done()
+		c.Status(http.StatusServiceUnavailable)
+	})
+	requestContext, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	request := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(requestContext)
+	go func() {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		finished <- response.Code
+	}()
+	select {
+	case <-entered:
+	case status := <-finished:
+		t.Fatalf("relay returned HTTP %d before entering", status)
+	case <-time.After(2 * time.Second):
+		t.Fatal("relay did not start")
+	}
+	// The live worker must observe the missing lease, rather than extending it.
+	server.SetTime(now.Add(modelSuccessReservationLease + time.Second))
+	ctx := context.Background()
+	replacement, err := reserveRedisModelSuccess(ctx, client, "rateLimit:MRRLS:lease-lost", 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, replacement)
+	t.Cleanup(func() { replacement.Complete(false) })
+	select {
+	case status := <-finished:
+		assert.Equal(t, http.StatusServiceUnavailable, status)
+	case <-time.After(25 * time.Second):
+		t.Fatal("relay continued after its lease was reclaimed")
+	}
+	_, err = client.ZScore(ctx, replacement.pendingKey, replacement.id).Result()
+	assert.NoError(t, err, "cancelled relay cleanup leaves its replacement admitted")
+}
+
+func TestModelRedisUnconfirmedLeaseDeadlineCancels(t *testing.T) {
+	_, client := useRateLimitMiniRedis(t)
+	reservation, err := reserveRedisModelSuccess(context.Background(), client, "rateLimit:MRRLS:deadline", 1, 60)
+	require.NoError(t, err)
+	require.NotNil(t, reservation)
+	t.Cleanup(func() { reservation.Complete(false) })
+	require.NoError(t, client.Close())
+	reservation.deadline.Reset(20 * time.Millisecond)
+	select {
+	case <-reservation.ctx.Done():
+		assert.True(t, reservation.lost.Load())
+	case <-time.After(time.Second):
+		t.Fatal("an unconfirmed lease must cancel the relay at its local deadline")
+	}
 }
 
 func TestModelRedisSuccessReservationFailsClosed(t *testing.T) {

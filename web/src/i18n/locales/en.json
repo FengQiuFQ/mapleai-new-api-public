@@ -9331,6 +9331,13 @@
     "{{method}} large payment gateway": "{{method}} large payment gateway",
     "{{method}} large payment threshold (CNY)": "{{method}} large payment threshold (CNY)",
     "Rules use the actual payment amount in CNY.": "Rules use the actual payment amount in CNY.",
-    "Amounts above this threshold use the selected gateway, including preset amounts.": "Amounts above this threshold use the selected gateway, including preset amounts."
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "Amounts above this threshold use the selected gateway, including preset amounts.",
+    "Token rate": "Token rate",
+    "Cyber monitoring": "Cyber monitoring",
+    "Count confirmed Cyber policy blocks for GPT and Claude across all channels in this group.": "Count confirmed Cyber policy blocks for GPT and Claude across all channels in this group.",
+    "Disable account after this many blocks": "Disable account after this many blocks",
+    "Counting window (minutes)": "Counting window (minutes)",
+    "Email every this many blocks (0 disables)": "Email every this many blocks (0 disables)",
+    "Email when an account is disabled": "Email when an account is disabled"
   }
 }
