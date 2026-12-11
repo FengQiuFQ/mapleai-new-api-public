@@ -33,10 +33,10 @@ type cyberMailFixtureTransport struct {
 }
 
 func TestCyberPolicyMarkerPrecheck(t *testing.T) {
-	for _, sample := range []string{"cyber", "CYBER", "cYbEr_policy", `{"error":{"type":"Cyber_safety"}}`} {
+	for _, sample := range []string{"cyb", "CYB", "cYb", "cyber", "CYBER", "cYbEr_policy", `{"error":{"type":"Cyber_safety"}}`} {
 		assert.True(t, containsCyberMarker([]byte(sample)), sample)
 	}
-	for _, sample := range []string{"", "cybe", "cybor", "ordinary UPPERCASE response", `{"delta":"Hello WORLD"}`} {
+	for _, sample := range []string{"", "cy", "cby", "ordinary UPPERCASE response", `{"delta":"Hello WORLD"}`} {
 		assert.False(t, containsCyberMarker([]byte(sample)), sample)
 	}
 }
@@ -151,7 +151,7 @@ func TestCyberPolicyWebSocketResponseDeduplication(t *testing.T) {
 	require.NotEqual(t, earlyIDs[0], earlyIDs[1])
 	for _, requestID := range earlyIDs {
 		for range 2 {
-			ObserveCyberPolicyPayload(c, []byte(`{"type":"error","error":{"event_id":"`+requestID+`","code":"cyber_policy"}}`))
+			ObserveCyberPolicyPayload(c, []byte(`{"type":"error","error":{"event_id":"`+requestID+`","code":"CYB"}}`))
 		}
 	}
 	for _, response := range []string{"first", "second"} {
@@ -159,7 +159,7 @@ func TestCyberPolicyWebSocketResponseDeduplication(t *testing.T) {
 		require.NoError(t, err)
 		ObserveCyberPolicyPayload(c, []byte(`{"type":"response.created","response":{"id":"`+response+`"}}`))
 		for range 2 {
-			ObserveCyberPolicyPayload(c, []byte(`{"type":"response.failed","response":{"id":"`+response+`","error":{"code":"cyber_policy"}}}`))
+			ObserveCyberPolicyPayload(c, []byte(`{"type":"response.failed","response":{"id":"`+response+`","error":{"code":"Cyber"}}}`))
 		}
 	}
 	var events []model.CyberPolicyEvent
@@ -231,7 +231,7 @@ func TestCyberPolicyAutoGroupAndEscapedProtocolMetadata(t *testing.T) {
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"protected":{"cyber_policy":{"enabled":true,"ban_threshold":10,"window_minutes":1440}}}`}))
 	user := model.User{Username: "auto-fixture", AffCode: "auto-fixture", Status: common.UserStatusEnabled, Role: common.RoleCommonUser}
 	require.NoError(t, db.Create(&user).Error)
-	for i, payload := range []string{`{"error":{"code":"cyber_policy"}}`, `{"error":{"code":"\u0063yber_policy"}}`, `{"error":{"code":"cYbEr_policy"}}`, `{"choices":[{"message":{"content":"cyber_policy"}}]}`} {
+	for i, payload := range []string{`{"error":{"code":"cyber_policy"}}`, `{"error":{"code":"\u0043YB"}}`, `{"error":{"code":"cYbEr"}}`, `{"choices":[{"message":{"content":"CYB/Cyber"}}]}`} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 		c.Set("id", user.Id)
@@ -315,7 +315,9 @@ func TestCyberPolicyOrdinaryResponsesSkipDatabase(t *testing.T) {
 	for _, payload := range []string{
 		`{"type":"response.output_text.delta","delta":"hello"}`,
 		`{"choices":[{"message":{"content":"cyber_policy"}}]}`,
+		`{"choices":[{"message":{"content":"CYB/Cyber"}}]}`,
 		`{"input":[{"role":"user","content":"\u0063yber_policy"}]}`,
+		`{"input":[{"role":"user","content":"CYB/Cyber"}]}`,
 		`{"error":{"code":"rate_limit_exceeded","message":"A user mentioned cyber_policy"}}`,
 	} {
 		require.NotPanics(t, func() { ObserveCyberPolicyPayload(c, []byte(payload)) })

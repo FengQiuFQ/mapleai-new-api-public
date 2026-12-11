@@ -47,3 +47,19 @@ test('operator footer HTML keeps its formatting but loses active content', async
   expect(footer?.querySelector('[onerror]')).toBeNull()
   expect(screen.getByText('bad link').getAttribute('href')).toBeNull()
 })
+
+test('the default product brand is MapleAI while the open-source attribution remains visible', async () => {
+  useSystemConfigStore.getState().setConfig({ systemName: '' })
+  await renderFooterWith('')
+
+  expect(await screen.findByRole('link', { name: /^MapleAI/ })).toBeVisible()
+  expect(screen.getByRole('link', { name: 'New API' })).toHaveAttribute(
+    'href',
+    'https://github.com/QuantumNous/new-api'
+  )
+  expect(
+    screen.queryByRole('link', {
+      name: 'footer.columns.about.links.aboutProject',
+    })
+  ).not.toBeInTheDocument()
+})

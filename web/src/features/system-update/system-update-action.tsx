@@ -31,6 +31,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { ROLE } from '@/lib/roles'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { SystemUpdateDialog } from './system-update-dialog'
 import { useSystemUpdate } from './use-system-update'
@@ -45,7 +46,10 @@ export function SystemUpdateAction(props: SystemUpdateActionProps) {
   const isAdmin = useAuthStore(
     (state) => (state.auth.user?.role ?? 0) >= ROLE.ADMIN
   )
-  if (!isAdmin) return null
+  const demoSiteEnabled = useSystemConfigStore(
+    (state) => state.config.demoSiteEnabled
+  )
+  if (!isAdmin || !demoSiteEnabled) return null
   return <AdminSystemUpdateAction {...props} />
 }
 

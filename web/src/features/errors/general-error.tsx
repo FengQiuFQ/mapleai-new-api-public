@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 const FEEDBACK_URL = 'https://github.com/QuantumNous/new-api/issues'
 
@@ -46,6 +47,9 @@ export function GeneralError({
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { history } = useRouter()
+  const demoSiteEnabled = useSystemConfigStore(
+    (state) => state.config.demoSiteEnabled
+  )
   useEffect(() => {
     if (
       !(error instanceof Error) ||
@@ -87,7 +91,7 @@ export function GeneralError({
         <p className='text-muted-foreground text-center'>
           {t('We apologize for the inconvenience.')} <br /> {description}
         </p>
-        {!minimal && (
+        {!minimal && demoSiteEnabled && (
           <p className='text-muted-foreground text-center text-sm'>
             {t('If this keeps happening, please report it on GitHub Issues.')}
           </p>
@@ -97,18 +101,20 @@ export function GeneralError({
             <Button variant='outline' onClick={() => history.go(-1)}>
               {t('Go Back')}
             </Button>
-            <Button
-              variant='outline'
-              render={
-                <a
-                  href={FEEDBACK_URL}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                />
-              }
-            >
-              {t('Report an issue')}
-            </Button>
+            {demoSiteEnabled && (
+              <Button
+                variant='outline'
+                render={
+                  <a
+                    href={FEEDBACK_URL}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                  />
+                }
+              >
+                {t('Report an issue')}
+              </Button>
+            )}
             <Button onClick={() => navigate({ to: '/' })}>
               {t('Back to Home')}
             </Button>

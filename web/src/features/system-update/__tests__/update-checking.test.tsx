@@ -42,6 +42,7 @@ import { createAppQueryClient } from '@/lib/query-client'
 import { ROLE } from '@/lib/roles'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { useSystemUpdatePreferencesStore, useSystemUpdateStore } from '../store'
 import { SystemUpdateAction } from '../system-update-action'
@@ -74,6 +75,7 @@ function respondWithRelease(tag = release.tag_name): void {
 
 beforeEach(() => {
   localStorage.clear()
+  useSystemConfigStore.getState().setConfig({ demoSiteEnabled: true })
   useSystemUpdateStore.setState({ snapshot: null })
   useSystemUpdatePreferencesStore.setState({ ignoredVersionsByUserId: {} })
   useAuthStore
@@ -97,6 +99,7 @@ afterEach(() => {
   useSystemUpdateStore.setState({ snapshot: null })
   useSystemUpdatePreferencesStore.setState({ ignoredVersionsByUserId: {} })
   useAuthStore.getState().auth.reset()
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   localStorage.clear()
   focusManager.setFocused(undefined)
   onlineManager.setOnline(true)
@@ -106,6 +109,36 @@ afterEach(() => {
 })
 
 describe('administrator update entry', () => {
+  test.each([undefined, false])(
+    'production mode %s hides update entries and cached releases while retaining maintenance information',
+    (demoSiteEnabled) => {
+      useSystemConfigStore.getState().setConfig({ demoSiteEnabled })
+      useSystemUpdateStore.getState().setSnapshot({
+        release,
+        lastCheckedAt: 1,
+        lastAttemptAt: 1,
+        error: null,
+      })
+      render(
+        <>
+          <SystemUpdateAction />
+          <SystemUpdateAction presentation='version' />
+          <UpdateCheckerSection
+            currentVersion='3.0.0'
+            startTime={1_700_000_000}
+          />
+        </>,
+        { wrapper: Wrapper }
+      )
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByText('Current version')).toBeVisible()
+      expect(screen.getByText('Uptime since')).toBeVisible()
+      expect(screen.getByText('v1.0.0-rc.35')).toBeVisible()
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
+
   test.each([null, ROLE.USER])(
     'hides the entry and makes no release request for role %s',
     (role) => {

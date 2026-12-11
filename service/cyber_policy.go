@@ -23,7 +23,7 @@ var cyberErrorMessagePattern = regexp.MustCompile(`(?i)^(?:this |your |the )?req
 
 func cyberCategory(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "cyber", "cyber_policy", "cyber_policy_violation", "cyber_safety", "cyber_safety_violation", "cyber_safety_error":
+	case "cyb", "cyber", "cyber_policy", "cyber_policy_violation", "cyber_safety", "cyber_safety_violation", "cyber_safety_error":
 		return true
 	}
 	return false
@@ -59,8 +59,8 @@ func CyberPolicyCategory(payload []byte) string {
 }
 
 func containsCyberMarker(payload []byte) bool {
-	for i := 0; i+5 <= len(payload); i++ {
-		if payload[i]|0x20 == 'c' && payload[i+1]|0x20 == 'y' && payload[i+2]|0x20 == 'b' && payload[i+3]|0x20 == 'e' && payload[i+4]|0x20 == 'r' {
+	for i := 0; i+3 <= len(payload); i++ {
+		if payload[i]|0x20 == 'c' && payload[i+1]|0x20 == 'y' && payload[i+2]|0x20 == 'b' {
 			return true
 		}
 	}

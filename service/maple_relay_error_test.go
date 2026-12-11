@@ -28,9 +28,16 @@ import (
 func TestCyberPolicyCategoryUsesOnlyConfirmedProtocolSignals(t *testing.T) {
 	for _, test := range []struct{ name, body, category string }{
 		{"GPT HTTP error", `{"error":{"code":"cyber_policy","message":"flagged"}}`, "cyber_policy"},
+		{"GPT short code", `{"error":{"code":"CYB","type":"invalid_request_error"}}`, "cyber_policy"},
+		{"GPT mixed case code", `{"error":{"code":"Cyber"}}`, "cyber_policy"},
+		{"GPT escaped short code", `{"error":{"code":"\u0043YB"}}`, "cyber_policy"},
+		{"GPT short stream error", `{"type":"response.failed","response":{"error":{"code":"cyb"}}}`, "cyber_policy"},
+		{"Realtime short error", `{"type":"error","code":"cYb"}`, "cyber_policy"},
 		{"GPT stream failure", `{"type":"response.failed","response":{"error":{"code":"cyber_policy_violation"}}}`, "cyber_policy"},
 		{"GPT incomplete policy", `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"cyber_policy"}}}`, "cyber_policy"},
 		{"Claude error type", `{"type":"error","error":{"type":"cyber_safety_error"}}`, "cyber_policy"},
+		{"Claude short error type", `{"type":"error","error":{"type":"CYB"}}`, "cyber_policy"},
+		{"Claude mixed case error type", `{"type":"error","error":{"type":"Cyber"}}`, "cyber_policy"},
 		{"Claude explicit error", `{"type":"error","error":{"type":"invalid_request_error","message":"This request has been flagged by our cyber safety system."}}`, "cyber_policy"},
 		{"Claude JSON refusal", `{"stop_reason":"refusal","stop_details":{"category":"cyber_safety"}}`, "cyber_policy"},
 		{"Claude stream refusal", `{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"category":"cyber"}}}`, "cyber_policy"},
@@ -38,6 +45,10 @@ func TestCyberPolicyCategoryUsesOnlyConfirmedProtocolSignals(t *testing.T) {
 		{"generic denied", `{"error":{"type":"permission_error","message":"Forbidden"}}`, ""},
 		{"generic moderation", `{"error":{"code":"content_filter"}}`, ""},
 		{"assistant discussion", `{"choices":[{"delta":{"content":"cyber_policy: This request has been flagged by our cyber safety system."}}]}`, ""},
+		{"assistant short code discussion", `{"choices":[{"message":{"content":"CYB and Cyber are error codes"}}]}`, ""},
+		{"prompt short code echo", `{"error":{"type":"invalid_request_error","message":"Invalid field: CYB"}}`, ""},
+		{"unrelated short code", `{"error":{"code":"CYB_allowed"}}`, ""},
+		{"unrelated word", `{"error":{"type":"cyborg"}}`, ""},
 		{"prompt echo", `{"error":{"type":"invalid_request_error","message":"Invalid field: cyber_policy"}}`, ""},
 		{"unrelated Cyber code", `{"error":{"code":"cyber_policy_allowed"}}`, ""},
 		{"metadata without refusal", `{"stop_reason":"end_turn","stop_details":{"category":"cyber"}}`, ""},
@@ -57,6 +68,41 @@ func BenchmarkCyberPolicyOrdinaryFrame(b *testing.B) {
 	for range b.N {
 		ObserveCyberPolicyPayload(c, payload)
 	}
+}
+
+func TestCyberPolicyShortRelayCodesCountOnce(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.CyberPolicyEvent{}, &model.AuditLog{}))
+	previousLogDB := model.LOG_DB
+	model.LOG_DB = db
+	t.Cleanup(func() { model.LOG_DB = previousLogDB })
+	previousEntries, err := common.Marshal(config.GlobalConfig.Get("group_catalog").(*system_setting.GroupCatalogSetting).Entries)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": string(previousEntries)}))
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.entries": `{"protected":{"cyber_policy":{"enabled":true,"ban_threshold":10,"window_minutes":1440}}}`}))
+	user := model.User{Username: "short-code-member", AffCode: "short-code-member", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&user).Error)
+	for i, apiErr := range []*types.NewAPIError{
+		types.WithOpenAIError(types.OpenAIError{Code: "CYB", Type: "invalid_request_error"}, http.StatusForbidden),
+		types.WithOpenAIError(types.OpenAIError{Code: "Cyber", Type: "invalid_request_error"}, http.StatusForbidden),
+		types.WithClaudeError(types.ClaudeError{Type: "CYB"}, http.StatusForbidden),
+		types.WithClaudeError(types.ClaudeError{Type: "Cyber"}, http.StatusForbidden),
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		c.Set("id", user.Id)
+		c.Set(common.RequestIdKey, string(rune('a'+i)))
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "protected")
+		common.SetContextKey(c, constant.ContextKeyChannelId, 25)
+		ObserveCyberPolicyRelayError(c, apiErr)
+		ObserveCyberPolicyRelayError(c, apiErr)
+	}
+	var events []model.CyberPolicyEvent
+	require.NoError(t, db.Order("id").Find(&events).Error)
+	require.Len(t, events, 4)
+	assert.EqualValues(t, 4, events[3].TriggerCount)
 }
 
 func TestCyberPolicyCountsSelectedRouteOnceAndRevokesAccount(t *testing.T) {
