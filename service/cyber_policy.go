@@ -136,20 +136,20 @@ func recordCyberPolicy(c *gin.Context) {
 
 func RenderCyberPolicyEmail(user model.User, event model.CyberPolicyEvent) (string, string, error) {
 	lang := user.GetSetting().Language
-	titleKey, introKey, endingKey := "email.cyber.notice.subject", "email.cyber.notice.intro", "email.cyber.notice.ending"
+	titleKey, introKey, endingKey := i18n.MsgEmailCyberNoticeSubject, i18n.MsgEmailCyberNoticeIntro, i18n.MsgEmailCyberNoticeEnding
 	if event.Banned {
-		titleKey, introKey, endingKey = "email.cyber.banned.subject", "email.cyber.banned.intro", "email.cyber.banned.ending"
+		titleKey, introKey, endingKey = i18n.MsgEmailCyberBannedSubject, i18n.MsgEmailCyberBannedIntro, i18n.MsgEmailCyberBannedEnding
 	}
 	title := i18n.Translate(lang, titleKey)
 	content, err := RenderAccountEmail(lang, common.EmailTemplate{Title: title,
 		Intro: i18n.Translate(lang, introKey),
 		Details: []common.EmailDetail{
-			{Label: i18n.Translate(lang, "email.cyber.time"), Value: time.Unix(event.CreatedAt, 0).UTC().Format("2006-01-02 15:04:05 UTC")},
-			{Label: i18n.Translate(lang, "email.cyber.model"), Value: MapleScrubMessage(event.Model)},
-			{Label: i18n.Translate(lang, "email.cyber.group"), Value: system_setting.GetGroupDisplay(event.RouteGroup).Label},
-			{Label: i18n.Translate(lang, "email.cyber.count"), Value: fmt.Sprintf("%d / %d", event.TriggerCount, event.BanThreshold)},
-			{Label: i18n.Translate(lang, "email.cyber.window"), Value: i18n.Translate(lang, "email.cyber.window_value", map[string]any{"Minutes": event.WindowMinutes})},
-		}, Paragraphs: []string{i18n.Translate(lang, endingKey)}, Footer: i18n.Translate(lang, "email.cyber.footer"),
+			{Label: i18n.Translate(lang, i18n.MsgEmailCyberTime), Value: time.Unix(event.CreatedAt, 0).UTC().Format("2006-01-02 15:04:05 UTC")},
+			{Label: i18n.Translate(lang, i18n.MsgEmailCyberModel), Value: MapleScrubMessage(event.Model)},
+			{Label: i18n.Translate(lang, i18n.MsgEmailCyberGroup), Value: system_setting.GetGroupDisplay(event.RouteGroup).Label},
+			{Label: i18n.Translate(lang, i18n.MsgEmailCyberCount), Value: fmt.Sprintf("%d / %d", event.TriggerCount, event.BanThreshold)},
+			{Label: i18n.Translate(lang, i18n.MsgEmailCyberWindow), Value: i18n.Translate(lang, i18n.MsgEmailCyberWindowValue, map[string]any{"Minutes": event.WindowMinutes})},
+		}, Paragraphs: []string{i18n.Translate(lang, endingKey)}, Footer: i18n.Translate(lang, i18n.MsgEmailCyberFooter),
 	}, user.SubsiteID)
 	return title, content, err
 }
