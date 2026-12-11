@@ -144,6 +144,48 @@ afterEach(() => {
 })
 
 describe('ServiceStatus page', () => {
+  it('uses the 72-hour availability totals while keeping recent health, first token and history', async () => {
+    const row = group('line-b', 1, 1)
+    row.current = { ...row.buckets[0], p50_ttft_ms: 137 }
+    const report = statusData([row])
+    row.availability = { request_count: 4, success_count: 3 }
+    report.availability = { request_count: 10, success_count: 8 }
+    mockStatus([report])
+    renderPage()
+
+    const card = (
+      await screen.findByRole('heading', { level: 4, name: 'line-b' })
+    ).closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText('75%')).toBeVisible()
+    expect(screen.getByText('80%')).toBeVisible()
+    expect(within(card).getByText('Healthy')).toBeVisible()
+    expect(within(card).getByText('137ms')).toBeVisible()
+    const records = within(card).getAllByRole('listitem')
+    expect(records).toHaveLength(1)
+    expect(records[0]).toHaveAccessibleName(/Healthy.*100%/)
+  })
+
+  it('leaves empty rolling availability unknown instead of using recent history', async () => {
+    const row = group('line-b', 1, 1)
+    row.current = { ...row.buckets[0], p50_ttft_ms: 137 }
+    row.availability = { request_count: 0, success_count: 0 }
+    const report = statusData([row])
+    report.availability = { request_count: 0, success_count: 0 }
+    mockStatus([report])
+    renderPage()
+
+    const card = (
+      await screen.findByRole('heading', { level: 4, name: 'line-b' })
+    ).closest('[data-slot="card"]') as HTMLElement
+    const availability = within(card).getByText('Availability').parentElement
+    expect(availability).toHaveTextContent('—')
+    expect(within(card).getByText('Healthy')).toBeVisible()
+    expect(within(card).getByText('137ms')).toBeVisible()
+    expect(
+      within(card).getByRole('listitem', { name: /Healthy.*100%/ })
+    ).toBeVisible()
+  })
+
   it('labels partial availability as unstable in both the card and history', async () => {
     const row = group('line-b', 3, 2)
     row.current = { ...row.buckets[0] }

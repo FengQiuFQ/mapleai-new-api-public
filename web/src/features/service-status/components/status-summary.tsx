@@ -26,7 +26,9 @@ import type { ServiceStatusData } from '../types'
 
 export function StatusSummary(props: { data: ServiceStatusData }) {
   const { t } = useTranslation()
-  const availability = getAvailability(props.data.overall)
+  const availability = getAvailability(
+    props.data.availability ?? props.data.overall
+  )
   return (
     <dl className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums'>
       <div className='flex items-center gap-1.5'>
