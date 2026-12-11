@@ -10,6 +10,7 @@ import (
 	"time"
 	_ "time/tzdata"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -37,7 +38,7 @@ func EnsureAppClientToken(c *gin.Context) {
 		return
 	}
 	request.Name = strings.TrimSpace(request.Name)
-	if request.DeviceID == "" || len(request.DeviceID) > 128 || strings.ContainsFunc(request.DeviceID, unicode.IsControl) || request.Name == "" || len(request.Name) > 50 || strings.ContainsFunc(request.Name, unicode.IsControl) || request.Group == "" || len(request.Group) > 64 {
+	if request.DeviceID == "" || len(request.DeviceID) > 128 || strings.ContainsFunc(request.DeviceID, unicode.IsControl) || request.Name == "" || len(request.Name) > 50 || strings.ContainsFunc(request.Name, unicode.IsControl) || request.Group == "" || !utf8.ValidString(request.Group) || utf8.RuneCountInString(request.Group) > 64 || strings.ContainsFunc(request.Group, unicode.IsControl) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}

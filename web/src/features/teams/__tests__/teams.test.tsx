@@ -493,6 +493,13 @@ it('shows an empty team state and opens joining only in its dialog', async () =>
   expect(
     within(dialog).getByRole('button', { name: 'Join team' })
   ).toBeDisabled()
+  await user.click(within(dialog).getByLabelText('Invitation token'))
+  await user.paste('a'.repeat(64))
+  expect(within(dialog).getByRole('button', { name: 'Join team' })).toBeEnabled()
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await user.click(screen.getByRole('button', { name: 'Join team' }))
+  expect(await screen.findByLabelText('Invitation token')).toHaveValue('')
 })
 
 it('shows a named pending invitation and accepts it explicitly', async () => {

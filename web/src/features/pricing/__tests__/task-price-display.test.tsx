@@ -122,9 +122,10 @@ it('shows each group with its own base prices for a shared model name', () => {
       <ModelDetailsContent
         model={shared}
         groupRatio={{ a: 0.1, b: 0.2 }}
+        groupLabels={{ a: 'Public Standard', b: 'Public Priority' }}
         usableGroup={{ a: 'A', b: 'B' }}
         endpointMap={{}}
-        autoGroups={[]}
+        autoGroups={['a', 'b']}
         priceRate={1}
         usdExchangeRate={1}
         tokenUnit='M'
@@ -138,6 +139,74 @@ it('shows each group with its own base prices for a shared model name', () => {
   if (!first || !second) throw new Error('Missing group price rows')
   expect(within(first).getByText(/\$0\.2(?:0*)$/)).toBeInTheDocument()
   expect(within(second).getByText(/\$1(?:\.0*)?$/)).toBeInTheDocument()
+  expect(screen.getAllByText('Public Standard')).toHaveLength(3)
+  expect(screen.getAllByText('Public Priority')).toHaveLength(3)
+  expect(screen.queryByText('a', { exact: true })).not.toBeInTheDocument()
+  expect(screen.queryByText('b', { exact: true })).not.toBeInTheDocument()
+})
+
+it('uses renamed public groups in fixed prices and performance without changing route-based metrics', async () => {
+  const target: PricingModel = {
+    ...model,
+    billing_mode: undefined,
+    billing_expr: undefined,
+    billing_usage_schema: undefined,
+  }
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+  client.setQueryData(['perf-metrics', model.model_name], {
+    success: true,
+    data: {
+      groups: [
+        {
+          group: 'default',
+          avg_tps: 20,
+          avg_ttft_ms: 300,
+          avg_latency_ms: 1000,
+          success_rate: 100,
+          series: [],
+        },
+      ],
+      series: [],
+    },
+  })
+  const props = {
+    model: target,
+    groupRatio: { default: 2 },
+    usableGroup: { default: '' },
+    endpointMap: {},
+    autoGroups: [],
+    priceRate: 1,
+    usdExchangeRate: 1,
+    tokenUnit: 'M' as const,
+  }
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ModelDetailsContent
+        {...props}
+        groupLabels={{ default: 'Public Standard' }}
+      />
+    </QueryClientProvider>
+  )
+  expect(screen.getAllByText('Public Standard')).toHaveLength(2)
+  expect(screen.queryByText('default', { exact: true })).not.toBeInTheDocument()
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <ModelDetailsContent
+        {...props}
+        groupLabels={{ default: 'Renamed Standard' }}
+      />
+    </QueryClientProvider>
+  )
+  expect(screen.getAllByText('Renamed Standard')).toHaveLength(2)
+  expect(screen.queryByText('Public Standard')).not.toBeInTheDocument()
+  await userEvent
+    .setup()
+    .click(screen.getByRole('tab', { name: 'Performance' }))
+  expect(screen.getByRole('table')).toHaveTextContent('Renamed Standard')
+  expect(screen.getByRole('table')).not.toHaveTextContent('default')
 })
 
 it('shows nested task conditions and prices in detail and group tables without ambiguous log matches', () => {

@@ -1523,32 +1523,56 @@ function TeamConsole() {
           description={t(
             'Paste the invitation token shared by a team manager.'
           )}
+          contentClassName='sm:max-w-md'
+          headerClassName='pr-8'
+          descriptionClassName='leading-relaxed'
           footer={
-            <Button
-              disabled={
-                mutation.isPending ||
-                !/^[a-f0-9]{64}$/i.test(inviteToken.trim())
-              }
-              onClick={() =>
-                void run({
-                  method: 'post',
-                  path: '/invitations/accept',
-                  body: { token: inviteToken.trim() },
-                })
-              }
-            >
-              {t('Join team')}
-            </Button>
+            <>
+              <Button
+                type='button'
+                variant='outline'
+                disabled={mutation.isPending}
+                onClick={() => {
+                  setJoinOpen(false)
+                  setInviteToken('')
+                }}
+              >
+                {t('Cancel')}
+              </Button>
+              <Button
+                type='button'
+                disabled={
+                  mutation.isPending ||
+                  !/^[a-f0-9]{64}$/i.test(inviteToken.trim())
+                }
+                onClick={() =>
+                  void run({
+                    method: 'post',
+                    path: '/invitations/accept',
+                    body: { token: inviteToken.trim() },
+                  })
+                }
+              >
+                {t('Join team')}
+              </Button>
+            </>
           }
         >
-          <Label htmlFor='team-invite-token'>{t('Invitation token')}</Label>
-          <Input
-            id='team-invite-token'
-            value={inviteToken}
-            onChange={(event) => setInviteToken(event.target.value)}
-            autoComplete='off'
-            spellCheck={false}
-          />
+          <Field className='min-w-0'>
+            <FieldLabel htmlFor='team-invite-token'>
+              {t('Invitation token')}
+            </FieldLabel>
+            <Textarea
+              id='team-invite-token'
+              rows={3}
+              className='min-h-24 resize-none font-mono text-sm leading-6 break-all'
+              value={inviteToken}
+              onChange={(event) => setInviteToken(event.target.value)}
+              autoComplete='off'
+              autoCapitalize='none'
+              spellCheck={false}
+            />
+          </Field>
         </Dialog>
         <Dialog
           open={newSecret !== null}

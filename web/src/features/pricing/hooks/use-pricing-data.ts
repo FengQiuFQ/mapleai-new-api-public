@@ -83,12 +83,24 @@ export function usePricingData(enabled = true) {
     })
   }, [data])
 
+  const groupLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(groups.data?.data ?? {}).map(([value, group]) => [
+          value,
+          group.label || value,
+        ])
+      ),
+    [groups.data]
+  )
+
   return {
     models,
     vendors: data?.vendors ?? [],
     groupRatio: data?.group_ratio ?? {},
     usableGroup: data?.usable_group ?? {},
     groupInfo: groups.data?.data,
+    groupLabels,
     endpointMap: data?.supported_endpoint ?? {},
     autoGroups: data?.auto_groups ?? [],
     modelOrder: data?.model_order,

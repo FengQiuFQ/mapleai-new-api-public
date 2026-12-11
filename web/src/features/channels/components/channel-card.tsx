@@ -20,12 +20,12 @@ import { flexRender, type Row } from '@tanstack/react-table'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { GroupBadge } from '@/components/group-badge'
 import { StatusBadgeTypeContext } from '@/components/status-badge'
 
 import { CHANNEL_STATUS } from '../constants'
-import { isTagAggregateRow, parseGroupsList } from '../lib'
+import { isTagAggregateRow } from '../lib'
 import type { Channel } from '../types'
+import { ChannelGroupsCell } from './channel-groups-cell'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
 import { useChannels } from './channels-provider'
 
@@ -60,8 +60,6 @@ function ChannelCardComponent({
     }
     return flexRender(cell.column.columnDef.cell, cell.getContext())
   }
-
-  const groups = parseGroupsList(row.original.group ?? '')
 
   const reorderCell = reorderEnabled ? renderCell('reorder') : null
   const selectCell = renderCell('select')
@@ -157,18 +155,10 @@ function ChannelCardComponent({
         </StatusBadgeTypeContext.Provider>
 
         {/* Groups retain their compact, full-width footer. */}
-        <div className='min-w-0'>
-          {groups.length > 0 ? (
-            <div className='-ml-1.5 flex min-w-0 flex-wrap gap-1'>
-              {groups.map((g) => (
-                <GroupBadge
-                  key={g}
-                  group={g}
-                  label={sensitiveVisible ? undefined : SENSITIVE_MASK}
-                  size='sm'
-                />
-              ))}
-            </div>
+        <div className='flex min-w-0 items-start gap-2'>
+          <span className={labelClass}>{t('Groups')}</span>
+          {row.original.group ? (
+            <ChannelGroupsCell group={row.original.group} card />
           ) : (
             <span className='text-muted-foreground text-sm'>-</span>
           )}

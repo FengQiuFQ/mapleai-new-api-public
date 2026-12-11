@@ -25,7 +25,7 @@ import { toast } from 'sonner'
 import { Dialog } from '@/components/dialog'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
-import { GroupMultiplierBadge } from '@/components/group-badge'
+import { GroupBadge, GroupMultiplierBadge } from '@/components/group-badge'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -47,6 +47,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import type {
@@ -63,7 +64,7 @@ type CatalogResponse = {
 }
 
 export function GroupCatalogManager(
-  props: { initialGroup?: string; groupLabel?: string } = {}
+  props: { initialGroup?: string; groupLabel?: string; compact?: boolean } = {}
 ) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.auth.user)
@@ -160,27 +161,48 @@ export function GroupCatalogManager(
     .filter((row) => getKeyProvider(row.platform) === provider)
     .sort((a, b) => a.order - b.order || a.value.localeCompare(b.value))
   const editedRow = document?.groups.find((row) => row.value === editing)
-  if (!canRead) return null
+  if (!canRead) {
+    return props.compact ? (
+      <GroupBadge
+        group={props.initialGroup}
+        label={props.groupLabel}
+        size='sm'
+      />
+    ) : null
+  }
+  const editLabel = props.initialGroup
+    ? t('Edit public group {{name}}', {
+        name: props.groupLabel ?? props.initialGroup,
+      })
+    : t('Group display')
   return (
     <>
       <Button
         type='button'
-        variant='outline'
+        variant={props.compact ? 'ghost' : 'outline'}
         size='sm'
-        className='max-w-full min-w-0'
+        className={cn(
+          'max-w-full min-w-0',
+          props.compact && 'h-auto p-0 font-normal'
+        )}
+        aria-label={editLabel}
         onClick={() => {
           setEditing(props.initialGroup ?? null)
           setOpen(true)
         }}
       >
-        <Layers aria-hidden='true' />
-        <span className='truncate'>
-          {props.initialGroup
-            ? t('Edit public group {{name}}', {
-                name: props.groupLabel ?? props.initialGroup,
-              })
-            : t('Group display')}
-        </span>
+        {props.compact ? (
+          <GroupBadge
+            group={props.initialGroup}
+            label={props.groupLabel}
+            size='sm'
+          />
+        ) : (
+          <>
+            <Layers aria-hidden='true' />
+            <span className='truncate'>{editLabel}</span>
+          </>
+        )}
       </Button>
       <Dialog
         open={open}

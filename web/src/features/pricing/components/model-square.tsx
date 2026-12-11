@@ -175,6 +175,7 @@ export function ModelSquare() {
           }}
           model={selectedModel}
           groupRatio={pricing.groupRatio}
+          groupLabels={pricing.groupLabels}
           usableGroup={pricing.usableGroup}
           endpointMap={
             pricing.endpointMap as Record<
