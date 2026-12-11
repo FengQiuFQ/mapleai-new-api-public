@@ -107,6 +107,17 @@ func TestCyberPolicyShortRelayCodesCountOnce(t *testing.T) {
 	assert.EqualValues(t, 6, events[5].TriggerCount)
 }
 
+func TestCyberPolicyRejectionDoesNotDisableChannel(t *testing.T) {
+	previous := common.AutomaticDisableChannelEnabled
+	common.AutomaticDisableChannelEnabled = true
+	t.Cleanup(func() { common.AutomaticDisableChannelEnabled = previous })
+	for _, code := range []string{"CYB", "Cyber", "cyber_policy_violation"} {
+		apiErr := upstreamError(t, http.StatusUnauthorized, `{"code":"`+code+`","message":"private prompt"}`)
+		assert.False(t, ShouldDisableChannel(apiErr), code)
+	}
+	assert.True(t, ShouldDisableChannel(types.WithOpenAIError(types.OpenAIError{Code: "invalid_api_key", Type: "authentication_error"}, http.StatusUnauthorized)))
+}
+
 func TestCyberPolicyCountsSelectedRouteOnceAndRevokesAccount(t *testing.T) {
 	db := setupChannelSelectAutoGroupsTest(t)
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.UserAccessToken{}, &model.CyberPolicyEvent{}, &model.AuditLog{}))
