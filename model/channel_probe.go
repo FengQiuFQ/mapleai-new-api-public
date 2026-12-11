@@ -117,6 +117,10 @@ type ChannelProbeRun struct {
 	BehaviorModel      string `gorm:"size:128"`
 	BehaviorSimilarity *float64
 	ReferenceVersion   string `gorm:"size:40"`
+
+	// Captured at dispatch so recovery checks never become reported availability.
+	// Legacy rows lack this evidence and are excluded from the availability total.
+	AvailabilityEligible bool
 }
 
 type ChannelProbeGroup struct {
@@ -144,6 +148,7 @@ func ClaimChannelProbe(ctx context.Context, channel *Channel, kind string, slot,
 		return nil, false, nil
 	}
 	run := &ChannelProbeRun{ChannelID: channel.Id, SubsiteID: channel.SubsiteID, Kind: kind, Slot: slot, StartedAt: now, Status: "running", ModelName: modelName, Fingerprint: ChannelProbeIdentity(channel), DispatchID: common.GetUUID()}
+	run.AvailabilityEligible = channel.Status == common.ChannelStatusEnabled && !HasChannelQualityPause(channel)
 	claimed := false
 	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(run)

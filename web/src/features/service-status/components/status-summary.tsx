@@ -32,7 +32,7 @@ export function StatusSummary(props: { data: ServiceStatusData }) {
   return (
     <dl className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums'>
       <div className='flex items-center gap-1.5'>
-        <dt>{t('Availability')}</dt>
+        <dt>{t('24-hour availability')}</dt>
         <dd className='text-foreground font-medium'>
           {availability == null ? '—' : formatPercent(availability)}
         </dd>

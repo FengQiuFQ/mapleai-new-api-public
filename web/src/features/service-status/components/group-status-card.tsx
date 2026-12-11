@@ -133,7 +133,7 @@ export function GroupStatusCard(props: GroupStatusCardProps) {
 
       <dl className='row-start-2 grid grid-cols-2 gap-3 py-6'>
         <GroupMetric
-          label={t('Availability')}
+          label={t('24-hour availability')}
           value={availability == null ? '—' : formatPercent(availability)}
           criticalAvailability={availability != null && availability < 30}
         />

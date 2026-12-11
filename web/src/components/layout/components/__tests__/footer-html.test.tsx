@@ -77,16 +77,17 @@ test.each(['', '<p>Own footer</p>'])(
 )
 
 test.each(['', '<p>Own footer</p>'])(
-  'demo footer %s retains the original project attribution',
+  'demo footer %s uses the same product about entry',
   async (footerHtml) => {
     useSystemConfigStore.getState().setConfig({ demoSiteEnabled: true })
     await renderFooterWith(footerHtml)
 
+    expect(await screen.findByRole('link', { name: 'About' })).toHaveAttribute(
+      'href',
+      '/about'
+    )
     expect(
-      await screen.findByRole('link', { name: 'New API' })
-    ).toHaveAttribute('href', 'https://github.com/QuantumNous/new-api')
-    expect(
-      screen.queryByRole('link', { name: 'About' })
+      screen.queryByRole('link', { name: 'New API' })
     ).not.toBeInTheDocument()
   }
 )

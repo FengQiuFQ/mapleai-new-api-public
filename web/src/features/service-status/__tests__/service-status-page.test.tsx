@@ -144,7 +144,7 @@ afterEach(() => {
 })
 
 describe('ServiceStatus page', () => {
-  it('uses the 72-hour availability totals while keeping recent health, first token and history', async () => {
+  it('uses the 24-hour availability totals while keeping recent health, first token and history', async () => {
     const row = group('line-b', 1, 1)
     row.current = { ...row.buckets[0], p50_ttft_ms: 137 }
     const report = statusData([row])
@@ -177,7 +177,9 @@ describe('ServiceStatus page', () => {
     const card = (
       await screen.findByRole('heading', { level: 4, name: 'line-b' })
     ).closest('[data-slot="card"]') as HTMLElement
-    const availability = within(card).getByText('Availability').parentElement
+    const availability = within(card).getByText(
+      '24-hour availability'
+    ).parentElement
     expect(availability).toHaveTextContent('—')
     expect(within(card).getByText('Healthy')).toBeVisible()
     expect(within(card).getByText('137ms')).toBeVisible()
@@ -343,7 +345,7 @@ describe('ServiceStatus page', () => {
       .getByRole('heading', { level: 4, name: 'line-b' })
       .closest('[data-slot="card"]') as HTMLElement
     expect(within(card).getByText('100ms')).toBeVisible()
-    expect(within(card).getByText('Availability')).toBeVisible()
+    expect(within(card).getByText('24-hour availability')).toBeVisible()
     expect(within(card).getByText('First token')).toBeVisible()
     expect(within(card).queryByText('Cache hit rate')).not.toBeInTheDocument()
     expect(within(card).queryByText('P50 latency')).not.toBeInTheDocument()
@@ -406,7 +408,7 @@ describe('ServiceStatus page', () => {
     ).closest('[data-slot="card"]') as HTMLElement
     expect(within(card).getByText('First token')).toBeVisible()
     expect(within(card).getByText('100ms')).toBeVisible()
-    expect(within(card).getByText('Availability')).toBeVisible()
+    expect(within(card).getByText('24-hour availability')).toBeVisible()
     expect(within(card).getByText('First token')).toBeVisible()
     expect(within(card).queryByText('Cache hit rate')).not.toBeInTheDocument()
     expect(within(card).queryByText('P50 latency')).not.toBeInTheDocument()

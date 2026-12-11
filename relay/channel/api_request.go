@@ -622,7 +622,11 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo, totalT
 			resp.Proto)
 	}
 
-	if upID := resp.Header.Get(common2.RequestIdKey); upID != "" {
+	upID := resp.Header.Get(common2.RequestIdKey)
+	if upID == "" {
+		upID = resp.Header.Get("X-Oneapi-Request-Id")
+	}
+	if upID != "" {
 		c.Set(common2.UpstreamRequestIdKey, upID)
 	}
 

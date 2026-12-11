@@ -24,7 +24,7 @@ export const SELF_OPERATED_CONNECTORS = [
   { type: 1, name: 'OpenAI', icon: 'OpenAI' },
   { type: 14, name: 'Anthropic', icon: 'Claude' },
   { type: 24, name: 'Gemini', icon: 'Gemini' },
-  { type: 60, name: 'New API', icon: 'OpenAI' },
+  { type: 60, name: 'Compatible gateway', icon: 'OpenAI' },
   { type: 43, name: 'DeepSeek', icon: 'DeepSeek' },
   { type: 25, name: 'Moonshot', icon: 'Kimi' },
   { type: 17, name: 'Ali', icon: 'Qwen' },

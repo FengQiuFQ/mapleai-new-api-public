@@ -19,6 +19,28 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestMaplePublicHeadersKeepLocalIdentityWithoutLegacyBrandHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(Version(), RequestId())
+	engine.GET("/api/status", func(c *gin.Context) {
+		c.String(http.StatusOK, c.GetString(common.RequestIdKey))
+	})
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	requestID := recorder.Header().Get("X-Request-Id")
+	require.NotEmpty(t, requestID)
+	assert.Equal(t, requestID, recorder.Body.String(), "internal audit correlation keeps the same identifier")
+	assert.Equal(t, common.Version, recorder.Header().Get("X-MapleAI-Version"))
+	assert.Empty(t, recorder.Header().Get("X-New-Api-Version"))
+	assert.Empty(t, recorder.Header().Get("X-Oneapi-Request-Id"))
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	assert.False(t, service.ShouldCopyUpstreamHeader(ctx, "X-Request-Id", []string{"provider-request"}))
+	assert.Equal(t, "provider-request", ctx.GetString(common.UpstreamRequestIdKey))
+	assert.True(t, service.MapleOwnResponseHeader("X-MapleAI-Version"))
+	assert.True(t, service.MapleOwnResponseHeader("X-MapleAI-Other-Ratios"))
+}
+
 // mapleFuseServe runs handler behind the fuse on a relay route and returns
 // the recorded response.
 func mapleFuseServe(t *testing.T, path string, handler gin.HandlerFunc) *httptest.ResponseRecorder {
