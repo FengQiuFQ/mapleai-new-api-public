@@ -91,9 +91,9 @@ func cleanupExpiredMetrics(retentionDays int) {
 	}
 	now := time.Now()
 	cutoff := now.Add(-time.Duration(retentionDays) * 24 * time.Hour).Unix()
-	// The service indicator always needs its rolling 72-hour observations,
+	// The service indicator always needs its rolling 24-hour observations,
 	// including the boundary minute, even if other metrics retain fewer days.
-	statusCutoff := now.Truncate(time.Minute).Add(-time.Duration(max(retentionDays, 3)) * 24 * time.Hour).Unix()
+	statusCutoff := min(cutoff, now.Truncate(time.Minute).Add(-serviceAvailabilityWindow).Unix())
 	if err := model.CleanupServiceStatusMetrics(context.Background(), statusCutoff); err != nil {
 		common.SysError(common.LogText("failed to cleanup service status metrics: %s", err.Error()))
 	}

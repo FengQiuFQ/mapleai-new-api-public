@@ -32,7 +32,7 @@ func serviceAvailabilityDatabase(t *testing.T) *gorm.DB {
 	default:
 		dialect = "sqlite"
 	}
-	db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: "availability72_"}})
+	db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: "availability24_"}})
 	require.NoError(t, err)
 	connection, err := db.DB()
 	require.NoError(t, err)
@@ -59,17 +59,28 @@ func serviceAvailabilityDatabase(t *testing.T) *gorm.DB {
 		require.NoError(t, connection.Close())
 	})
 	entities := append(append([]any{&model.Channel{}, &model.Ability{}, &model.PerfMetric{}}, model.ChannelProbeMigrationModels()...), model.ServiceStatusMigrationModels()...)
+	for range 2 {
+		for _, entity := range entities {
+			require.NoError(t, db.AutoMigrate(entity))
+		}
+	}
 	for _, entity := range entities {
-		require.NoError(t, db.AutoMigrate(entity))
 		t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(entity)) })
 	}
+	versionQuery := "SELECT version()"
+	if dialect == "sqlite" {
+		versionQuery = "SELECT sqlite_version()"
+	}
+	var version string
+	require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
+	t.Logf("%s version: %s", dialect, version)
 	return db
 }
 
-func TestServiceStatusAvailabilityKeeps72HoursSeparateFromHistory(t *testing.T) {
+func TestServiceStatusAvailabilityKeeps24HoursSeparateFromHistory(t *testing.T) {
 	db := serviceAvailabilityDatabase(t)
 	now := time.Now().Truncate(time.Minute)
-	cutoff := now.Add(-72 * time.Hour).Unix()
+	cutoff := now.Add(-24 * time.Hour).Unix()
 	for _, row := range []model.ServiceStatusMetric{
 		{SubsiteID: 7, UserID: 1, Group: "line", BucketTs: cutoff, FirstSampleAt: cutoff, LastSampleAt: cutoff, RequestCount: 3, SuccessCount: 1},
 		{SubsiteID: 7, UserID: 1, Group: "line", BucketTs: cutoff - 60, FirstSampleAt: cutoff - 60, LastSampleAt: cutoff - 60, RequestCount: 100},
@@ -101,7 +112,7 @@ func TestServiceStatusAvailabilityKeeps72HoursSeparateFromHistory(t *testing.T) 
 		} `json:"groups"`
 	}
 	require.NoError(t, common.Unmarshal(encoded, &response))
-	require.NotNil(t, response.Availability, "the availability indicator needs its own 72-hour totals")
+	require.NotNil(t, response.Availability, "the availability indicator needs its own 24-hour totals")
 	require.EqualValues(t, 4, response.Availability.RequestCount)
 	require.EqualValues(t, 2, response.Availability.SuccessCount)
 	for _, group := range response.Groups {
@@ -124,7 +135,7 @@ func TestServiceStatusAvailabilityKeeps72HoursSeparateFromHistory(t *testing.T) 
 	serviceStatusCache.Purge()
 	reads := 0
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_availability_reads", func(tx *gorm.DB) {
-		if tx.Statement.Table == "availability72_service_status_metrics" {
+		if tx.Statement.Table == "availability24_service_status_metrics" {
 			reads++
 		}
 	}))
@@ -175,7 +186,7 @@ func TestServiceStatusAvailabilityChoosesTrafficPerMinuteAndPreservesReport(t *t
 	}
 	write(&shared, cutoff, cutoff+1, "available", "")
 	write(&shared, cutoff-1, cutoff, "unavailable", "")
-	write(&shared, minute-60*3600+1, minute-60*3600+2, "available", "")
+	write(&shared, minute-12*3600+1, minute-12*3600+2, "available", "")
 	write(&shared, busy+1, busy+2, "unavailable", "")
 	write(&owned, busy+3, busy+4, "available", "")
 	write(&owned, minute-2*60+1, minute-2*60+2, "unavailable", "")
@@ -225,17 +236,70 @@ func TestServiceStatusAvailabilityChoosesTrafficPerMinuteAndPreservesReport(t *t
 	}
 }
 
-func TestServiceStatusAvailabilityRetentionKeepsThreeDays(t *testing.T) {
+func TestServiceStatusAvailabilitySkipsDisabledRecoveryWithoutLosingEnabledHistory(t *testing.T) {
+	db := serviceAvailabilityDatabase(t)
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Minute)
+	channel := model.Channel{Type: constant.ChannelTypeOpenAI, Key: "availability-fixture-key", Group: "line", Models: "gpt-6.1-sol", Status: common.ChannelStatusEnabled}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&model.Ability{ChannelId: channel.Id, Group: channel.Group, Model: channel.Models, Enabled: true}).Error)
+	for i, status := range []int{common.ChannelStatusEnabled, common.ChannelStatusAutoDisabled, common.ChannelStatusAutoDisabled, common.ChannelStatusEnabled} {
+		channel.Status = status
+		require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", channel.Id).Update("status", status).Error)
+		at := now.Add(time.Duration(i-4) * 2 * time.Minute).Unix()
+		run, claimed, err := model.ClaimChannelProbe(ctx, &channel, model.ChannelProbeAvailability, at, at, channel.Models)
+		require.NoError(t, err)
+		require.True(t, claimed, "disabled recovery must continue to probe")
+		run.Status, run.FinishedAt = "unavailable", at+1
+		if i == 2 || i == 3 {
+			run.Status = "available"
+		}
+		require.NoError(t, model.FinishChannelProbe(ctx, run))
+	}
+	base := ServiceStatus{Groups: []ServiceStatusGroup{{Group: "line"}}}
+	for _, status := range []int{common.ChannelStatusEnabled, common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled} {
+		require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", channel.Id).Update("status", status).Error)
+		report, err := buildServiceStatusAvailability(ctx, 0, []string{"line"}, now, true, base)
+		require.NoError(t, err)
+		require.Equal(t, ServiceStatusAvailability{RequestCount: 2, SuccessCount: 1}, *report.Availability, "only enabled-time observations count, regardless of current channel state")
+	}
+}
+
+func TestServiceStatusAvailabilityRetentionKeepsOneDay(t *testing.T) {
 	db := serviceAvailabilityDatabase(t)
 	now := time.Now().Truncate(time.Minute)
-	boundary := now.Add(-72 * time.Hour).Unix()
-	for _, at := range []int64{boundary - 60, boundary, now.Add(-60 * time.Hour).Unix()} {
+	boundary := now.Add(-24 * time.Hour).Unix()
+	for _, at := range []int64{boundary - 60, boundary, now.Add(-12 * time.Hour).Unix()} {
 		row := model.ServiceStatusMetric{Group: "line", BucketTs: at, FirstSampleAt: at, LastSampleAt: at, RequestCount: 1}
 		require.NoError(t, db.Create(&row).Error)
 	}
 	cleanupExpiredMetrics(1)
 	var rows []model.ServiceStatusMetric
 	require.NoError(t, db.Order("bucket_ts ASC").Find(&rows).Error)
-	require.Len(t, rows, 2, "a shorter performance retention must not erase the 72-hour service indicator")
+	require.Len(t, rows, 2, "retention preserves the boundary minute of the 24-hour indicator")
 	require.Equal(t, boundary, rows[0].BucketTs)
+}
+
+func TestServiceStatusAvailabilityUpgradePreservesLegacyHistoryWithoutGuessingEligibility(t *testing.T) {
+	db := serviceAvailabilityDatabase(t)
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Minute)
+	legacy := model.ChannelProbeRun{ChannelID: 1, Kind: model.ChannelProbeAvailability, Slot: now.Unix() - 120, StartedAt: now.Unix() - 120, FinishedAt: now.Unix() - 119, Status: "unavailable"}
+	require.NoError(t, db.Create(&legacy).Error)
+	require.NoError(t, db.Create(&model.ChannelProbeGroup{RunID: legacy.ID, GroupName: "line"}).Error)
+	require.NoError(t, db.Migrator().DropColumn(&model.ChannelProbeRun{}, "availability_eligible"))
+	for range 2 {
+		require.NoError(t, db.AutoMigrate(model.ChannelProbeMigrationModels()...))
+	}
+	var preserved model.ChannelProbeRun
+	require.NoError(t, db.First(&preserved, legacy.ID).Error)
+	require.Equal(t, legacy.Status, preserved.Status)
+	require.Equal(t, legacy.StartedAt, preserved.StartedAt)
+	require.False(t, preserved.AvailabilityEligible, "legacy probes have no dispatch-status evidence")
+	var memberships int64
+	require.NoError(t, db.Model(&model.ChannelProbeGroup{}).Where("run_id = ?", legacy.ID).Count(&memberships).Error)
+	require.EqualValues(t, 1, memberships)
+	report, err := buildServiceStatusAvailability(ctx, 0, []string{"line"}, now, true, ServiceStatus{Groups: []ServiceStatusGroup{{Group: "line"}}})
+	require.NoError(t, err)
+	require.Zero(t, report.Availability.RequestCount)
 }

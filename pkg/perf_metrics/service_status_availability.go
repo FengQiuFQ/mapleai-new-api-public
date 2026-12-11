@@ -10,7 +10,7 @@ import (
 
 // The retained observations have minute granularity. Align only the cutoff;
 // the current partial minute remains visible without inventing missing samples.
-const serviceAvailabilityWindow = 72 * time.Hour
+const serviceAvailabilityWindow = 24 * time.Hour
 
 func buildServiceStatusAvailability(ctx context.Context, siteID int, groups []string, now time.Time, active bool, result ServiceStatus) (ServiceStatus, error) {
 	start, end := now.Truncate(time.Minute).Add(-serviceAvailabilityWindow).Unix(), now.Unix()
@@ -40,18 +40,8 @@ func buildServiceStatusAvailability(ctx context.Context, siteID int, groups []st
 		traffic[minuteKey{row.Group, row.BucketTs}] = true
 	}
 	if active {
-		channels, err := model.CurrentProbeChannels(ctx, siteID, groups)
-		if err != nil {
-			return ServiceStatus{}, err
-		}
-		enabled := map[string]bool{}
-		for i := range channels {
-			for _, group := range model.ChannelProbeGroups(&channels[i], model.ChannelProbeAvailability) {
-				enabled[group] = true
-			}
-		}
 		err = model.WalkChannelProbeSamples(ctx, siteID, groups, model.ChannelProbeAvailability, start, end, func(sample model.ChannelProbeSample) {
-			if !enabled[sample.GroupName] || sample.FinishedAt <= 0 || sample.FinishedAt > end {
+			if !sample.AvailabilityEligible || sample.FinishedAt <= 0 || sample.FinishedAt > end {
 				return
 			}
 			if sample.Status != "available" && sample.Status != "unavailable" {

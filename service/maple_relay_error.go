@@ -1117,6 +1117,7 @@ func MapleUpstreamHeaderValuesAllowed(name string, values []string) bool {
 // cannot overwrite them.
 var mapleOwnResponseHeaders = map[string]struct{}{
 	"Vary": {}, "X-Request-Id": {}, "X-Oneapi-Request-Id": {}, "X-New-Api-Version": {}, "X-New-Api-Other-Ratios": {},
+	"X-Mapleai-Version": {}, "X-Mapleai-Other-Ratios": {},
 	"Content-Security-Policy": {}, "Content-Security-Policy-Report-Only": {}, "Permissions-Policy": {},
 	"Referrer-Policy": {}, "X-Content-Type-Options": {}, "X-Frame-Options": {}, "Strict-Transport-Security": {},
 	"Cross-Origin-Opener-Policy": {}, "Cross-Origin-Resource-Policy": {}, "Cross-Origin-Embedder-Policy": {},
