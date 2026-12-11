@@ -3522,7 +3522,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For a stronger password": "より強いパスワードにするには",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
@@ -9325,6 +9325,12 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "Payment method routing": "決済方法別の振り分け",
+    "{{method}} gateway": "{{method}}の決済ゲートウェイ",
+    "{{method}} large payment gateway": "{{method}}の高額決済ゲートウェイ",
+    "{{method}} large payment threshold (CNY)": "{{method}}の高額決済基準額（CNY）",
+    "Rules use the actual payment amount in CNY.": "注文で実際に支払う人民元の金額に基づいて判定します。",
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "この金額を超える場合は指定のゲートウェイを使用します。定額の選択肢にも適用されます。"
   }
 }

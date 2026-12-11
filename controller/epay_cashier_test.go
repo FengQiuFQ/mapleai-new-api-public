@@ -193,7 +193,8 @@ func TestEpayQRSubscriptionUsesSameLocalProjectionAndPreservesPlanSnapshot(t *te
 		}
 	}
 	assert.NotContains(t, response.Body.String(), server.URL)
-	assert.NotContains(t, response.Body.String(), "fixture.example")
+	assert.Contains(t, result.Data.CheckoutURL, "https://fixture.example/submit.php?")
+	assert.NotContains(t, response.Body.String(), "fixture-key")
 }
 
 func TestEpayQRSubscriptionSQLiteMigrationSurvivesSecondStartup(t *testing.T) {

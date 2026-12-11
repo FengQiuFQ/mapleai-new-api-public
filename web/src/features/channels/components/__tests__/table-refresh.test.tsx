@@ -87,6 +87,9 @@ afterEach(() => {
 
 async function renderChannelsPage(searchGate: () => Promise<void>) {
   const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/channel/group-catalog') {
+      return { data: { success: true, data: { groups: [], providers: [] } } }
+    }
     if (url === '/api/channel/search') {
       await searchGate()
       return {

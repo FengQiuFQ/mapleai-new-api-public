@@ -45,6 +45,8 @@ const order: NativePaymentOrder = {
   action: 'browser_submit',
   action_expires_at: Math.floor(Date.now() / 1000) + 300,
   ticket: 'fixture-browser-ticket',
+  checkout_url:
+    'https://checkout.example/api/pay/submit?out_trade_no=browser-order&money=100.00&sign=fixture-signature',
 }
 
 beforeEach(() => {
@@ -57,32 +59,70 @@ afterEach(() => {
   window.history.replaceState({}, '', '/')
 })
 
-test('browser payment QR contains only the local launch page; no gateway creation or external material', async () => {
-  render(
-    <NativePaymentDialog
-      session={{ identity: nativePaymentIdentity(), order }}
-      onClose={vi.fn()}
-    />
-  )
-  const svg = screen.getByTitle('Scan to pay').closest('svg')
-  const qr = new URL(svg?.getAttribute('data-value') || '')
-  expect(qr.origin).toBe(window.location.origin)
-  expect(qr.pathname).toBe('/app/payment')
-  expect(qr.search).toBe('')
-  expect(new URLSearchParams(qr.hash.slice(1)).get('ticket')).toBe(order.ticket)
-  expect(new URLSearchParams(qr.hash.slice(1)).get('launch')).toBe('1')
-  const button = screen.getByRole('button', {
-    name: 'Continue payment in Alipay',
-  })
-  expect(button.closest('form')).toHaveAttribute(
-    'action',
-    '/app/payment/continue'
-  )
-  expect(api.post).not.toHaveBeenCalled()
-  expect(document.body.innerHTML).not.toContain('/api/pay/submit')
-  expect(document.querySelector('iframe, img[src]')).toBeNull()
-  await waitFor(() => expect(api.get).toHaveBeenCalledOnce())
-})
+test.each(['alipay', 'wxpay'])(
+  '%s QR and payment link open the signed checkout directly without a local launch page',
+  async (method) => {
+    render(
+      <NativePaymentDialog
+        session={{
+          identity: nativePaymentIdentity(),
+          order: { ...order, payment_method: method },
+        }}
+        onClose={vi.fn()}
+      />
+    )
+    const svg = screen.getByTitle('Scan to pay').closest('svg')
+    const qr = new URL(svg?.getAttribute('data-value') || '')
+    expect(qr.href).toBe(order.checkout_url)
+    expect(qr.hash).toBe('')
+    const link = screen.getByRole('link', {
+      name:
+        method === 'alipay'
+          ? 'Continue payment in Alipay'
+          : 'Continue payment in WeChat',
+    })
+    expect(link).toHaveAttribute('href', order.checkout_url)
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(link).toHaveAttribute('referrerpolicy', 'no-referrer')
+    expect(document.querySelector('form')).toBeNull()
+    expect(api.post).not.toHaveBeenCalled()
+    expect(document.body.innerHTML).not.toContain('/app/payment#')
+    expect(document.querySelector('iframe, img[src]')).toBeNull()
+    await waitFor(() => expect(api.get).toHaveBeenCalledOnce())
+  }
+)
+
+test.each([
+  ['expired', order.checkout_url, Math.floor(Date.now() / 1000) - 1],
+  ['unsafe URL', 'javascript:alert(1)', order.action_expires_at],
+  [
+    'embedded credentials',
+    'https://user:password@checkout.example/pay',
+    order.action_expires_at,
+  ],
+] as const)(
+  '%s never exposes a scannable checkout or direct payment link',
+  async (_name, checkoutURL, expiresAt) => {
+    render(
+      <NativePaymentDialog
+        session={{
+          identity: nativePaymentIdentity(),
+          order: {
+            ...order,
+            checkout_url: checkoutURL,
+            action_expires_at: expiresAt,
+          },
+        }}
+        onClose={vi.fn()}
+      />
+    )
+    expect(screen.queryByTitle('Scan to pay')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Continue payment in Alipay' })
+    ).not.toBeInTheDocument()
+    await waitFor(() => expect(api.get).toHaveBeenCalledOnce())
+  }
+)
 
 test('a scanned local launch submits only the verified order ticket once and clears the fragment', async () => {
   const submit = vi

@@ -129,9 +129,6 @@ export function ChannelGroupFields(props: {
                 {display.description ?? display.default_description}
               </p>
             )}
-            <p className='text-muted-foreground text-xs break-all'>
-              {t('Routing group')}: {value}
-            </p>
           </div>
         )
       })}

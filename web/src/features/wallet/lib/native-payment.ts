@@ -28,6 +28,27 @@ export function nativePaymentIdentity(
   )
 }
 
+export function isEpayCheckoutURL(value: string): boolean {
+  if (!value || value.length > 8192 || value.trim() !== value) return false
+  try {
+    const url = new URL(value)
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      !url.port &&
+      url.hostname !== 'localhost' &&
+      !url.hostname.endsWith('.localhost') &&
+      !url.hostname.endsWith('.local') &&
+      !/^[\d.]+$/.test(url.hostname) &&
+      !url.hostname.includes(':')
+    )
+  } catch {
+    return false
+  }
+}
+
 export function isNativePaymentQR(method: string, value: string): boolean {
   if (!value || value.length > 2048 || value.trim() !== value) return false
   try {

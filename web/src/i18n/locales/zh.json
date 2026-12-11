@@ -3522,7 +3522,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For a stronger password": "让密码更强",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
@@ -9325,6 +9325,12 @@
     "Zhipu": "智谱",
     "Zhipu GLM": "智谱GLM",
     "Zhipu V4": "智谱 V4",
-    "Zoom": "缩放"
+    "Zoom": "缩放",
+    "Payment method routing": "支付方式独立分流",
+    "{{method}} gateway": "{{method}}支付接口",
+    "{{method}} large payment gateway": "{{method}}大额支付接口",
+    "{{method}} large payment threshold (CNY)": "{{method}}大额分界金额（元）",
+    "Rules use the actual payment amount in CNY.": "按订单实际应付人民币金额判断。",
+    "Amounts above this threshold use the selected gateway, including preset amounts.": "超过此金额后使用指定接口，预设金额同样适用。"
   }
 }

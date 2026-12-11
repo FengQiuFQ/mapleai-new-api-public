@@ -31,6 +31,7 @@ import {
 } from '../../api'
 import { formatCurrency } from '../../lib/format'
 import {
+  isEpayCheckoutURL,
   isNativePaymentQR,
   isUSDTPaymentTransfer,
   nativePaymentIdentity,
@@ -63,6 +64,10 @@ export function NativePaymentDialog(props: Props) {
     ['wxpay', 'alipay'].includes(order.payment_method) &&
     (order.action === 'redirect' || order.action === 'browser_submit')
   const browserSubmit = redirect && order.action === 'browser_submit'
+  const checkoutURL =
+    redirect && isEpayCheckoutURL(order.checkout_url || '')
+      ? order.checkout_url
+      : undefined
   const crypto = order.payment_method === 'usdt'
   const transfer =
     crypto && isUSDTPaymentTransfer(order.usdt) ? order.usdt : undefined
@@ -185,55 +190,96 @@ export function NativePaymentDialog(props: Props) {
         {status === 'pending' &&
           browserSubmit &&
           !actionExpired &&
-          ticket &&
+          checkoutURL &&
           !props.viewTicket && (
             <div className='rounded-lg border bg-white p-3'>
               <QRCodeSVG
-                value={`${window.location.origin}/app/payment#ticket=${encodeURIComponent(ticket)}&launch=1`}
+                value={checkoutURL}
                 size={224}
                 marginSize={2}
                 title={t('Scan to pay')}
               />
             </div>
           )}
-        {status === 'pending' && redirect && !actionExpired && ticket && (
-          <form
-            method='post'
-            action='/app/payment/continue'
-            target='_blank'
-            rel='noopener'
-            className='flex flex-col items-center gap-3'
-            onSubmit={(event) => {
-              if (
-                props.session.identity !== nativePaymentIdentity() ||
-                (order.action_expires_at || 0) * 1000 <= Date.now()
-              ) {
-                event.preventDefault()
-                setActionExpired(true)
-              }
-            }}
-          >
-            <input type='hidden' name='ticket' value={ticket} />
+        {status === 'pending' && redirect && !actionExpired && checkoutURL && (
+          <div className='flex flex-col items-center gap-3'>
             <p className='text-muted-foreground text-center text-sm'>
               {instructions}
             </p>
-            <Button type='submit'>
+            <Button
+              role='link'
+              render={
+                <a
+                  href={checkoutURL}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                  referrerPolicy='no-referrer'
+                />
+              }
+              onClick={(event) => {
+                if (
+                  props.session.identity !== nativePaymentIdentity() ||
+                  (order.action_expires_at || 0) * 1000 <= Date.now()
+                ) {
+                  event.preventDefault()
+                  setActionExpired(true)
+                }
+              }}
+            >
               {t(
                 order.payment_method === 'alipay'
                   ? 'Continue payment in Alipay'
                   : 'Continue payment in WeChat'
               )}
             </Button>
-          </form>
+          </div>
         )}
-        {status === 'pending' && redirect && !actionExpired && !ticket && (
-          <p
-            role='status'
-            className='text-muted-foreground text-center text-sm'
-          >
-            {t('Payment is no longer active')}
-          </p>
-        )}
+        {status === 'pending' &&
+          redirect &&
+          !actionExpired &&
+          !checkoutURL &&
+          ticket && (
+            <form
+              method='post'
+              action='/app/payment/continue'
+              target='_blank'
+              rel='noopener'
+              className='flex flex-col items-center gap-3'
+              onSubmit={(event) => {
+                if (
+                  props.session.identity !== nativePaymentIdentity() ||
+                  (order.action_expires_at || 0) * 1000 <= Date.now()
+                ) {
+                  event.preventDefault()
+                  setActionExpired(true)
+                }
+              }}
+            >
+              <input type='hidden' name='ticket' value={ticket} />
+              <p className='text-muted-foreground text-center text-sm'>
+                {instructions}
+              </p>
+              <Button type='submit'>
+                {t(
+                  order.payment_method === 'alipay'
+                    ? 'Continue payment in Alipay'
+                    : 'Continue payment in WeChat'
+                )}
+              </Button>
+            </form>
+          )}
+        {status === 'pending' &&
+          redirect &&
+          !actionExpired &&
+          !checkoutURL &&
+          !ticket && (
+            <p
+              role='status'
+              className='text-muted-foreground text-center text-sm'
+            >
+              {t('Payment is no longer active')}
+            </p>
+          )}
         {!redirect && !crypto && showQR && (
           <div className='rounded-lg border bg-white p-3'>
             <QRCodeSVG

@@ -86,7 +86,7 @@ func SubscriptionRequestEpay(c *gin.Context) {
 	tradeNo = fmt.Sprintf("SUBUSR%dNO%s", userId, tradeNo)
 	returnUrl, _ = url.Parse(paymentSiteOrigin(c) + paymentDonePath(tradeNo))
 
-	gateway, supported := operation_setting.GetEpayRouting().Gateway(tradeNo, req.PaymentMethod, 0, false)
+	gateway, supported := operation_setting.GetEpayRouting().Gateway(tradeNo, req.PaymentMethod, 0, false, strconv.FormatFloat(plan.PriceAmount, 'f', 2, 64))
 	if !supported {
 		paymentError(c, common.NewMessage("This payment method is not available for the selected amount"))
 		return

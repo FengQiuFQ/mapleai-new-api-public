@@ -127,7 +127,7 @@ test('editing the public group from a channel updates its label and description 
       })
     ).toBeInTheDocument()
   )
-  expect(screen.getByText('Routing group: route-a')).toBeInTheDocument()
+  expect(screen.queryByText('Routing group: route-a')).not.toBeInTheDocument()
   expect(client.getQueryData(['group-catalog'])).toMatchObject({
     data: {
       channels: [

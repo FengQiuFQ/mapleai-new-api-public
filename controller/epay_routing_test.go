@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -40,17 +41,61 @@ func TestEpayRoutingSelection(t *testing.T) {
 		{"secondary", "usdt", 1, false, 0, "secondary", false},
 	} {
 		r.Mode, r.SecondaryWeight = tc.mode, tc.weight
-		gateway, ok := r.Gateway("server-generated-order", tc.method, tc.amount, tc.custom)
+		gateway, ok := r.Gateway("server-generated-order", tc.method, tc.amount, tc.custom, strconv.FormatInt(tc.amount, 10))
 		assert.Equal(t, tc.gateway, gateway)
 		assert.Equal(t, tc.ok, ok)
 	}
 	r.Mode, r.SecondaryWeight = "split", 50
 	for _, id := range []string{"order-1", "order-2"} {
-		a, ok := r.Gateway(id, "alipay", 30, false)
+		a, ok := r.Gateway(id, "alipay", 30, false, "30.00")
 		require.True(t, ok)
-		b, _ := r.Gateway(id, "alipay", 30, false)
+		b, _ := r.Gateway(id, "alipay", 30, false, "30.00")
 		assert.Equal(t, a, b, "stable assignment across replicas")
 	}
+	r.MethodRoutes = map[string]operation_setting.EpayMethodRoute{"usdt": {Mode: "primary"}}
+	for _, method := range []string{"alipay", "wxpay", "usdt"} {
+		gateway, ok := r.Gateway("large-custom-order", method, 11, true, "11.00")
+		require.True(t, ok)
+		if method == "usdt" {
+			assert.Equal(t, "primary", gateway)
+		} else {
+			assert.Equal(t, "secondary", gateway, "the existing large-payment route stays unchanged")
+		}
+	}
+}
+
+func TestEpayRoutingMethodAndPaidAmountOverrides(t *testing.T) {
+	r := operation_setting.DefaultEpayRouting()
+	r.Mode, r.SecondaryWeight = "split", 100
+	r.MethodRoutes = map[string]operation_setting.EpayMethodRoute{
+		"alipay": {LargeAmountThreshold: 10, LargeAmountGateway: "primary"},
+		"wxpay":  {Mode: "secondary"},
+		"usdt":   {Mode: "primary"},
+	}
+	for _, tc := range []struct {
+		name, method, money, gateway string
+		amount                       int64
+		custom                       bool
+	}{
+		{"preset above threshold", "alipay", "30.00", "primary", 30, false},
+		{"custom above threshold", "alipay", "10.01", "primary", 11, true},
+		{"exact boundary", "alipay", "10.00", "secondary", 10, false},
+		{"discounted payment", "alipay", "9.99", "secondary", 30, false},
+		{"token display units", "alipay", "10.01", "primary", 1000000, false},
+		{"independent method", "wxpay", "30.00", "secondary", 30, false},
+		{"USDT primary", "usdt", "10000.00", "primary", 10000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gateway, ok := r.Gateway("server-order", tc.method, tc.amount, tc.custom, tc.money)
+			require.True(t, ok)
+			assert.Equal(t, tc.gateway, gateway)
+		})
+	}
+	_, ok := r.Gateway("server-order", "alipay", 30, false, "invalid")
+	assert.False(t, ok)
+	r.MethodRoutes["usdt"] = operation_setting.EpayMethodRoute{Mode: "secondary"}
+	_, ok = r.Gateway("server-order", "usdt", 30, false, "30.00")
+	assert.False(t, ok, "unsupported secondary method must not silently use another gateway")
 }
 
 func TestEpayRoutingCustomLimitsAndOptionValidation(t *testing.T) {
@@ -81,9 +126,20 @@ func TestEpayRoutingCustomLimitsAndOptionValidation(t *testing.T) {
 	})
 	assert.Contains(t, response.Body.String(), "Custom top-up amounts are disabled")
 	assert.True(t, operation_setting.IsCustomTopUp(61, false), "false must not bypass preset checks")
-	for _, value := range []string{`{"mode":"bogus"}`, `{"secondary_weight":101}`, `{"custom_amount_min":0}`, `{"custom_amount_max":0}`, `{"secondary_methods":["invalid"]}`} {
+	for _, value := range []string{`{"mode":"bogus"}`, `{"secondary_weight":101}`, `{"custom_amount_min":0}`, `{"custom_amount_max":0}`, `{"secondary_methods":["invalid"]}`,
+		`{"method_routes":{"invalid":{"mode":"primary"}}}`, `{"method_routes":{"alipay":{"mode":"invalid"}}}`,
+		`{"method_routes":{"alipay":{"large_amount_threshold":-1}}}`, `{"method_routes":{"alipay":{"large_amount_gateway":"invalid"}}}`,
+		`{"method_routes":{"usdt":{"mode":"secondary"}}}`} {
 		require.Error(t, operation_setting.ValidateEpayRoutingOption(operation_setting.EpayRoutingOptionKey, value))
 	}
+	settings.EpayRouting.MethodRoutes = map[string]operation_setting.EpayMethodRoute{"usdt": {Mode: "primary"}}
+	require.Error(t, operation_setting.ValidateEpayRoutingOption(operation_setting.EpayRoutingOptionKey, `{"method_routes":{"usdt":{"mode":"invalid"}}}`))
+	assert.Equal(t, "primary", settings.EpayRouting.MethodRoutes["usdt"].Mode, "rejected settings must not modify live routing")
+	snapshot := operation_setting.GetEpayRouting()
+	snapshot.MethodRoutes["usdt"] = operation_setting.EpayMethodRoute{Mode: "secondary"}
+	assert.Equal(t, "primary", settings.EpayRouting.MethodRoutes["usdt"].Mode)
+	require.NoError(t, common.UnmarshalJsonStr(`{"method_routes":{}}`, &snapshot))
+	assert.Empty(t, snapshot.MethodRoutes, "clearing saved overrides must restore normal routing")
 }
 
 func TestEpayRoutingBoundOrderSurvivesModeChange(t *testing.T) {
@@ -109,8 +165,9 @@ func TestEpayRoutingBoundOrderSurvivesModeChange(t *testing.T) {
 	}
 	require.NoError(t, common.Unmarshal(created.Body.Bytes(), &result))
 	require.True(t, result.Success, created.Body.String())
-	assert.NotContains(t, created.Body.String(), "secondary")
-	assert.NotContains(t, created.Body.String(), "merchant")
+	assert.NotContains(t, created.Body.String(), "epay_gateway")
+	assert.NotContains(t, created.Body.String(), "merchant_private_key")
+	assert.Contains(t, result.Data.CheckoutURL, "https://secondary.example/submit.php?")
 	var order model.TopUp
 	require.NoError(t, db.Where("trade_no = ?", result.Data.OrderID).Take(&order).Error)
 	assert.Equal(t, "secondary", order.EpayGateway)
