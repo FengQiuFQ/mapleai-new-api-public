@@ -32,6 +32,22 @@ type cyberMailFixtureTransport struct {
 	calls  int
 }
 
+func TestCyberPolicyMarkerPrecheck(t *testing.T) {
+	for _, sample := range []string{"cyber", "CYBER", "cYbEr_policy", `{"error":{"type":"Cyber_safety"}}`} {
+		assert.True(t, containsCyberMarker([]byte(sample)), sample)
+	}
+	for _, sample := range []string{"", "cybe", "cybor", "ordinary UPPERCASE response", `{"delta":"Hello WORLD"}`} {
+		assert.False(t, containsCyberMarker([]byte(sample)), sample)
+	}
+}
+
+func TestCyberPolicyOrdinaryFrameDoesNotAllocate(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	payload := []byte(`{"type":"response.output_text.delta","delta":"Hello WORLD: ordinary Mixed Case text"}`)
+	allocations := testing.AllocsPerRun(1000, func() { ObserveCyberPolicyPayload(c, payload) })
+	assert.Zero(t, allocations)
+}
+
 func (transport *cyberMailFixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	transport.calls++
 	return &http.Response{StatusCode: transport.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"id":"fixture"}`)), Request: request}, nil

@@ -58,6 +58,15 @@ func CyberPolicyCategory(payload []byte) string {
 	return ""
 }
 
+func containsCyberMarker(payload []byte) bool {
+	for i := 0; i+5 <= len(payload); i++ {
+		if payload[i]|0x20 == 'c' && payload[i+1]|0x20 == 'y' && payload[i+2]|0x20 == 'b' && payload[i+3]|0x20 == 'e' && payload[i+4]|0x20 == 'r' {
+			return true
+		}
+	}
+	return false
+}
+
 // ObserveCyberPolicyPayload runs on existing decoded frames; no extra buffering,
 // provider requests or successful-request database writes are introduced.
 func ObserveCyberPolicyPayload(c *gin.Context, payload []byte) {
@@ -71,7 +80,7 @@ func ObserveCyberPolicyPayload(c *gin.Context, payload []byte) {
 		}
 		cyberPolicyRealtimeTurn(c, payload, true)
 	}
-	if (!escaped && !bytes.Contains(bytes.ToLower(payload), []byte("cyber"))) || CyberPolicyCategory(payload) == "" {
+	if (!escaped && !containsCyberMarker(payload)) || CyberPolicyCategory(payload) == "" {
 		return
 	}
 	recordCyberPolicy(c, cyberPolicyRealtimeTurn(c, payload, false))

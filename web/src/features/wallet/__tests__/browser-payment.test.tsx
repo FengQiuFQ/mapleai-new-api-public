@@ -169,7 +169,14 @@ test.each(['success', 'expired'])(
       '/app/payment#ticket=fixture-browser-ticket&launch=1'
     )
     render(<PaymentView />)
-    await screen.findByRole('heading', { level: 1, name: 'Continue payment' })
+    await screen.findByRole('heading', {
+      level: 1,
+      name: status === 'success' ? 'Payment confirmed' : 'Continue payment',
+    })
     expect(submit).not.toHaveBeenCalled()
+    if (status === 'success') {
+      expect(document.querySelector('form')).toBeNull()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    }
   }
 )

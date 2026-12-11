@@ -11,9 +11,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -303,12 +305,20 @@ func (mailbox *securityMailbox) receive(connection net.Conn) {
 			if client.PrintfLine("354 Send message") != nil {
 				return
 			}
-			message, err := io.ReadAll(client.DotReader())
+			message, err := mail.ReadMessage(client.DotReader())
+			if err != nil {
+				return
+			}
+			var body io.Reader = message.Body
+			if strings.EqualFold(message.Header.Get("Content-Transfer-Encoding"), "quoted-printable") {
+				body = quotedprintable.NewReader(body)
+			}
+			content, err := io.ReadAll(body)
 			if err != nil {
 				return
 			}
 			mailbox.mutex.Lock()
-			mailbox.mail[receiver] = append(mailbox.mail[receiver], string(message))
+			mailbox.mail[receiver] = append(mailbox.mail[receiver], string(content))
 			mailbox.mutex.Unlock()
 		case line == "QUIT":
 			_ = client.PrintfLine("221 Goodbye")
@@ -332,6 +342,19 @@ func (mailbox *securityMailbox) code(t *testing.T, receiver string) string {
 	}
 	t.Fatalf("no verification email delivered to %s", receiver)
 	return ""
+}
+
+func TestSecurityAccountMailboxDecodesVerificationMIME(t *testing.T) {
+	mailbox := newSecurityMailbox(t)
+	paragraph := strings.Repeat("验证码邮件正文", 80)
+	content, err := common.RenderEmailTemplate(common.EmailTemplate{Brand: "MapleAI", Title: "验证邮件", Code: "123456", Paragraphs: []string{paragraph}})
+	require.NoError(t, err)
+	require.NoError(t, common.SendEmail("Verification MIME", "mime@example.com", content))
+	require.Equal(t, "123456", mailbox.code(t, "mime@example.com"))
+	mailbox.mutex.Lock()
+	defer mailbox.mutex.Unlock()
+	require.Len(t, mailbox.mail["mime@example.com"], 1)
+	require.Contains(t, mailbox.mail["mime@example.com"][0], paragraph)
 }
 
 func startSecurityEmailBinding(t *testing.T, identity service.AuthIdentity, email, method string) service.EmailBindingData {
