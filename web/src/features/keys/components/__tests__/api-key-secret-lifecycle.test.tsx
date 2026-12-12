@@ -290,6 +290,14 @@ beforeEach(() => {
     if (path === '/api/token/7/key') {
       return { data: { success: true, data: { key: RAW.slice(3) } } }
     }
+    if (path === '/api/token/7/prepare-rotate') {
+      return { data: { success: true, data: { state: { required: false } } } }
+    }
+    if (path === '/api/token/7/rotate') {
+      return {
+        data: { success: true, data: { ...token, key: `${RAW}-next` } },
+      }
+    }
     throw new Error(`Unexpected POST ${path}`)
   })
   vi.spyOn(api, 'put').mockImplementation(async (path, data, options) => {
@@ -379,11 +387,54 @@ describe('API key secret Provider and security dialog lifecycle', () => {
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       'Copy failed. Select the key and copy it manually.'
     )
+    expect(fireEvent.mouseDown(field, { button: 0 })).toBe(false)
+    fireEvent.click(field)
+    expect(field).toHaveProperty('selectionStart', 0)
+    expect(field).toHaveProperty('selectionEnd', RAW.length)
+    expect(fireEvent.mouseDown(field, { button: 2 })).toBe(true)
     fireEvent.click(dialog.getByRole('button', { name: 'Copy API key' }))
     expect(await dialog.findByRole('button', { name: 'Copied' })).toBeVisible()
     expect(write).toHaveBeenLastCalledWith(RAW)
     expect(requests).toEqual([])
     assertNoPersistentPlaintext()
+  })
+
+  test('an uncached preview uses the newly saved encrypted copy even when the list is stale', async () => {
+    token = { ...TOKEN, has_sealed_secret: false }
+    renderProvider()
+    token = { ...TOKEN }
+    fireEvent.click(screen.getByRole('button', { name: 'Copy API key' }))
+    expect(await screen.findByLabelText('Local sealing password')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Rotate key' })).toBeNull()
+    expect(requests).toEqual([{ method: 'GET', path: '/api/token/7' }])
+  })
+
+  test('rotation clears the old copy feedback until the replacement is copied', async () => {
+    token = { ...TOKEN, has_sealed_secret: false }
+    const write = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal(
+      'navigator',
+      Object.assign(Object.create(window.navigator), {
+        clipboard: { writeText: write },
+      })
+    )
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Show created key' }))
+    const created = within(screen.getByRole('dialog'))
+    fireEvent.click(created.getByRole('button', { name: 'Copy API key' }))
+    await created.findByRole('button', { name: 'Copied' })
+    fireEvent.click(created.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Manage fixture key' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate key' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+    await screen.findByDisplayValue(`${RAW}-next`)
+    const dialog = within(screen.getByRole('dialog', { name: 'Key security' }))
+    expect(dialog.queryByRole('button', { name: 'Copied' })).toBeNull()
+    expect(write).toHaveBeenCalledExactlyOnceWith(RAW)
+    fireEvent.click(dialog.getByRole('button', { name: 'Copy API key' }))
+    expect(await dialog.findByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(write).toHaveBeenLastCalledWith(`${RAW}-next`)
   })
 
   test('copying a sealed key reveals the verified plaintext with a working copy action, never a security management dialog', async () => {

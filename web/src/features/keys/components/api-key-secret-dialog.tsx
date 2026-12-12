@@ -43,6 +43,9 @@ export function ApiKeyValue(props: {
         aria-label={t('Full API Key')}
         value={props.value}
         onFocus={(event) => event.currentTarget.select()}
+        onMouseDown={(event) => {
+          if (event.button === 0) event.preventDefault()
+        }}
         onClick={(event) => event.currentTarget.select()}
         className='bg-muted/50 min-h-11 resize-none px-3 py-2.5 font-mono text-sm leading-5 break-all'
       />

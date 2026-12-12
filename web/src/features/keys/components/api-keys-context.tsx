@@ -62,6 +62,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   } | null>(null)
   const requests = useRef<Partial<Record<number, Promise<string | null>>>>({})
   const activation = useRef(0)
+  const dialogRequest = useRef(0)
   const mounted = useRef(false)
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined
@@ -136,6 +137,10 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
 
   const remember = useCallback((id: number, key: string) => {
     const full = key.startsWith('sk-') ? key : `sk-${key}`
+    if (full !== memory.current[id]) {
+      setCopiedKeyId((copied) => (copied === id ? null : copied))
+      setFailedKeyId((failed) => (failed === id ? null : failed))
+    }
     memory.current[id] = full
     expires.current[id] = Date.now() + KEY_MEMORY_TTL
     setResolvedKeys({ ...memory.current })
@@ -147,17 +152,22 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
     request?.resolve(key)
   }, [])
   const resolveRealKey = useCallback(
-    async (id: number): Promise<string | null> => {
+    async (
+      id: number,
+      mode: 'resolve' | 'view' | 'copy' = 'resolve'
+    ): Promise<string | null> => {
       if (memory.current[id] && expires.current[id] > Date.now()) {
         return memory.current[id]
       }
       if (requests.current[id]) return requests.current[id]
       const generation = activation.current
+      const intent = ++dialogRequest.current
       const request = (async () => {
         setLoadingKeys((value) => ({ ...value, [id]: true }))
         try {
           const response = await getApiKey(id)
           if (!mounted.current || activation.current !== generation) return null
+          if (intent !== dialogRequest.current) return null
           if (!response.success || !response.data) {
             handleServerError(response)
             return null
@@ -168,6 +178,10 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
           }
           if (pending.current) return null
           const token = response.data
+          if (mode !== 'resolve') {
+            setSecretDialog({ token, mode })
+            return null
+          }
           return await new Promise<string | null>((resolve) => {
             pending.current = { id, resolve }
             setSecretDialog({ token, mode: 'resolve' })
@@ -209,10 +223,12 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   )
   const manageSecret = useCallback((token: ApiKey) => {
     if (pending.current) return
+    dialogRequest.current++
     setSecretDialog({ token, mode: 'manage' })
   }, [])
   const rememberCreatedKeys = useCallback(
     (keys: ApiKey[]) => {
+      dialogRequest.current++
       for (const key of keys) {
         if (!key.created_from_replay && key.key && !key.key.includes('*')) {
           remember(key.id, key.key)
@@ -255,10 +271,15 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         return
       }
       setFailedKeyId(null)
+      if (!available) {
+        void resolveRealKey(token.id, mode)
+        return
+      }
+      dialogRequest.current++
       setSecretDialog({ token, mode })
-      if (mode === 'copy' && available) void copySecret(token.id)
+      if (mode === 'copy') void copySecret(token.id)
     },
-    [copySecret, t]
+    [copySecret, resolveRealKey, t]
   )
 
   return (
