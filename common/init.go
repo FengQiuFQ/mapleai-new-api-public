@@ -23,7 +23,7 @@ var (
 )
 
 func printHelp() {
-	fmt.Println("MapleAI (based on NewAPI) " + Version + " - AI model gateway and management console.")
+	fmt.Println("MapleAI " + Version + " - AI model gateway and management console.")
 	fmt.Println("Original Project: OneAPI by JustSong - https://github.com/songquanpeng/one-api")
 	fmt.Println("Maintainer: QuantumNous - https://github.com/QuantumNous/new-api")
 	fmt.Println("Usage: newapi [--port <port>] [--log-dir <log directory>] [--version] [--help]")
