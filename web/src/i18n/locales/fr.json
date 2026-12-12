@@ -8749,6 +8749,8 @@
     "URL is required": "L'URL est requise",
     "URL must start with http:// or https://": "L’URL doit commencer par http:// ou https://",
     "URL to your logo image (optional)": "URL de votre image de logo (facultatif)",
+    "HTTP(S) URL or site path (optional), e.g. /maple-logo.svg": "URL HTTP(S) ou chemin du site (facultatif), par ex. /maple-logo.svg",
+    "Enter an HTTP(S) URL or a site path starting with /": "Saisissez une URL HTTP(S) ou un chemin du site commençant par /",
     "US dollar (USD)": "Dollar américain (USD)",
     "Usage": "Utilisation",
     "Usage · {{price}}": "Usage · {{price}}",
@@ -9351,6 +9353,23 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Terms of Service": "Conditions d’utilisation",
+    "Acceptable Use Policy": "Politique d’utilisation acceptable",
+    "Refund Policy": "Politique de remboursement",
+    "Disclaimer": "Avertissement",
+    "Data Processing Statement": "Traitement des données",
+    "Business Statement": "Présentation du service",
+    "Supported Regions": "Régions prises en charge",
+    "Legal documents": "Conditions et politiques",
+    "Use built-in legal documents": "Utiliser les textes intégrés",
+    "Publishes eight documents in Chinese and English. Custom content takes priority; the existing terms confirmation remains in use.": "Publie huit textes en chinois et en anglais. Le contenu personnalisé est prioritaire ; la confirmation des conditions est conservée.",
+    "View published document": "Voir le texte publié",
+    "Custom content": "Contenu personnalisé",
+    "Supports Markdown, HTML, or an HTTP(S) link. Leave empty to use the built-in document when enabled; otherwise this document is hidden. Custom content is shared across languages.": "Accepte Markdown, HTML ou un lien HTTP(S). Un champ vide utilise le texte intégré si activé, sinon le masque. Le contenu personnalisé est commun à toutes les langues.",
+    "Use {{site_name}} and {{site_domain}} for the current site branding.": "Utilisez {{site_name}} et {{site_domain}} pour le nom et le domaine du site.",
+    "Document not available": "Document indisponible",
+    "Choose another document or contact support.": "Choisissez un autre document ou contactez le support.",
+    "Failed to load document": "Échec du chargement du document"
   }
 }

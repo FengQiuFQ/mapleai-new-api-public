@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -71,6 +72,7 @@ func GetStatus(c *gin.Context) {
 	defer common.OptionMapRWMutex.RUnlock()
 
 	legalSetting := system_setting.GetLegalSettings()
+	legalDocumentIDs := legalSetting.EnabledDocuments()
 
 	data := gin.H{
 		"version":                          common.Version,
@@ -150,8 +152,9 @@ func GetStatus(c *gin.Context) {
 		"passkey_user_verification":    passkeySetting.UserVerification,
 		"passkey_attachment":           passkeySetting.AttachmentPreference,
 		"setup":                        constant.Setup,
-		"user_agreement_enabled":       legalSetting.UserAgreement != "",
-		"privacy_policy_enabled":       legalSetting.PrivacyPolicy != "",
+		"user_agreement_enabled":       slices.Contains(legalDocumentIDs, "terms"),
+		"privacy_policy_enabled":       slices.Contains(legalDocumentIDs, "privacy"),
+		"legal_documents":              legalDocumentIDs,
 		"checkin_enabled":              operation_setting.GetCheckinSetting().Enabled,
 		"log_export_enabled":           operation_setting.GetLogSetting().UserExportEnabled,
 		"log_max_range_days":           operation_setting.GetLogSetting().MaxRangeDays,
@@ -269,11 +272,13 @@ func GetAbout(c *gin.Context) {
 }
 
 func GetUserAgreement(c *gin.Context) {
-	serveRevalidatedJSON(c, system_setting.GetLegalSettings().UserAgreement)
+	document, _ := legalDocumentForRequest(c, "terms")
+	serveRevalidatedJSON(c, document.Content)
 }
 
 func GetPrivacyPolicy(c *gin.Context) {
-	serveRevalidatedJSON(c, system_setting.GetLegalSettings().PrivacyPolicy)
+	document, _ := legalDocumentForRequest(c, "privacy")
+	serveRevalidatedJSON(c, document.Content)
 }
 
 func GetMidjourney(c *gin.Context) {

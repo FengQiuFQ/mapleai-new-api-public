@@ -67,8 +67,14 @@ export function useUpdateOption() {
         queryClient.invalidateQueries({ queryKey: ['system-options'] })
 
         // If updating frontend-display-related config, also refresh status
-        if (STATUS_RELATED_KEYS.has(variables.key)) {
+        if (
+          STATUS_RELATED_KEYS.has(variables.key) ||
+          variables.key.startsWith('legal.')
+        ) {
           queryClient.invalidateQueries({ queryKey: ['status'] })
+          if (variables.key.startsWith('legal.')) {
+            queryClient.invalidateQueries({ queryKey: ['legal-document'] })
+          }
           try {
             window.localStorage.removeItem('status')
           } catch {

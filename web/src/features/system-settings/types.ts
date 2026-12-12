@@ -153,6 +153,13 @@ export type SiteSettings = {
   'general_setting.docs_link': string
   'legal.user_agreement': string
   'legal.privacy_policy': string
+  'legal.default_documents_enabled': boolean
+  'legal.acceptable_use_policy': string
+  'legal.refund_policy': string
+  'legal.disclaimer': string
+  'legal.data_processing': string
+  'legal.business_statement': string
+  'legal.supported_regions': string
   HeaderNavModules: string
   SidebarModulesAdmin: string
 }

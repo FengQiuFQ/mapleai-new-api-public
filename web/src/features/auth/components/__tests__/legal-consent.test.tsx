@@ -20,6 +20,8 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 
+import { LEGAL_DOCUMENTS } from '@/features/legal/catalog'
+
 import { LegalConsent } from '../legal-consent'
 
 const bothDocuments = {
@@ -47,6 +49,21 @@ async function openReviewDialog() {
   await user.click(screen.getByRole('button', { name: 'Review terms' }))
   return { user, dialog: await screen.findByRole('dialog') }
 }
+
+it('lists all published documents for review while keeping the original agreement checkbox', async () => {
+  renderConsent({
+    ...bothDocuments,
+    legal_documents: LEGAL_DOCUMENTS.map((document) => document.id),
+  })
+  expect(screen.getByRole('checkbox')).toHaveAccessibleName(
+    /User Agreement.*Privacy Policy/
+  )
+  const { dialog } = await openReviewDialog()
+  expect(within(dialog).getAllByRole('link')).toHaveLength(8)
+  expect(
+    within(dialog).getByRole('link', { name: 'Refund Policy' })
+  ).toHaveAttribute('href', '/legal/refund')
+})
 
 it('renders nothing when the site has no legal document enabled', () => {
   const { container } = render(

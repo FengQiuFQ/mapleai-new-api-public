@@ -21,6 +21,7 @@ import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { HtmlContent } from '@/components/html-content'
+import { getLegalLinks } from '@/features/legal/catalog'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { DEFAULT_LOGO, DEFAULT_SYSTEM_NAME } from '@/lib/constants'
@@ -78,28 +79,14 @@ function FooterLinkItem(props: { link: FooterLink }) {
 function LegalLinks(props: { leadingSeparator?: boolean }) {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const items: { key: string; label: string; href: string }[] = []
-  if (status?.user_agreement_enabled) {
-    items.push({
-      key: 'user-agreement',
-      label: t('User Agreement'),
-      href: '/user-agreement',
-    })
-  }
-  if (status?.privacy_policy_enabled) {
-    items.push({
-      key: 'privacy-policy',
-      label: t('Privacy Policy'),
-      href: '/privacy-policy',
-    })
-  }
+  const items = getLegalLinks(status)
   if (items.length === 0) {
     return null
   }
   return (
     <>
       {items.map((item, index) => (
-        <Fragment key={item.key}>
+        <Fragment key={item.href}>
           {(props.leadingSeparator || index > 0) && (
             <span aria-hidden='true' className='text-muted-foreground/30'>
               ·
@@ -109,7 +96,7 @@ function LegalLinks(props: { leadingSeparator?: boolean }) {
             to={item.href}
             className='hover:text-foreground transition-colors duration-200'
           >
-            {item.label}
+            {t(item.labelKey)}
           </Link>
         </Fragment>
       ))}

@@ -37,6 +37,13 @@ const defaultSiteSettings: SiteSettings = {
   'general_setting.docs_link': '',
   'legal.user_agreement': '',
   'legal.privacy_policy': '',
+  'legal.default_documents_enabled': false,
+  'legal.acceptable_use_policy': '',
+  'legal.refund_policy': '',
+  'legal.disclaimer': '',
+  'legal.data_processing': '',
+  'legal.business_statement': '',
+  'legal.supported_regions': '',
   HeaderNavModules: '',
   SidebarModulesAdmin: '',
 }

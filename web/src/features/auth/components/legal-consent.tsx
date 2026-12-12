@@ -31,6 +31,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Label } from '@/components/ui/label'
+import { getLegalLinks } from '@/features/legal/catalog'
 import { cn } from '@/lib/utils'
 
 import type { SystemStatus } from '../types'
@@ -78,6 +79,13 @@ export function LegalConsent(props: LegalConsentProps) {
   if (documents.length === 0) {
     return null
   }
+
+  const reviewDocuments = getLegalLinks(props.status).map((link) => ({
+    key: link.href,
+    href: link.href,
+    label: t(link.labelKey),
+    Icon: link.href.includes('privacy') ? ShieldCheck : FileText,
+  }))
 
   const handleChange = (value: boolean) => {
     props.onCheckedChange(value === true)
@@ -173,7 +181,7 @@ export function LegalConsent(props: LegalConsentProps) {
           {t('Related documents')}
         </p>
         <ul className='mt-3 grid gap-3 sm:grid-cols-2'>
-          {documents.map((doc) => (
+          {reviewDocuments.map((doc) => (
             <li key={doc.key} className='min-w-0'>
               <a
                 href={doc.href}

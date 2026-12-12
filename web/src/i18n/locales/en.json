@@ -8749,6 +8749,8 @@
     "URL is required": "URL is required",
     "URL must start with http:// or https://": "URL must start with http:// or https://",
     "URL to your logo image (optional)": "URL to your logo image (optional)",
+    "HTTP(S) URL or site path (optional), e.g. /maple-logo.svg": "HTTP(S) URL or site path (optional), e.g. /maple-logo.svg",
+    "Enter an HTTP(S) URL or a site path starting with /": "Enter an HTTP(S) URL or a site path starting with /",
     "US dollar (USD)": "US dollar (USD)",
     "Usage": "Usage",
     "Usage · {{price}}": "Usage · {{price}}",
@@ -9351,6 +9353,23 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Terms of Service": "Terms of Service",
+    "Acceptable Use Policy": "Acceptable Use Policy",
+    "Refund Policy": "Refund Policy",
+    "Disclaimer": "Disclaimer",
+    "Data Processing Statement": "Data Processing Statement",
+    "Business Statement": "Business Statement",
+    "Supported Regions": "Supported Regions",
+    "Legal documents": "Legal documents",
+    "Use built-in legal documents": "Use built-in legal documents",
+    "Publishes eight documents in Chinese and English. Custom content takes priority; the existing terms confirmation remains in use.": "Publishes eight documents in Chinese and English. Custom content takes priority; the existing terms confirmation remains in use.",
+    "View published document": "View published document",
+    "Custom content": "Custom content",
+    "Supports Markdown, HTML, or an HTTP(S) link. Leave empty to use the built-in document when enabled; otherwise this document is hidden. Custom content is shared across languages.": "Supports Markdown, HTML, or an HTTP(S) link. Leave empty to use the built-in document when enabled; otherwise this document is hidden. Custom content is shared across languages.",
+    "Use {{site_name}} and {{site_domain}} for the current site branding.": "Use {{site_name}} and {{site_domain}} for the current site branding.",
+    "Document not available": "Document not available",
+    "Choose another document or contact support.": "Choose another document or contact support.",
+    "Failed to load document": "Failed to load document"
   }
 }
