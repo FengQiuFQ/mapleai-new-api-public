@@ -472,15 +472,20 @@ func TestGuideKeyModelPreview(t *testing.T) {
 		{Group: "default", Model: "gpt-inherited", ChannelId: 1, Enabled: true},
 		{Group: "vip", Model: "gpt-allowed", ChannelId: 2, Enabled: true},
 		{Group: "vip", Model: "gpt-restricted", ChannelId: 2, Enabled: true},
+		{Group: "vip", Model: constant.DeepSeekSearchModel, ChannelId: 2, Enabled: true},
 	}).Error)
 	key := model.Token{Id: 7, UserId: 42, Key: "masked-test-only", Status: common.TokenStatusEnabled, UnlimitedQuota: true, ExpiredTime: -1, Group: "vip", ModelLimitsEnabled: true, ModelLimits: "gpt-allowed,gpt-inherited"}
 	require.NoError(t, db.Create(&key).Error)
-	preview := func(owner int) userModelsResponse {
+	preview := func(owner int, scopes ...string) userModelsResponse {
 		t.Helper()
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest(http.MethodGet, "/api/token/7?view=models", nil)
 		c.Set("id", owner)
+		if scopes != nil {
+			c.Set("use_access_token", true)
+			c.Set("access_token_scopes", scopes)
+		}
 		c.Params = gin.Params{{Key: "id", Value: "7"}}
 		GetToken(c)
 		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
@@ -492,6 +497,8 @@ func TestGuideKeyModelPreview(t *testing.T) {
 	}
 	require.Equal(t, userModelsResponse{true, []string{"gpt-allowed"}}, preview(42))
 	require.False(t, preview(43).Success)
+	require.False(t, preview(42, "api_key:read").Success)
+	require.True(t, preview(42, "api_key:read", "profile:read").Success)
 	key.Group = ""
 	require.NoError(t, db.Save(&key).Error)
 	require.Equal(t, []string{"gpt-inherited"}, preview(42).Data)
@@ -499,6 +506,12 @@ func TestGuideKeyModelPreview(t *testing.T) {
 	require.NoError(t, key.SetAutoGroups([]string{"vip"}))
 	require.NoError(t, db.Save(&key).Error)
 	require.Equal(t, []string{"gpt-allowed"}, preview(42).Data)
+	key.ModelLimits = constant.DeepSeekToolsSearchModel
+	require.NoError(t, db.Save(&key).Error)
+	require.Equal(t, []string{constant.DeepSeekSearchModel}, preview(42).Data)
+	key.ModelLimits = ""
+	require.NoError(t, db.Save(&key).Error)
+	require.Equal(t, userModelsResponse{true, []string{}}, preview(42))
 	key.ModelLimits = "gpt-unassigned"
 	require.NoError(t, db.Save(&key).Error)
 	require.Equal(t, userModelsResponse{true, []string{}}, preview(42))
@@ -511,7 +524,6 @@ func TestGuideKeyModelPreview(t *testing.T) {
 	key.SubsiteID, key.TeamID = 0, 4
 	require.NoError(t, db.Save(&key).Error)
 	require.False(t, preview(42).Success)
-
 	key.TeamID, key.Group, key.ModelLimitsEnabled = 0, "", false
 	require.NoError(t, db.Save(&key).Error)
 	require.NoError(t, db.Where("1 = 1").Delete(&model.Ability{}).Error)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -240,9 +241,9 @@ func visibleModelNames(userID int, ownerGroups []string, tokenModelLimit map[str
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0)
+	names := make([]string, 0, len(models))
 	for _, name := range models {
-		if tokenModelLimit != nil && !tokenModelLimit[name] && !tokenModelLimit[ratio_setting.RoutingMatchModelName(name)] {
+		if tokenModelLimit != nil && !middleware.TokenModelLimitAllows(tokenModelLimit, name) {
 			continue
 		}
 		if acceptUnsetRatioModel || helper.HasModelBillingConfig(name) {
@@ -254,6 +255,10 @@ func visibleModelNames(userID int, ownerGroups []string, tokenModelLimit map[str
 
 // The guide only needs a catalog. It must not claim a credential or spend quota.
 func previewTokenModels(c *gin.Context, token *model.Token) {
+	if c.GetBool("use_access_token") && !service.AccessTokenScopeGranted(c.GetStringSlice("access_token_scopes"), "profile:read") {
+		common.ApiError(c, service.ErrVerificationForbidden)
+		return
+	}
 	user, err := model.GetUserCache(token.UserId)
 	if err != nil {
 		common.ApiError(c, err)
@@ -295,7 +300,7 @@ func previewTokenModels(c *gin.Context, token *model.Token) {
 	}
 	names, err := visibleModelNames(token.UserId, service.FilterPubliclyVisibleGroups(token.SubsiteID, routes), limits)
 	if err != nil {
-		common.ApiErrorT(c, "Failed to load enabled models")
+		common.ApiErrorT(c, "Failed to load models")
 		return
 	}
 	common.ApiSuccess(c, names)
@@ -324,7 +329,7 @@ func ListModels(c *gin.Context, modelType int) {
 	}
 	userModelNames, err := visibleModelNames(c.GetInt("id"), ownerGroups, tokenModelLimit)
 	if err != nil {
-		common.ApiErrorT(c, "Failed to load enabled models")
+		common.ApiErrorT(c, "Failed to load models")
 		return
 	}
 
