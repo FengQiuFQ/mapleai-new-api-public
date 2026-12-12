@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -29,15 +30,22 @@ func EnsureAppClientToken(c *gin.Context) {
 	c.Header("X-Security-Prepare", "/api/token/prepare-create")
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
 	var request struct {
-		DeviceID string `json:"device_id"`
-		Name     string `json:"name"`
-		Group    string `json:"group"`
+		DeviceID   string `json:"device_id"`
+		Name       string `json:"name"`
+		Group      string `json:"group"`
+		RecoveryID string `json:"recovery_id"`
 	}
 	if err != nil || !utf8.Valid(body) || common.DecodeJsonBody(bytes.NewReader(body), &request) != nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	request.Name = strings.TrimSpace(request.Name)
+	if request.RecoveryID != "" {
+		if _, err := hex.DecodeString(request.RecoveryID); err != nil || len(request.RecoveryID) != 64 || strings.ToLower(request.RecoveryID) != request.RecoveryID {
+			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+			return
+		}
+	}
 	if request.DeviceID == "" || len(request.DeviceID) > 128 || strings.ContainsFunc(request.DeviceID, unicode.IsControl) || request.Name == "" || len(request.Name) > 50 || strings.ContainsFunc(request.Name, unicode.IsControl) || request.Group == "" || !utf8.ValidString(request.Group) || utf8.RuneCountInString(request.Group) > 64 || strings.ContainsFunc(request.Group, unicode.IsControl) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
@@ -51,41 +59,72 @@ func EnsureAppClientToken(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusForbidden, err)
 		return
 	}
-	authorization, ok := RequireTokenCreateVerification(c, body)
+	userID, tenantID := c.GetInt("id"), service.SubsiteTenantID(c.Request.Context())
+	authorization, ok := requireTokenIssuanceVerification(c, "create", nil, body, func() bool {
+		if request.RecoveryID != "" {
+			return true
+		}
+		info, err := model.InspectAppClientToken(c.Request.Context(), userID, tenantID, request.DeviceID, request.Group)
+		if err != nil {
+			appClientTokenError(c, info, err)
+			return false
+		}
+		return true
+	})
 	if !ok {
 		return
 	}
-	candidate := &model.Token{UserId: c.GetInt("id"), SubsiteID: service.SubsiteTenantID(c.Request.Context()), Name: request.Name, Group: request.Group,
+	if request.RecoveryID != "" && authorization.Authorization == nil {
+		tokenCreateVerificationError(c, model.ErrTokenCreateVerificationRequired)
+		return
+	}
+	candidate := &model.Token{UserId: userID, SubsiteID: tenantID, Name: request.Name, Group: request.Group,
 		Status: common.TokenStatusEnabled, CreatedTime: common.GetTimestamp(), AccessedTime: common.GetTimestamp(), ExpiredTime: -1, UnlimitedQuota: true, AllowUserQuotaQuery: true}
 	var result *model.AppClientTokenResult
 	err = model.WithTokenCreateVerification(c.Request.Context(), authorization, func(tx *gorm.DB) error {
 		var ensureErr error
-		result, ensureErr = model.EnsureAppClientToken(tx, candidate, request.DeviceID, operation_setting.GetMaxUserTokens())
+		result, ensureErr = model.EnsureAppClientToken(tx, candidate, request.DeviceID, request.RecoveryID, operation_setting.GetMaxUserTokens())
 		return ensureErr
 	})
-	if errors.Is(err, model.ErrAppClientTokenInactive) {
-		code := "token_disabled"
+	if err != nil {
+		appClientTokenError(c, result, err)
+		return
+	}
+	params := model.AuditFields{"id": result.ID, "created": result.Created}
+	if result.ReplacedID != 0 {
+		params["replaced_id"] = result.ReplacedID
+	}
+	model.RecordAuditLog(c, model.AuditLog{UserId: candidate.UserId, ActorRole: c.GetInt("role"), Category: model.AuditCategoryOperation, Action: "app.token.ensure", Success: true, Content: "Application API key issued or reused",
+		Other: model.AuditOther{Op: &model.AuditOperation{Action: "app.token.ensure", Params: params}}})
+	common.ApiSuccess(c, result)
+}
+
+func appClientTokenError(c *gin.Context, result *model.AppClientTokenResult, err error) {
+	var code string
+	switch {
+	case errors.Is(err, model.ErrAppClientTokenInactive):
+		code = "token_disabled"
 		if result.Status == common.TokenStatusExpired {
 			code = "token_expired"
 		} else if result.Status == common.TokenStatusExhausted {
 			code = "insufficient_quota"
 		}
-		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error(), "code": code, "data": result})
+	case errors.Is(err, model.ErrAppClientTokenDeleted):
+		code = "token_deleted"
+	case errors.Is(err, model.ErrTokenCredentialChanged):
+		code = "token_credential_changed"
+	case errors.Is(err, model.ErrAppClientRecoveryStale):
+		code = "token_recovery_stale"
+	case errors.Is(err, model.ErrTokenCreationLimit):
+		code = "token_limit_reached"
+	case errors.Is(err, model.ErrTokenCreateVerificationRequired), errors.Is(err, model.ErrTokenCreateVerificationConflict), errors.Is(err, model.ErrUserSessionInactive), errors.Is(err, model.ErrAuthFlowConsumed), errors.Is(err, model.ErrAuthFlowExpired), errors.Is(err, model.ErrAuthFlowInvalid):
+		tokenCreateVerificationError(c, err)
+		return
+	default:
+		common.ApiError(c, err)
 		return
 	}
-	if err != nil {
-		if errors.Is(err, model.ErrTokenCredentialChanged) {
-			c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error(), "code": "token_credential_changed"})
-		} else if errors.Is(err, model.ErrTokenCreateVerificationRequired) || errors.Is(err, model.ErrTokenCreateVerificationConflict) || errors.Is(err, model.ErrUserSessionInactive) || errors.Is(err, model.ErrAuthFlowConsumed) || errors.Is(err, model.ErrAuthFlowExpired) || errors.Is(err, model.ErrAuthFlowInvalid) {
-			tokenCreateVerificationError(c, err)
-		} else {
-			common.ApiError(c, err)
-		}
-		return
-	}
-	model.RecordAuditLog(c, model.AuditLog{UserId: candidate.UserId, ActorRole: c.GetInt("role"), Category: model.AuditCategoryOperation, Action: "app.token.ensure", Success: true, Content: "Application API key issued or reused",
-		Other: model.AuditOther{Op: &model.AuditOperation{Action: "app.token.ensure", Params: model.AuditFields{"id": result.ID, "created": result.Created}}}})
-	common.ApiSuccess(c, result)
+	c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error(), "code": code, "data": result})
 }
 
 func appClientGroups(c *gin.Context, userGroup, group string) ([]string, error) {
