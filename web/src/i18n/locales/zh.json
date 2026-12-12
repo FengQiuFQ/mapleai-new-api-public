@@ -1,8 +1,5 @@
 {
   "translation": {
-    "Primary marketplace": "主插件市场",
-    "Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.": "安装时会把插件名称、版本号和本网关的随机编号发送给插件市场，用于统计安装量。",
-    "Backup marketplace": "备用插件市场",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
@@ -1044,6 +1041,7 @@
     "Backup code must be in format XXXX-XXXX": "备份代码必须为 XXXX-XXXX 格式",
     "Backup codes regenerated successfully": "备份代码重新生成成功",
     "Backup codes remaining: {{count}}": "剩余备份代码：{{count}}",
+    "Backup marketplace": "备用插件市场",
     "Backup option": "备用方式",
     "Backup site ({{site}})": "备用站（{{site}}）",
     "Backups": "备份",
@@ -4027,6 +4025,7 @@
     "Installed v{{from}} → marketplace v{{to}}": "已安装 v{{from}} → 市场 v{{to}}",
     "Installed v{{installed}} not listed": "已装 v{{installed}}，该源未收录",
     "Installed version is not listed by this source": "该源未列出已安装的版本",
+    "Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.": "安装时会把插件键、版本号和本网关的随机编号发送给插件市场，用于统计安装量。",
     "Installing...": "正在安装…",
     "Instance": "实例",
     "Instances": "实例",
@@ -6148,6 +6147,7 @@
     "Primary gateway only": "仅主接口",
     "Primary Model": "主模型",
     "Primary Passkey domain": "主域名",
+    "Primary marketplace": "主插件市场",
     "Prioritize reusing the last successful channel based on keys extracted from request context (sticky routing)": "基于请求上下文提取的 Key，优先复用上一次成功的渠道（粘滞选路）",
     "Priority": "优先级",
     "Priority (Default)": "优先级（默认）",

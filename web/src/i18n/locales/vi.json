@@ -1,8 +1,5 @@
 {
   "translation": {
-    "Primary marketplace": "Chợ plugin chính",
-    "Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.": "Khi cài đặt, tên plugin, phiên bản và mã ngẫu nhiên của cổng này được gửi đến chợ plugin để thống kê lượt cài đặt.",
-    "Backup marketplace": "Chợ plugin dự phòng",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
@@ -1044,6 +1041,7 @@
     "Backup code must be in format XXXX-XXXX": "Mã dự phòng phải có định dạng XXXX-XXXX",
     "Backup codes regenerated successfully": "Mã dự phòng đã được tạo lại thành công",
     "Backup codes remaining: {{count}}": "Mã dự phòng còn lại: {{count}}",
+    "Backup marketplace": "Chợ plugin dự phòng",
     "Backup option": "Phương án dự phòng",
     "Backup site ({{site}})": "Trang dự phòng ({{site}})",
     "Backups": "Bản sao lưu",
@@ -4027,6 +4025,7 @@
     "Installed v{{from}} → marketplace v{{to}}": "Đã cài v{{from}} → chợ v{{to}}",
     "Installed v{{installed}} not listed": "Đã cài v{{installed}}, nguồn không có",
     "Installed version is not listed by this source": "Nguồn này không có phiên bản đã cài đặt",
+    "Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.": "Khi cài đặt, khóa plugin, phiên bản và mã ngẫu nhiên của cổng này được gửi đến chợ plugin để thống kê lượt cài đặt.",
     "Installing...": "Đang cài đặt…",
     "Instance": "Phiên bản",
     "Instances": "Phiên bản",
@@ -6148,6 +6147,7 @@
     "Primary gateway only": "Chỉ cổng chính",
     "Primary Model": "Mô hình chính",
     "Primary Passkey domain": "Tên miền chính",
+    "Primary marketplace": "Chợ plugin chính",
     "Prioritize reusing the last successful channel based on keys extracted from request context (sticky routing)": "Ưu tiên sử dụng lại kênh thành công gần nhất dựa trên các khóa trích xuất từ ngữ cảnh yêu cầu (định tuyến dính)",
     "Priority": "Ưu tiên",
     "Priority (Default)": "Ưu tiên (Mặc định)",

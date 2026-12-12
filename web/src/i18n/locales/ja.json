@@ -1,8 +1,5 @@
 {
   "translation": {
-    "Primary marketplace": "メインのプラグインマーケット",
-    "Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.": "インストール時、プラグイン名、バージョン、このゲートウェイのランダムな識別子が、インストール数を集計するためプラグインマーケットに送信されます。",
-    "Backup marketplace": "予備のプラグインマーケット",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
@@ -1044,6 +1041,7 @@
     "Backup code must be in format XXXX-XXXX": "バックアップコードはXXXX-XXXX形式で入力してください",
     "Backup codes regenerated successfully": "バックアップコードが正常に再生成されました",
     "Backup codes remaining: {{count}}": "残りのバックアップコード: {{count}}",
+    "Backup marketplace": "予備のプラグインマーケット",
     "Backup option": "予備の方法",
     "Backup site ({{site}})": "予備サイト（{{site}}）",
     "Backups": "バックアップ",
@@ -4027,6 +4025,7 @@
     "Installed v{{from}} → marketplace v{{to}}": "インストール済み v{{from}} → マーケット v{{to}}",
     "Installed v{{installed}} not listed": "導入済み v{{installed}} は未掲載",
     "Installed version is not listed by this source": "インストール済みのバージョンはこのソースに掲載されていません",
+    "Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.": "インストール時、プラグインキー、バージョン、このゲートウェイのランダムな識別子が、インストール数を集計するためプラグインマーケットに送信されます。",
     "Installing...": "インストール中…",
     "Instance": "インスタンス",
     "Instances": "インスタンス",
@@ -6148,6 +6147,7 @@
     "Primary gateway only": "メインのみ",
     "Primary Model": "プライマリモデル",
     "Primary Passkey domain": "メインドメイン",
+    "Primary marketplace": "メインのプラグインマーケット",
     "Prioritize reusing the last successful channel based on keys extracted from request context (sticky routing)": "リクエストコンテキストから抽出したキーに基づいて、前回成功したチャネルを優先的に再利用します（スティッキールーティング）",
     "Priority": "優先度",
     "Priority (Default)": "優先度 (デフォルト)",

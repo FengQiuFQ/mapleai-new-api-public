@@ -299,7 +299,7 @@ export function MarketplaceUpdatesDialog(
             {sourceKind === 'community' && (
               <p>
                 {t(
-                  'Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.'
+                  'Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.'
                 )}
               </p>
             )}

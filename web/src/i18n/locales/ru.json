@@ -1,8 +1,5 @@
 {
   "translation": {
-    "Primary marketplace": "Основной каталог",
-    "Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.": "При установке в каталог плагинов передаются название плагина, его версия и случайный идентификатор шлюза для подсчёта установок.",
-    "Backup marketplace": "Резервный каталог",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
@@ -1044,6 +1041,7 @@
     "Backup code must be in format XXXX-XXXX": "Резервный код должен быть в формате XXXX-XXXX",
     "Backup codes regenerated successfully": "Резервные коды успешно перегенерированы",
     "Backup codes remaining: {{count}}": "Осталось резервных кодов: {{count}}",
+    "Backup marketplace": "Резервный каталог",
     "Backup option": "Запасной вариант",
     "Backup site ({{site}})": "Резервный сайт ({{site}})",
     "Backups": "Резервные копии",
@@ -4027,6 +4025,7 @@
     "Installed v{{from}} → marketplace v{{to}}": "Установлено v{{from}} → магазин v{{to}}",
     "Installed v{{installed}} not listed": "v{{installed}} установлена, нет в источнике",
     "Installed version is not listed by this source": "Установленной версии нет в этом источнике",
+    "Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.": "При установке в каталог плагинов передаются ключ плагина, его версия и случайный идентификатор шлюза для подсчёта установок.",
     "Installing...": "Установка…",
     "Instance": "Экземпляр",
     "Instances": "Экземпляры",
@@ -6148,6 +6147,7 @@
     "Primary gateway only": "Только основной шлюз",
     "Primary Model": "Основная модель",
     "Primary Passkey domain": "Основной домен",
+    "Primary marketplace": "Основной каталог",
     "Prioritize reusing the last successful channel based on keys extracted from request context (sticky routing)": "Приоритет повторного использования последнего успешного канала на основе ключей из контекста запроса (липкая маршрутизация)",
     "Priority": "Приоритет",
     "Priority (Default)": "Приоритет (По умолчанию)",

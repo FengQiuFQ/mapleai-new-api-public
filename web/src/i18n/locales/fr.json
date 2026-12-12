@@ -1,8 +1,5 @@
 {
   "translation": {
-    "Primary marketplace": "Catalogue principal",
-    "Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.": "L’installation transmet le nom du plugin, sa version et un identifiant aléatoire de cette passerelle au catalogue de plugins pour compter les installations.",
-    "Backup marketplace": "Catalogue de secours",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
@@ -1044,6 +1041,7 @@
     "Backup code must be in format XXXX-XXXX": "Le code de sauvegarde doit être au format XXXX-XXXX",
     "Backup codes regenerated successfully": "Codes de sauvegarde régénérés avec succès",
     "Backup codes remaining: {{count}}": "Codes de secours restants : {{count}}",
+    "Backup marketplace": "Catalogue de secours",
     "Backup option": "Autre option",
     "Backup site ({{site}})": "Site de secours ({{site}})",
     "Backups": "Sauvegardes",
@@ -4027,6 +4025,7 @@
     "Installed v{{from}} → marketplace v{{to}}": "Installé v{{from}} → marché v{{to}}",
     "Installed v{{installed}} not listed": "v{{installed}} installée, absente de cette source",
     "Installed version is not listed by this source": "La version installée n’est pas proposée par cette source",
+    "Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.": "L’installation transmet la clé du plugin, sa version et un identifiant aléatoire de cette passerelle au catalogue de plugins pour compter les installations.",
     "Installing...": "Installation…",
     "Instance": "Instance",
     "Instances": "Instances",
@@ -6148,6 +6147,7 @@
     "Primary gateway only": "Passerelle principale seule",
     "Primary Model": "Modèle principal",
     "Primary Passkey domain": "Domaine principal",
+    "Primary marketplace": "Catalogue principal",
     "Prioritize reusing the last successful channel based on keys extracted from request context (sticky routing)": "Priorise la réutilisation du dernier canal ayant réussi, basé sur les clés extraites du contexte de la requête (routage persistant)",
     "Priority": "Priorité",
     "Priority (Default)": "Priorité (Par défaut)",

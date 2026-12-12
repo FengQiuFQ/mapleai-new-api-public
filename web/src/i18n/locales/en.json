@@ -1,8 +1,5 @@
 {
   "translation": {
-    "Primary marketplace": "Primary marketplace",
-    "Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.": "Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.",
-    "Backup marketplace": "Backup marketplace",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
@@ -1044,6 +1041,7 @@
     "Backup code must be in format XXXX-XXXX": "Backup code must be in format XXXX-XXXX",
     "Backup codes regenerated successfully": "Backup codes regenerated successfully",
     "Backup codes remaining: {{count}}": "Backup codes remaining: {{count}}",
+    "Backup marketplace": "Backup marketplace",
     "Backup option": "Backup option",
     "Backup site ({{site}})": "Backup site ({{site}})",
     "Backups": "Backups",
@@ -4027,6 +4025,7 @@
     "Installed v{{from}} → marketplace v{{to}}": "Installed v{{from}} → marketplace v{{to}}",
     "Installed v{{installed}} not listed": "Installed v{{installed}} not listed",
     "Installed version is not listed by this source": "Installed version is not listed by this source",
+    "Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.": "Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.",
     "Installing...": "Installing...",
     "Instance": "Instance",
     "Instances": "Instances",
@@ -6148,6 +6147,7 @@
     "Primary gateway only": "Primary gateway only",
     "Primary Model": "Primary Model",
     "Primary Passkey domain": "Primary Passkey domain",
+    "Primary marketplace": "Primary marketplace",
     "Prioritize reusing the last successful channel based on keys extracted from request context (sticky routing)": "Prioritize reusing the last successful channel based on keys extracted from request context (sticky routing)",
     "Priority": "Priority",
     "Priority (Default)": "Priority (Default)",

@@ -1,8 +1,5 @@
 {
   "translation": {
-    "Primary marketplace": "主要外掛市場",
-    "Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.": "安裝時會把外掛名稱、版本號和本閘道的隨機編號傳送給外掛市場，用於統計安裝量。",
-    "Backup marketplace": "備用外掛市場",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
@@ -1044,6 +1041,7 @@
     "Backup code must be in format XXXX-XXXX": "備用代碼必須為 XXXX-XXXX 格式",
     "Backup codes regenerated successfully": "備用代碼重新生成成功",
     "Backup codes remaining: {{count}}": "剩餘備用代碼：{{count}}",
+    "Backup marketplace": "備用外掛市場",
     "Backup option": "備用方式",
     "Backup site ({{site}})": "備用站（{{site}}）",
     "Backups": "備份",
@@ -4027,6 +4025,7 @@
     "Installed v{{from}} → marketplace v{{to}}": "已安裝 v{{from}} → 市集 v{{to}}",
     "Installed v{{installed}} not listed": "已裝 v{{installed}}，該來源未收錄",
     "Installed version is not listed by this source": "該來源未列出已安裝的版本",
+    "Installing sends the plugin key, its version and a random gateway ID to the plugin marketplace to count installs.": "安裝時會把外掛識別碼、版本號和本閘道的隨機編號傳送給外掛市場，用於統計安裝量。",
     "Installing...": "正在安裝…",
     "Instance": "實例",
     "Instances": "實例",
@@ -6148,6 +6147,7 @@
     "Primary gateway only": "僅主介面",
     "Primary Model": "主模型",
     "Primary Passkey domain": "主要網域",
+    "Primary marketplace": "主要外掛市場",
     "Prioritize reusing the last successful channel based on keys extracted from request context (sticky routing)": "基於請求上下文提取的 Key，優先複用上一次成功的渠道（粘滯選路）",
     "Priority": "優先級",
     "Priority (Default)": "優先級（預設）",

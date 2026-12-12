@@ -303,6 +303,10 @@ function HumanCheckRound(props: { request: RequestContext }) {
 /** Public isolated entry: no Router, app session, password or token-store imports. */
 export function AppHumanCheckPage(props: { search?: string }) {
   const { t } = useTranslation()
+  const title = `MapleAI · ${t('Human verification')}`
+  useEffect(() => {
+    document.title = title
+  }, [title])
   const request = requestContext(props.search ?? location.search)
   if (!request || !bridgeAvailable()) {
     return (
