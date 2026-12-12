@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { requireServerSuccess } from '@/lib/server-error-message'
 
-import { getApiKeys } from '../api'
+import { getApiKeyModels, getApiKeys } from '../api'
 import type { ApiKey } from '../types'
 
 /** The guide must include keys past the first management page. */
@@ -43,6 +43,22 @@ export function isGuideTextModel(model: string): boolean {
   return !/(?:embedding|rerank|whisper|tts|dall-e|(^|[-_/.])(?:image|audio|speech|transcribe|sora|veo|flux|sdxl|stable-diffusion|midjourney)(?:[-_/.]|$))/i.test(
     model
   )
+}
+
+function isModelId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$/.test(value)
+  )
+}
+
+export async function previewKeyModels(
+  id: number,
+  signal?: AbortSignal
+): Promise<string[]> {
+  const { data } = requireServerSuccess(await getApiKeyModels(id, signal))
+  if (!Array.isArray(data)) throw new Error('Invalid model preview response')
+  return [...new Set(data.filter(isModelId))]
 }
 
 /** Read-only model discovery using the selected API key's actual permissions. */
@@ -81,9 +97,7 @@ export async function discoverKeyModels(
         ) {
           return []
         }
-        return /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$/.test(row.id)
-          ? [row.id]
-          : []
+        return isModelId(row.id) ? [row.id] : []
       })
     ),
   ]

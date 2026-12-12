@@ -56,6 +56,7 @@ import {
   discoverKeyModels,
   getGuideApiKeys,
   isGuideTextModel,
+  previewKeyModels,
 } from '@/features/keys/lib/key-models'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
@@ -170,13 +171,22 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
       origin,
       modelInput.current.generation,
     ],
-    queryFn: ({ signal }) => discoverKeyModels(origin, secret, signal),
-    enabled: secret !== '',
+    queryFn: async ({ signal }) => {
+      if (keyId == null) return []
+      return secret
+        ? discoverKeyModels(origin, secret, signal)
+        : previewKeyModels(keyId, signal)
+    },
+    enabled: keyId != null,
     staleTime: 0,
     gcTime: 0,
     retry: false,
   })
   const models = (modelsQuery.data ?? []).filter(isGuideTextModel)
+  let modelPlaceholder = t('Select a model')
+  if (modelsQuery.isLoading) modelPlaceholder = t('Loading...')
+  else if (modelsQuery.isError) modelPlaceholder = t('Failed to load models')
+  else if (models.length === 0) modelPlaceholder = t('No models available')
   const model =
     (selectedModel && models.includes(selectedModel) ? selectedModel : null) ||
     pickDefaultModel(props.agent, models) ||
@@ -281,7 +291,8 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
             options={models.map((name) => ({ value: name, label: name }))}
             value={model === MODEL_PLACEHOLDER ? null : model}
             onValueChange={(value) => setSelectedModel(value)}
-            placeholder={t('Select a model')}
+            disabled={models.length === 0}
+            placeholder={modelPlaceholder}
           />
           {modelsQuery.isError && (
             <Button

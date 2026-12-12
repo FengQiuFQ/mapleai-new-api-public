@@ -230,19 +230,69 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func ListModels(c *gin.Context, modelType int) {
+func visibleModelNames(userID int, ownerGroups []string, tokenModelLimit map[string]bool) []string {
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
-	if !acceptUnsetRatioModel {
-		userId := c.GetInt("id")
-		if userId > 0 {
-			userSettings, _ := model.GetUserSetting(userId, false)
-			if userSettings.AcceptUnsetRatioModel {
-				acceptUnsetRatioModel = true
-			}
+	if !acceptUnsetRatioModel && userID > 0 {
+		userSettings, _ := model.GetUserSetting(userID, false)
+		acceptUnsetRatioModel = userSettings.AcceptUnsetRatioModel
+	}
+	names := make([]string, 0)
+	for _, name := range service.GetGroupsEnabledModels(ownerGroups) {
+		if tokenModelLimit != nil && !tokenModelLimit[name] && !tokenModelLimit[ratio_setting.RoutingMatchModelName(name)] {
+			continue
+		}
+		if acceptUnsetRatioModel || helper.HasModelBillingConfig(name) {
+			names = append(names, name)
 		}
 	}
+	return names
+}
 
-	userModelNames := make([]string, 0)
+// The guide only needs a catalog. It must not claim a credential or spend quota.
+func previewTokenModels(c *gin.Context, token *model.Token) {
+	user, err := model.GetUserCache(token.UserId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if user.SubsiteID != token.SubsiteID || user.Status != common.UserStatusEnabled || token.Status != common.TokenStatusEnabled ||
+		(token.ExpiredTime != -1 && token.ExpiredTime < common.GetTimestamp()) || (!token.UnlimitedQuota && token.RemainQuota <= 0) {
+		common.ApiError(c, service.ErrVerificationForbidden)
+		return
+	}
+	routes := []string{user.Group}
+	switch token.Group {
+	case "auto":
+		if !service.GroupInUserUsableGroups(user.Group, "auto") {
+			common.ApiSuccess(c, []string{})
+			return
+		}
+		custom, err := token.GetAutoGroups()
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if len(custom) > 0 {
+			routes = service.FilterRequestTokenAutoGroups(c, user.Group, custom)
+		} else {
+			routes = service.GetRequestAutoGroups(c, user.Group)
+		}
+	case "": // Inherit only the account's routing group.
+	default:
+		if !service.IsRequestSelectableGroup(c, user.Group, token.Group) || !ratio_setting.ContainsGroupRatio(token.Group) {
+			common.ApiSuccess(c, []string{})
+			return
+		}
+		routes = []string{token.Group}
+	}
+	var limits map[string]bool
+	if token.ModelLimitsEnabled {
+		limits = token.GetModelLimitsMap()
+	}
+	common.ApiSuccess(c, visibleModelNames(token.UserId, service.FilterPubliclyVisibleGroups(token.SubsiteID, routes), limits))
+}
+
+func ListModels(c *gin.Context, modelType int) {
 	groups, err := getModelListGroups(c)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
@@ -263,19 +313,7 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	models := service.GetGroupsEnabledModels(ownerGroups)
-	for _, modelName := range models {
-		if modelLimitEnable {
-			matchingName := ratio_setting.RoutingMatchModelName(modelName)
-			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
-				continue
-			}
-		}
-		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
-			continue
-		}
-		userModelNames = append(userModelNames, modelName)
-	}
+	userModelNames := visibleModelNames(c.GetInt("id"), ownerGroups, tokenModelLimit)
 
 	ownerByModel := map[string]string{}
 	if len(ownerGroups) > 0 {

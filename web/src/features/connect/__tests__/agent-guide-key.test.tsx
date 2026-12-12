@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -43,6 +44,8 @@ await i18n.init({
   initAsync: false,
 })
 let client: QueryClient | undefined
+let preview: string[] | null
+let keys: (typeof token)[]
 
 function signIn(id = 1, subsiteID = 0) {
   useAuthStore.getState().auth.setBundle({
@@ -65,9 +68,20 @@ function signIn(id = 1, subsiteID = 0) {
 
 beforeEach(() => {
   signIn()
+  keys = [token]
+  preview = ['gpt-allowed', 'text-embedding-v3', 'invalid\nmodel']
   vi.spyOn(api, 'get').mockImplementation(async (path) => {
+    if (path === '/api/token/7?view=models') {
+      if (preview === null) throw new Error('preview failed')
+      return { data: { success: true, data: preview } }
+    }
+    if (path === '/api/token/8?view=models') {
+      return { data: { success: true, data: ['gpt-second'] } }
+    }
     if (path.startsWith('/api/token/?')) {
-      return { data: { success: true, data: { items: [token], total: 1 } } }
+      return {
+        data: { success: true, data: { items: keys, total: keys.length } },
+      }
     }
     if (path === '/api/token/7') return { data: { success: true, data: token } }
     if (path === '/api/verify/methods') {
@@ -171,6 +185,58 @@ async function unlock() {
   fireEvent.click(dialog.getByRole('button', { name: 'Verify' }))
   await screen.findByRole('button', { name: 'Copy API key' })
 }
+
+test('lists only eligible text models for a locked key without reading its secret', async () => {
+  renderGuide()
+  const picker = await screen.findByRole('combobox', { name: 'Model' })
+  await waitFor(() => expect(picker).toHaveValue('gpt-allowed'))
+  await userEvent.setup().click(picker)
+  expect(
+    await screen.findByRole('option', { name: 'gpt-allowed' })
+  ).toBeVisible()
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+  expect(api.post).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('switching locked keys replaces the model list without requesting a credential', async () => {
+  keys.push({ ...token, id: 8, name: 'Second key' })
+  const user = userEvent.setup()
+  renderGuide()
+  const picker = await screen.findByRole('combobox', { name: 'Model' })
+  await waitFor(() => expect(picker).toHaveValue('gpt-allowed'))
+  await user.click(screen.getByRole('combobox', { name: 'API key' }))
+  await user.click(await screen.findByRole('option', { name: 'Second key' }))
+  await waitFor(() => expect(picker).toHaveValue('gpt-second'))
+  expect(api.post).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('shows a genuine empty catalog separately from a loading failure', async () => {
+  preview = []
+  renderGuide()
+  expect(
+    await screen.findByPlaceholderText('No models available')
+  ).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+})
+
+test('can retry a failed preview without unlocking', async () => {
+  preview = null
+  renderGuide()
+  expect(
+    await screen.findByPlaceholderText('Failed to load models')
+  ).toBeDisabled()
+  preview = ['gpt-retry']
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
+      'gpt-retry'
+    )
+  )
+  expect(api.post).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
 
 test('loads only masked metadata until the user explicitly unlocks the selected key', async () => {
   renderGuide()

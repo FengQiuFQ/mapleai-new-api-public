@@ -246,6 +246,14 @@ export async function getApiKey(id: number): Promise<ApiResponse<ApiKey>> {
   return res.data
 }
 
+export async function getApiKeyModels(
+  id: number,
+  signal?: AbortSignal
+): Promise<ApiResponse<string[]>> {
+  const res = await api.get(`/api/token/${id}?view=models`, { signal })
+  return res.data
+}
+
 // Get the current user's global Auto order and the per-token selection limit.
 export async function getTokenAutoGroups(): Promise<
   ApiResponse<TokenAutoGroupsConfig>
