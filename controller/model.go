@@ -230,14 +230,18 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func visibleModelNames(userID int, ownerGroups []string, tokenModelLimit map[string]bool) []string {
+func visibleModelNames(userID int, ownerGroups []string, tokenModelLimit map[string]bool) ([]string, error) {
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
 	if !acceptUnsetRatioModel && userID > 0 {
 		userSettings, _ := model.GetUserSetting(userID, false)
 		acceptUnsetRatioModel = userSettings.AcceptUnsetRatioModel
 	}
+	models, err := service.GetGroupsEnabledModels(ownerGroups)
+	if err != nil {
+		return nil, err
+	}
 	names := make([]string, 0)
-	for _, name := range service.GetGroupsEnabledModels(ownerGroups) {
+	for _, name := range models {
 		if tokenModelLimit != nil && !tokenModelLimit[name] && !tokenModelLimit[ratio_setting.RoutingMatchModelName(name)] {
 			continue
 		}
@@ -245,7 +249,7 @@ func visibleModelNames(userID int, ownerGroups []string, tokenModelLimit map[str
 			names = append(names, name)
 		}
 	}
-	return names
+	return names, nil
 }
 
 // The guide only needs a catalog. It must not claim a credential or spend quota.
@@ -289,7 +293,12 @@ func previewTokenModels(c *gin.Context, token *model.Token) {
 	if token.ModelLimitsEnabled {
 		limits = token.GetModelLimitsMap()
 	}
-	common.ApiSuccess(c, visibleModelNames(token.UserId, service.FilterPubliclyVisibleGroups(token.SubsiteID, routes), limits))
+	names, err := visibleModelNames(token.UserId, service.FilterPubliclyVisibleGroups(token.SubsiteID, routes), limits)
+	if err != nil {
+		common.ApiErrorT(c, "Failed to load enabled models")
+		return
+	}
+	common.ApiSuccess(c, names)
 }
 
 func ListModels(c *gin.Context, modelType int) {
@@ -313,7 +322,11 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	userModelNames := visibleModelNames(c.GetInt("id"), ownerGroups, tokenModelLimit)
+	userModelNames, err := visibleModelNames(c.GetInt("id"), ownerGroups, tokenModelLimit)
+	if err != nil {
+		common.ApiErrorT(c, "Failed to load enabled models")
+		return
+	}
 
 	ownerByModel := map[string]string{}
 	if len(ownerGroups) > 0 {

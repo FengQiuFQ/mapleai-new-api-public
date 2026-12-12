@@ -511,6 +511,14 @@ func TestGuideKeyModelPreview(t *testing.T) {
 	key.SubsiteID, key.TeamID = 0, 4
 	require.NoError(t, db.Save(&key).Error)
 	require.False(t, preview(42).Success)
+
+	key.TeamID, key.Group, key.ModelLimitsEnabled = 0, "", false
+	require.NoError(t, db.Save(&key).Error)
+	require.NoError(t, db.Where("1 = 1").Delete(&model.Ability{}).Error)
+	require.Equal(t, userModelsResponse{true, []string{}}, preview(42))
+
+	require.NoError(t, db.Migrator().DropTable(&model.Ability{}))
+	require.Equal(t, userModelsResponse{false, nil}, preview(42))
 }
 
 func TestListModelsIncludesTieredBillingModel(t *testing.T) {
