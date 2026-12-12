@@ -139,18 +139,22 @@ func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
 }
 
 // GetGroupsEnabledModels 按 groups 顺序获取各分组启用的模型并去重
-func GetGroupsEnabledModels(groups []string) []string {
+func GetGroupsEnabledModels(groups []string) ([]string, error) {
 	seen := make(map[string]struct{})
 	models := make([]string, 0)
 	for _, group := range groups {
-		for _, modelName := range model.GetGroupEnabledModels(group) {
+		groupModels, err := model.GetGroupEnabledModels(group)
+		if err != nil {
+			return nil, err
+		}
+		for _, modelName := range groupModels {
 			if _, ok := seen[modelName]; !ok {
 				seen[modelName] = struct{}{}
 				models = append(models, modelName)
 			}
 		}
 	}
-	return models
+	return models, nil
 }
 
 // GetUserGroupRatio 获取用户使用某个分组的倍率

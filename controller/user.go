@@ -716,10 +716,15 @@ func GetUserModels(c *gin.Context) {
 		}
 	}
 	groupsToQuery = service.FilterPubliclyVisibleGroups(user.SubsiteID, groupsToQuery)
+	models, err := service.GetGroupsEnabledModels(groupsToQuery)
+	if err != nil {
+		common.ApiErrorT(c, "Failed to load models")
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    service.GetGroupsEnabledModels(groupsToQuery),
+		"data":    models,
 	})
 }
 

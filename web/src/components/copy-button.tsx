@@ -30,7 +30,7 @@ import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { cn } from '@/lib/utils'
 
 interface CopyButtonProps {
-  value: string
+  value: string | (() => Promise<string | null>)
   disabled?: boolean
   children?: ReactNode
   className?: string
@@ -56,7 +56,8 @@ export function CopyButton({
 }: CopyButtonProps) {
   const { t } = useTranslation()
   const { copiedText, copyToClipboard } = useCopyToClipboard({ notify: false })
-  const isCopied = copiedText === value
+  const isCopied =
+    typeof value === 'string' ? copiedText === value : copiedText !== null
   const resolvedTooltip = tooltip ?? t('Copy to clipboard')
   const resolvedSuccessTooltip = successTooltip ?? t('Copied!')
   const resolvedAriaLabel = ariaLabel ?? resolvedTooltip
@@ -68,7 +69,10 @@ export function CopyButton({
       variant={variant}
       size={size}
       className={cn('shrink-0', className)}
-      onClick={() => copyToClipboard(value)}
+      onClick={async () => {
+        const text = typeof value === 'string' ? value : await value()
+        if (text !== null) await copyToClipboard(text)
+      }}
       aria-label={isCopied ? copiedAriaLabel : resolvedAriaLabel}
     >
       {isCopied ? (

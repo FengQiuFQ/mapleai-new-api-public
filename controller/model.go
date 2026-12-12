@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -230,26 +231,34 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func visibleModelNames(userID int, ownerGroups []string, tokenModelLimit map[string]bool) []string {
+func visibleModelNames(userID int, ownerGroups []string, tokenModelLimit map[string]bool) ([]string, error) {
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
 	if !acceptUnsetRatioModel && userID > 0 {
 		userSettings, _ := model.GetUserSetting(userID, false)
 		acceptUnsetRatioModel = userSettings.AcceptUnsetRatioModel
 	}
-	names := make([]string, 0)
-	for _, name := range service.GetGroupsEnabledModels(ownerGroups) {
-		if tokenModelLimit != nil && !tokenModelLimit[name] && !tokenModelLimit[ratio_setting.RoutingMatchModelName(name)] {
+	models, err := service.GetGroupsEnabledModels(ownerGroups)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(models))
+	for _, name := range models {
+		if tokenModelLimit != nil && !middleware.TokenModelLimitAllows(tokenModelLimit, name) {
 			continue
 		}
 		if acceptUnsetRatioModel || helper.HasModelBillingConfig(name) {
 			names = append(names, name)
 		}
 	}
-	return names
+	return names, nil
 }
 
 // The guide only needs a catalog. It must not claim a credential or spend quota.
 func previewTokenModels(c *gin.Context, token *model.Token) {
+	if c.GetBool("use_access_token") && !service.AccessTokenScopeGranted(c.GetStringSlice("access_token_scopes"), "profile:read") {
+		common.ApiError(c, service.ErrVerificationForbidden)
+		return
+	}
 	user, err := model.GetUserCache(token.UserId)
 	if err != nil {
 		common.ApiError(c, err)
@@ -289,7 +298,12 @@ func previewTokenModels(c *gin.Context, token *model.Token) {
 	if token.ModelLimitsEnabled {
 		limits = token.GetModelLimitsMap()
 	}
-	common.ApiSuccess(c, visibleModelNames(token.UserId, service.FilterPubliclyVisibleGroups(token.SubsiteID, routes), limits))
+	names, err := visibleModelNames(token.UserId, service.FilterPubliclyVisibleGroups(token.SubsiteID, routes), limits)
+	if err != nil {
+		common.ApiErrorT(c, "Failed to load models")
+		return
+	}
+	common.ApiSuccess(c, names)
 }
 
 func ListModels(c *gin.Context, modelType int) {
@@ -313,7 +327,11 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	userModelNames := visibleModelNames(c.GetInt("id"), ownerGroups, tokenModelLimit)
+	userModelNames, err := visibleModelNames(c.GetInt("id"), ownerGroups, tokenModelLimit)
+	if err != nil {
+		common.ApiErrorT(c, "Failed to load models")
+		return
+	}
 
 	ownerByModel := map[string]string{}
 	if len(ownerGroups) > 0 {

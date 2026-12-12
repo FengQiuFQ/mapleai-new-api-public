@@ -32,6 +32,7 @@ type SnippetTabsProps = {
    * button copies these while the masked `snippets` stay on screen.
    */
   copySnippets?: readonly ConnectSnippet[]
+  resolveCopy?: (id: string) => Promise<string | null>
   copyDisabled?: boolean
   'aria-label': string
 }
@@ -48,6 +49,7 @@ export function SnippetTabs(props: SnippetTabsProps) {
   const copyValue =
     props.copySnippets?.find((snippet) => snippet.id === current.id)?.code ??
     current.code
+  const { resolveCopy } = props
   const label = current.translateLabel ? t(current.label) : current.label
 
   return (
@@ -81,7 +83,8 @@ export function SnippetTabs(props: SnippetTabsProps) {
         showToolbar
       >
         <CopyButton
-          value={copyValue}
+          key={current.id}
+          value={resolveCopy ? () => resolveCopy(current.id) : copyValue}
           disabled={props.copyDisabled}
           tooltip={t('Copy code')}
           aria-label={t('Copy code')}
