@@ -461,6 +461,100 @@ func TestGetUserModelsExpandsAutoGroupsInConfiguredOrder(t *testing.T) {
 	assert.Equal(t, "zz-default-model", models[2])
 }
 
+func TestGuideKeyModelPreview(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env == "" {
+				testGuideKeyModelPreview(t, setupModelListControllerTestDB(t))
+				return
+			}
+			dsn := os.Getenv(dialect.env)
+			if dsn == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			testGuideKeyModelPreview(t, modelManagementDB(t, dialect.kind, dsn))
+		})
+	}
+}
+
+func testGuideKeyModelPreview(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	withSelfUseModeEnabled(t)
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP","auto":"Auto"}`))
+	require.NoError(t, db.AutoMigrate(&model.Token{}, &model.TeamToken{}))
+	require.NoError(t, db.Create(&model.User{Id: 42, Username: "guide-owner", Status: common.UserStatusEnabled, Group: "default"}).Error)
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Group: "default", Model: "gpt-inherited", ChannelId: 1, Enabled: true},
+		{Group: "vip", Model: "gpt-allowed", ChannelId: 2, Enabled: true},
+		{Group: "vip", Model: "gpt-restricted", ChannelId: 2, Enabled: true},
+		{Group: "vip", Model: constant.DeepSeekSearchModel, ChannelId: 2, Enabled: true},
+		{Group: "vip", Model: constant.DeepSeekToolsSearchModel, ChannelId: 2, Enabled: true},
+	}).Error)
+	key := model.Token{Id: 7, UserId: 42, Key: "masked-test-only", Status: common.TokenStatusEnabled, UnlimitedQuota: true, ExpiredTime: -1, Group: "vip", ModelLimitsEnabled: true, ModelLimits: "gpt-allowed,gpt-inherited"}
+	require.NoError(t, db.Create(&key).Error)
+	preview := func(owner int, scopes ...string) userModelsResponse {
+		t.Helper()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/token/7?view=models", nil)
+		c.Set("id", owner)
+		if scopes != nil {
+			c.Set("use_access_token", true)
+			c.Set("access_token_scopes", scopes)
+		}
+		c.Params = gin.Params{{Key: "id", Value: "7"}}
+		GetToken(c)
+		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		require.NotContains(t, w.Body.String(), `"key"`)
+		require.NotContains(t, w.Body.String(), key.Key)
+		var result userModelsResponse
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &result))
+		return result
+	}
+	require.Equal(t, userModelsResponse{true, []string{"gpt-allowed"}}, preview(42))
+	require.False(t, preview(43).Success)
+	require.False(t, preview(42, "api_key:read").Success)
+	require.True(t, preview(42, "api_key:read", "profile:read").Success)
+	key.Group = ""
+	require.NoError(t, db.Save(&key).Error)
+	require.Equal(t, []string{"gpt-inherited"}, preview(42).Data)
+	key.Group = "auto"
+	require.NoError(t, key.SetAutoGroups([]string{"vip"}))
+	require.NoError(t, db.Save(&key).Error)
+	require.Equal(t, []string{"gpt-allowed"}, preview(42).Data)
+	searchAliases := []string{constant.DeepSeekSearchModel, constant.DeepSeekToolsSearchModel}
+	for _, alias := range searchAliases {
+		key.ModelLimits = alias
+		require.NoError(t, db.Save(&key).Error)
+		result := preview(42)
+		require.True(t, result.Success)
+		require.ElementsMatch(t, searchAliases, result.Data)
+	}
+	key.ModelLimits = ""
+	require.NoError(t, db.Save(&key).Error)
+	require.Equal(t, userModelsResponse{true, []string{}}, preview(42))
+	key.ModelLimits = "gpt-unassigned"
+	require.NoError(t, db.Save(&key).Error)
+	require.Equal(t, userModelsResponse{true, []string{}}, preview(42))
+	key.Status = common.TokenStatusDisabled
+	require.NoError(t, db.Save(&key).Error)
+	require.False(t, preview(42).Success)
+	key.Status, key.SubsiteID = common.TokenStatusEnabled, 9
+	require.NoError(t, db.Save(&key).Error)
+	require.False(t, preview(42).Success)
+	key.SubsiteID, key.TeamID = 0, 4
+	require.NoError(t, db.Save(&key).Error)
+	require.False(t, preview(42).Success)
+	key.TeamID, key.Group, key.ModelLimitsEnabled = 0, "", false
+	require.NoError(t, db.Save(&key).Error)
+	require.NoError(t, db.Where("1 = 1").Delete(&model.Ability{}).Error)
+	require.Equal(t, userModelsResponse{true, []string{}}, preview(42))
+
+	require.NoError(t, db.Migrator().DropTable(&model.Ability{}))
+	require.Equal(t, userModelsResponse{false, nil}, preview(42))
+}
+
 func TestListModelsIncludesTieredBillingModel(t *testing.T) {
 	withSelfUseModeDisabled(t)
 	withTieredBillingConfig(t, map[string]string{

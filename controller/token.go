@@ -260,6 +260,7 @@ func SearchTokens(c *gin.Context) {
 }
 
 func GetToken(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	id, err := strconv.Atoi(c.Param("id"))
 	userId := c.GetInt("id")
 	if err != nil {
@@ -269,6 +270,10 @@ func GetToken(c *gin.Context) {
 	token, err := personalTokenForManagement(c, id, userId)
 	if err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if c.Query("view") == "models" {
+		previewTokenModels(c, token)
 		return
 	}
 	if err := model.TokenSecretMetadata([]*model.Token{token}); err != nil {

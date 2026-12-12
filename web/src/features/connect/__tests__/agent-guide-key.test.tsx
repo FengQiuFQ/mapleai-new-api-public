@@ -8,17 +8,21 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import { TooltipProvider } from '@/components/ui/tooltip'
+import * as chatLinks from '@/features/chat/lib/chat-links'
 import { apiKeySchema } from '@/features/keys/types'
 import { api } from '@/lib/api'
+import * as clipboard from '@/lib/copy-to-clipboard'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { ConnectAgentGuide } from '../components/agent-guide'
-import { CONNECT_AGENTS } from '../lib/agents'
+import * as agents from '../lib/agents'
 
 const RAW = 'guide-fixture-0123456789abcdef'
 const token = apiKeySchema.parse({
@@ -43,6 +47,9 @@ await i18n.init({
   initAsync: false,
 })
 let client: QueryClient | undefined
+let preview: string[] | null
+let previewPending: Promise<void> | undefined
+let keys: (typeof token)[]
 
 function signIn(id = 1, subsiteID = 0) {
   useAuthStore.getState().auth.setBundle({
@@ -65,9 +72,22 @@ function signIn(id = 1, subsiteID = 0) {
 
 beforeEach(() => {
   signIn()
+  keys = [token]
+  previewPending = undefined
+  preview = ['gpt-allowed', 'text-embedding-v3', 'invalid\nmodel']
   vi.spyOn(api, 'get').mockImplementation(async (path) => {
+    if (path === '/api/token/7?view=models') {
+      await previewPending
+      if (preview === null) throw new Error('preview failed')
+      return { data: { success: true, data: preview } }
+    }
+    if (path === '/api/token/8?view=models') {
+      return { data: { success: true, data: ['gpt-second'] } }
+    }
     if (path.startsWith('/api/token/?')) {
-      return { data: { success: true, data: { items: [token], total: 1 } } }
+      return {
+        data: { success: true, data: { items: keys, total: keys.length } },
+      }
     }
     if (path === '/api/token/7') return { data: { success: true, data: token } }
     if (path === '/api/verify/methods') {
@@ -142,22 +162,23 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-function renderGuide() {
+function renderGuide(full = false, agentId = 'codex') {
+  const agent = agents.findConnectAgent(agentId)
+  if (!agent) throw new Error(`Missing test agent ${agentId}`)
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(STATUS_QUERY_KEY, { system_name: 'Fixture' })
   return render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
-        <ConnectAgentGuide agent={CONNECT_AGENTS[0]} keysOnly />
+        <TooltipProvider>
+          <ConnectAgentGuide agent={agent} publicView keysOnly={!full} />
+        </TooltipProvider>
       </I18nextProvider>
     </QueryClientProvider>
   )
 }
 
-async function unlock() {
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Unlock selected key' })
-  )
+async function verifyClaim() {
   fireEvent.click(
     await screen.findByRole('button', { name: 'Claim existing key once' })
   )
@@ -169,32 +190,235 @@ async function unlock() {
     { target: { value: 'fixture-password' } }
   )
   fireEvent.click(dialog.getByRole('button', { name: 'Verify' }))
-  await screen.findByRole('button', { name: 'Copy API key' })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 
-test('loads only masked metadata until the user explicitly unlocks the selected key', async () => {
+async function showKey() {
+  await loadedModel()
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Show key in snippets' })
+  )
+  await verifyClaim()
+  await screen.findByText(`sk-${RAW}`)
+}
+
+async function loadedModel() {
+  const picker = await screen.findByRole('combobox', { name: 'Model' })
+  await waitFor(() => expect(picker).toHaveValue('gpt-allowed'))
+  return picker
+}
+
+test('lists only eligible text models without a separate unlock action or reading a secret', async () => {
   renderGuide()
-  expect(
-    await screen.findByRole('button', { name: 'Unlock selected key' })
-  ).toBeEnabled()
-  expect(api.post).not.toHaveBeenCalled()
-  expect(fetch).not.toHaveBeenCalled()
+  const picker = await screen.findByRole('combobox', { name: 'Model' })
+  await waitFor(() => expect(picker).toHaveValue('gpt-allowed'))
+  expect(screen.queryByText('Unlock selected key')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(
     screen.getByRole('button', { name: 'Show key in snippets' })
-  ).toBeDisabled()
+  ).toBeEnabled()
+  await userEvent.setup().click(picker)
+  expect(
+    await screen.findByRole('option', { name: 'gpt-allowed' })
+  ).toBeVisible()
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+  expect(api.post).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
 })
 
-test('preserves guide model discovery and copying after the complete verified claim flow', async () => {
+test('switching keys replaces the model list without requesting a credential', async () => {
+  keys.push({ ...token, id: 8, name: 'Second key' })
+  const user = userEvent.setup()
   renderGuide()
-  await unlock()
+  const picker = await screen.findByRole('combobox', { name: 'Model' })
+  await waitFor(() => expect(picker).toHaveValue('gpt-allowed'))
+  await user.click(screen.getByRole('combobox', { name: 'API key' }))
+  await user.click(await screen.findByRole('option', { name: 'Second key' }))
+  await waitFor(() => expect(picker).toHaveValue('gpt-second'))
+  expect(api.post).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('keeps the picker disabled while a cancellable preview loads and supports scoped model names', async () => {
+  let finishPreview!: () => void
+  previewPending = new Promise<void>((resolve) => {
+    finishPreview = resolve
+  })
+  preview = [
+    '@org/text-model',
+    '@org/text-model',
+    'bad model',
+    'bad\u0000model',
+    'bad\nmodel',
+    'bad-model\n',
+    '模'.repeat(86),
+    '',
+  ]
+  renderGuide()
+  expect(await screen.findByPlaceholderText('Loading...')).toBeDisabled()
+  expect(api.get).toHaveBeenCalledWith(
+    '/api/token/7?view=models',
+    expect.objectContaining({
+      disableDuplicate: true,
+      signal: expect.any(AbortSignal),
+    })
+  )
+  finishPreview()
+  const picker = screen.getByRole('combobox', { name: 'Model' })
+  await waitFor(() => expect(picker).toHaveValue('@org/text-model'))
+  expect(picker).toBeEnabled()
+  await userEvent.setup().click(picker)
+  expect(await screen.findAllByRole('option')).toHaveLength(1)
+  expect(api.post).not.toHaveBeenCalled()
+})
+
+test('shows a genuine empty catalog separately from a loading failure', async () => {
+  preview = []
+  renderGuide()
+  expect(
+    await screen.findByPlaceholderText('No models available')
+  ).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+})
+
+test('can retry a failed preview without unlocking', async () => {
+  preview = null
+  renderGuide()
+  expect(
+    await screen.findByPlaceholderText('Failed to load models')
+  ).toBeDisabled()
+  preview = ['gpt-retry']
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      expect.any(URL),
-      expect.objectContaining({
-        headers: { Authorization: `Bearer sk-${RAW}` },
-      })
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
+      'gpt-retry'
     )
   )
+  expect(api.post).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('copies Codex config without a credential, then requests it only for auth.json', async () => {
+  const copy = vi.spyOn(clipboard, 'copyToClipboard').mockResolvedValue(true)
+  renderGuide(true)
+  await loadedModel()
+  expect(screen.queryByText('Unlock selected key')).toBeNull()
+  expect(
+    screen.getByRole('button', { name: 'Import to CC Switch' })
+  ).toBeEnabled()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Copy code' })[1])
+  await waitFor(() =>
+    expect(copy).toHaveBeenCalledWith(expect.stringContaining('gpt-allowed'))
+  )
+  expect(api.post).not.toHaveBeenCalled()
+  expect(api.get).not.toHaveBeenCalledWith('/api/token/7')
+  await userEvent
+    .setup()
+    .click(screen.getByRole('tab', { name: '~/.codex/auth.json' }))
+  fireEvent.click(screen.getAllByRole('button', { name: 'Copy code' })[1])
+  await verifyClaim()
+  await waitFor(() =>
+    expect(copy).toHaveBeenLastCalledWith(
+      JSON.stringify({ OPENAI_API_KEY: `sk-${RAW}` }, null, 2)
+    )
+  )
+  expect(copy).toHaveBeenCalledTimes(2)
+  expect(document.body.textContent).not.toContain(RAW)
+  expect(document.querySelector('a[href^="ccswitch:"]')).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('cancelled credential actions do not copy placeholders or start an import', async () => {
+  const buildLink = vi.spyOn(agents, 'buildCcSwitchImportUrl')
+  const copy = vi.spyOn(clipboard, 'copyToClipboard').mockResolvedValue(true)
+  const user = userEvent.setup()
+  renderGuide(true)
+  await loadedModel()
+  await user.click(screen.getByRole('tab', { name: '~/.codex/auth.json' }))
+  for (const action of [
+    screen.getAllByRole('button', { name: 'Copy code' })[1],
+    screen.getByRole('button', { name: 'Import to CC Switch' }),
+  ]) {
+    await user.click(action)
+    await screen.findByRole('button', { name: 'Claim existing key once' })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+  expect(copy).not.toHaveBeenCalled()
+  expect(buildLink).not.toHaveBeenCalled()
+  expect(api.post).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
+    'gpt-allowed'
+  )
+})
+
+test.each([
+  ['codex', 'Import to CC Switch'],
+  ['cherry-studio', 'Import to Cherry Studio'],
+])(
+  'builds a %s import only after the user requests it and verifies',
+  async (id, label) => {
+    const cc = vi
+      .spyOn(agents, 'buildCcSwitchImportUrl')
+      .mockReturnValue('#cc-test')
+    const cherry = vi
+      .spyOn(chatLinks, 'resolveChatUrl')
+      .mockReturnValue('#cherry-test')
+    renderGuide(true, id)
+    await loadedModel()
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(cc).not.toHaveBeenCalled()
+    expect(cherry).not.toHaveBeenCalled()
+    await verifyClaim()
+    if (id === 'codex') {
+      expect(cc).toHaveBeenCalledWith(
+        'codex',
+        expect.objectContaining({ apiKey: `sk-${RAW}`, model: 'gpt-allowed' })
+      )
+      expect(cherry).not.toHaveBeenCalled()
+    } else {
+      expect(cherry).toHaveBeenCalledWith(
+        expect.objectContaining({ apiKey: `sk-${RAW}` })
+      )
+      expect(cc).not.toHaveBeenCalled()
+    }
+    expect(document.body.innerHTML).not.toContain(RAW)
+    expect(fetch).not.toHaveBeenCalled()
+  }
+)
+
+test('switching away and back leaves the previous key masked', async () => {
+  keys.push({ ...token, id: 8, name: 'Second key' })
+  const user = userEvent.setup()
+  renderGuide()
+  await showKey()
+  for (const keyName of ['Second key', 'Guide key']) {
+    await user.click(screen.getByRole('combobox', { name: 'API key' }))
+    await user.click(await screen.findByRole('option', { name: keyName }))
+    expect(document.body.textContent).not.toContain(RAW)
+    expect(
+      screen.getByRole('button', { name: 'Show key in snippets' })
+    ).toBeEnabled()
+  }
+  await loadedModel()
+  expect(api.post).toHaveBeenCalledTimes(3)
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('explicit reveal retains the selected model and never uses plaintext for discovery', async () => {
+  preview = ['gpt-allowed', 'gpt-other']
+  renderGuide()
+  const user = userEvent.setup()
+  await user.click(await loadedModel())
+  await user.click(await screen.findByRole('option', { name: 'gpt-other' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show key in snippets' }))
+  await verifyClaim()
+  await screen.findByText(`sk-${RAW}`)
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
+    'gpt-other'
+  )
+  expect(fetch).not.toHaveBeenCalled()
   expect(api.post).toHaveBeenCalledWith(
     '/api/token/7/key',
     '{}',
@@ -203,9 +427,9 @@ test('preserves guide model discovery and copying after the complete verified cl
       singleUseAuthorization: true,
     })
   )
-  expect(
-    screen.getByRole('button', { name: 'Show key in snippets' })
-  ).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Copy API key' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Hide key in snippets' }))
+  expect(document.body.textContent).not.toContain(RAW)
   expect(
     JSON.stringify(
       client
@@ -217,27 +441,27 @@ test('preserves guide model discovery and copying after the complete verified cl
   expect(window.location.href).not.toContain(RAW)
 })
 
-test('clears the unlocked guide key when the account changes', async () => {
+test('clears the displayed guide key when the account changes', async () => {
   renderGuide()
-  await unlock()
+  await showKey()
   act(() => signIn(2))
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Copy API key' })).toBeNull()
   )
   expect(
-    await screen.findByRole('button', { name: 'Unlock selected key' })
+    await screen.findByRole('button', { name: 'Show key in snippets' })
   ).toBeEnabled()
 })
 
-test('a same-account tenant switch retires unlocked guide plaintext', async () => {
+test('a same-account tenant switch retires guide plaintext', async () => {
   renderGuide()
-  await unlock()
+  await showKey()
   act(() => signIn(1, 7))
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Copy API key' })).toBeNull()
   )
   expect(
-    await screen.findByRole('button', { name: 'Unlock selected key' })
+    await screen.findByRole('button', { name: 'Show key in snippets' })
   ).toBeEnabled()
   expect(
     JSON.stringify(

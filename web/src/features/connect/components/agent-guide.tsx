@@ -30,6 +30,7 @@ import {
   Children,
   isValidElement,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -50,12 +51,15 @@ import {
   useApiKeys,
 } from '@/features/keys/components/api-keys-provider'
 import { API_KEY_STATUS } from '@/features/keys/constants'
-import { useKeyActorScope } from '@/features/keys/hooks/use-key-actor-scope'
+import {
+  keyActorScope,
+  useKeyActorScope,
+} from '@/features/keys/hooks/use-key-actor-scope'
 import { getApiKeyDisplayStatus } from '@/features/keys/lib/api-key-status'
 import {
-  discoverKeyModels,
   getGuideApiKeys,
   isGuideTextModel,
+  previewKeyModels,
 } from '@/features/keys/lib/key-models'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
@@ -129,7 +133,7 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
   const { systemName } = useSystemConfig()
   const [selectedKeyId, setSelectedKeyId] = useState<number | null>(null)
   const [selectedModel, setSelectedModel] = useState<string | null>(null)
-  const [revealed, setRevealed] = useState(false)
+  const [revealedKeyId, setRevealedKeyId] = useState<number | null>(null)
   const userId = useAuthStore((state) => state.auth.user?.id)
   const apiKeys = useApiKeys()
   const actorScope = useKeyActorScope()
@@ -137,6 +141,8 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
   const keysQuery = useQuery({
     queryKey: ['connect', 'keys', actorScope, apiKeys.refreshTrigger],
     queryFn: ({ signal }) => getGuideApiKeys(signal),
+    placeholderData: (data, previous) =>
+      previous?.queryKey[2] === actorScope ? data : undefined,
     enabled: userId != null,
   })
 
@@ -148,51 +154,102 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
     : (keys[0]?.id ?? null)
 
   const secret = keyId == null ? '' : (apiKeys.resolvedKeys[keyId] ?? '')
-  const modelInput = useRef({ secret, generation: 0 })
-  if (modelInput.current.secret !== secret) {
-    modelInput.current = {
-      secret,
-      generation: modelInput.current.generation + 1,
-    }
-  }
+  const revealed = Boolean(secret) && keyId === revealedKeyId
+  const resolving = keyId != null && Boolean(apiKeys.loadingKeys[keyId])
   useEffect(() => {
-    setRevealed(false)
-  }, [keyId, secret])
+    if (!revealed) setRevealedKeyId(null)
+  }, [revealed])
 
   const origin = resolveApiOrigin(status, window.location.origin)
   const modelsQuery = useQuery({
-    queryKey: [
-      'connect',
-      'models',
-      actorScope,
-      keyId,
-      props.agent.protocol,
-      origin,
-      modelInput.current.generation,
-    ],
-    queryFn: ({ signal }) => discoverKeyModels(origin, secret, signal),
-    enabled: secret !== '',
+    queryKey: ['connect', 'models', actorScope, keyId],
+    queryFn: async ({ signal }) =>
+      keyId == null ? [] : previewKeyModels(keyId, signal),
+    enabled: keyId != null,
     staleTime: 0,
     gcTime: 0,
     retry: false,
   })
   const models = (modelsQuery.data ?? []).filter(isGuideTextModel)
+  let modelPlaceholder = t('Select a model')
+  if (modelsQuery.isLoading) modelPlaceholder = t('Loading...')
+  else if (modelsQuery.isError) modelPlaceholder = t('Failed to load models')
+  else if (models.length === 0) modelPlaceholder = t('No models available')
   const model =
     (selectedModel && models.includes(selectedModel) ? selectedModel : null) ||
     pickDefaultModel(props.agent, models) ||
     MODEL_PLACEHOLDER
-  const copyContext: ConnectContext = {
+  const context: ConnectContext = {
     origin,
-    apiKey: secret || API_KEY_PLACEHOLDER,
+    apiKey: API_KEY_PLACEHOLDER,
     model,
     siteName: systemName,
   }
   const displayContext: ConnectContext = {
-    ...copyContext,
-    apiKey: secret && !revealed ? maskApiKey(secret) : copyContext.apiKey,
+    ...context,
+    apiKey: (revealed ? secret : maskApiKey(secret)) || context.apiKey,
   }
 
   const agent = props.agent
+  const actionVersion = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      actionVersion.current++
+    },
+    [actorScope, keyId, model, agent.id, origin, systemName]
+  )
+
+  async function resolveSelectedKey() {
+    if (keyId == null || resolving) return null
+    const version = actionVersion.current
+    const value = await apiKeys.resolveRealKey(keyId)
+    if (
+      version !== actionVersion.current ||
+      keyActorScope(useAuthStore.getState().auth) !== actorScope
+    ) {
+      return null
+    }
+    return value
+  }
+
+  const configDisabled =
+    keyId == null ||
+    resolving ||
+    !modelsQuery.isSuccess ||
+    modelsQuery.isFetching ||
+    model === MODEL_PLACEHOLDER
+  async function resolveConfig(id: string) {
+    if (configDisabled) return null
+    const template = agent
+      .configure(context)
+      .find((item) => item.id === id)?.code
+    if (!template?.includes(API_KEY_PLACEHOLDER)) return template ?? null
+    const apiKey = await resolveSelectedKey()
+    if (!apiKey) return null
+    return (
+      agent.configure({ ...context, apiKey }).find((item) => item.id === id)
+        ?.code ?? null
+    )
+  }
+
+  async function importConfig(target: 'cc-switch' | 'cherry') {
+    if (configDisabled) return
+    const apiKey = await resolveSelectedKey()
+    if (!apiKey) return
+    if (target === 'cc-switch' && agent.ccSwitchApp) {
+      window.location.assign(
+        buildCcSwitchImportUrl(agent.ccSwitchApp, { ...context, apiKey })
+      )
+    } else if (target === 'cherry' && agent.cherryImport) {
+      const url = resolveChatUrl({
+        template: CHERRY_STUDIO_IMPORT_TEMPLATE,
+        apiKey,
+        serverAddress: origin,
+      })
+      if (url) window.location.assign(url)
+    }
+  }
+
   const hasOneClick =
     !props.mobile && Boolean(agent.ccSwitchApp || agent.cherryImport)
   let stepIndex = 0
@@ -231,6 +288,7 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
           <div className='flex items-center gap-1.5'>
             <Combobox
               id='connect-key'
+              disabled={resolving}
               className='min-w-0 flex-1'
               options={keys.map((key) => ({
                 value: String(key.id),
@@ -241,7 +299,7 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
                 if (value) {
                   setSelectedKeyId(Number(value))
                   setSelectedModel(null)
-                  setRevealed(false)
+                  setRevealedKeyId(null)
                 }
               }}
               placeholder={t('Select a key')}
@@ -251,28 +309,18 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
               variant='outline'
               size='icon'
               aria-pressed={revealed}
-              disabled={!secret}
+              disabled={keyId == null || resolving}
               aria-label={
                 revealed ? t('Hide key in snippets') : t('Show key in snippets')
               }
-              onClick={() => setRevealed((value) => !value)}
+              onClick={async () => {
+                if (revealed) setRevealedKeyId(null)
+                else if (await resolveSelectedKey()) setRevealedKeyId(keyId)
+              }}
             >
               {revealed ? <EyeOff /> : <Eye />}
             </Button>
           </div>
-          {!secret && (
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              disabled={keyId == null || Boolean(apiKeys.loadingKeys[keyId])}
-              onClick={() => {
-                if (keyId != null) void apiKeys.resolveRealKey(keyId)
-              }}
-            >
-              {t('Unlock selected key')}
-            </Button>
-          )}
         </div>
         <div className='min-w-0 space-y-1.5'>
           <Label htmlFor='connect-model'>{t('Model')}</Label>
@@ -281,7 +329,8 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
             options={models.map((name) => ({ value: name, label: name }))}
             value={model === MODEL_PLACEHOLDER ? null : model}
             onValueChange={(value) => setSelectedModel(value)}
-            placeholder={t('Select a model')}
+            disabled={resolving || models.length === 0}
+            placeholder={modelPlaceholder}
           />
           {modelsQuery.isError && (
             <Button
@@ -297,22 +346,23 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
     )
   }
 
+  const keyPreview = secret && (
+    <div className='mt-3 flex min-w-0 items-center gap-2'>
+      <code className='text-muted-foreground min-w-0 font-mono text-xs break-all'>
+        {revealed ? secret : maskApiKey(secret)}
+      </code>
+      <CopyButton
+        value={secret}
+        tooltip={t('Copy API key')}
+        aria-label={t('Copy API key')}
+      />
+    </div>
+  )
   if (props.keysOnly) {
     return (
       <section className='space-y-3 rounded-xl border p-4'>
         {keyField}
-        {secret && (
-          <div className='flex min-w-0 items-center gap-2'>
-            <code className='text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs'>
-              {maskApiKey(secret)}
-            </code>
-            <CopyButton
-              value={secret}
-              tooltip={t('Copy API key')}
-              aria-label={t('Copy API key')}
-            />
-          </div>
-        )}
+        {keyPreview}
       </section>
     )
   }
@@ -364,18 +414,7 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
             )}
           >
             {keyField}
-            {secret && (
-              <div className='mt-3 flex items-center gap-2'>
-                <code className='text-muted-foreground min-w-0 truncate font-mono text-xs'>
-                  {maskApiKey(secret)}
-                </code>
-                <CopyButton
-                  value={secret}
-                  tooltip={t('Copy API key')}
-                  aria-label={t('Copy API key')}
-                />
-              </div>
-            )}
+            {keyPreview}
             <div className='bg-muted/40 mt-4 flex items-center gap-3 rounded-lg border py-1 pr-1 pl-3'>
               <span className='text-muted-foreground shrink-0 text-[11px] font-semibold tracking-[0.12em] uppercase'>
                 {t('Base URL')}
@@ -402,19 +441,8 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
               <div className='flex flex-wrap items-center gap-2'>
                 {agent.ccSwitchApp && (
                   <Button
-                    disabled={!secret || model === MODEL_PLACEHOLDER}
-                    render={
-                      <a
-                        href={
-                          secret && model !== MODEL_PLACEHOLDER
-                            ? buildCcSwitchImportUrl(
-                                agent.ccSwitchApp,
-                                copyContext
-                              )
-                            : undefined
-                        }
-                      />
-                    }
+                    disabled={configDisabled}
+                    onClick={() => void importConfig('cc-switch')}
                   >
                     <Zap />
                     {t('Import to CC Switch')}
@@ -422,20 +450,8 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
                 )}
                 {agent.cherryImport && (
                   <Button
-                    disabled={!secret || model === MODEL_PLACEHOLDER}
-                    render={
-                      <a
-                        href={
-                          secret
-                            ? resolveChatUrl({
-                                template: CHERRY_STUDIO_IMPORT_TEMPLATE,
-                                apiKey: secret,
-                                serverAddress: origin,
-                              })
-                            : undefined
-                        }
-                      />
-                    }
+                    disabled={configDisabled}
+                    onClick={() => void importConfig('cherry')}
                   >
                     <Zap />
                     {t('Import to Cherry Studio')}
@@ -475,13 +491,8 @@ function ConnectAgentGuideContent(props: ConnectAgentGuideProps) {
           >
             <SnippetTabs
               snippets={agent.configure(displayContext)}
-              copySnippets={agent.configure(copyContext)}
-              copyDisabled={
-                !secret ||
-                !modelsQuery.isSuccess ||
-                modelsQuery.isFetching ||
-                model === MODEL_PLACEHOLDER
-              }
+              resolveCopy={resolveConfig}
+              copyDisabled={configDisabled}
               aria-label={t('Configuration file')}
             />
             {agent.noteKeys.length > 0 && (

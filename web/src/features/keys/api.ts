@@ -212,7 +212,10 @@ export async function getApiKeys(
   const query = new URLSearchParams({ p: String(p), size: String(size) })
   if (status) query.set('status', status)
   if (group !== undefined) query.set('group', group)
-  const res = await api.get(`/api/token/?${query.toString()}`, { signal })
+  const res = await api.get(`/api/token/?${query.toString()}`, {
+    signal,
+    disableDuplicate: Boolean(signal),
+  })
   return res.data
 }
 
@@ -243,6 +246,17 @@ export async function searchApiKeys(
 // Get single API key by ID
 export async function getApiKey(id: number): Promise<ApiResponse<ApiKey>> {
   const res = await api.get(`/api/token/${id}`)
+  return res.data
+}
+
+export async function getApiKeyModels(
+  id: number,
+  signal?: AbortSignal
+): Promise<ApiResponse<string[]>> {
+  const res = await api.get(`/api/token/${id}?view=models`, {
+    signal,
+    disableDuplicate: true,
+  })
   return res.data
 }
 
