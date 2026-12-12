@@ -1,14 +1,17 @@
 package channel
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MoeForge/moego/regexp"
@@ -597,10 +600,32 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo, totalT
 	}
 
 	common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
+	var upstreamSent *atomic.Bool
+	if info.Billing != nil {
+		value, _ := c.Get(common.BillingUpstreamRequestSentKey)
+		upstreamSent, _ = value.(*atomic.Bool)
+		if upstreamSent == nil {
+			upstreamSent = &atomic.Bool{}
+			c.Set(common.BillingUpstreamRequestSentKey, upstreamSent)
+		}
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			WroteRequest: func(written httptrace.WroteRequestInfo) {
+				if written.Err == nil {
+					upstreamSent.Store(true)
+				}
+			},
+		}))
+	}
 	resp, err := relayClient.Do(req)
+	if upstreamSent != nil && resp != nil {
+		upstreamSent.Store(true)
+	}
 	if err != nil {
 		// A url.Error quotes the request URL, whose query may carry a
 		// credential: log its operation, the host and the cause only.
+		if errors.Is(err, context.Canceled) {
+			c.Set(common.BillingTransportCancelledKey, true)
+		}
 		reason := err.Error()
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) && urlErr.Err != nil {

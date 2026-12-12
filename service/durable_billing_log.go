@@ -22,6 +22,16 @@ type consumeLogPreparer interface {
 // Durable funding enqueues that snapshot in its financial transaction; legacy
 // funding keeps its existing direct log path.
 func SettleAndRecordConsumeLog(c *gin.Context, info *relaycommon.RelayInfo, quota int, params model.RecordConsumeLogParams) error {
+	if IsCancelledBilledRequest(c, info) {
+		if params.Other == nil {
+			params.Other = model.NewLogOther()
+		}
+		params.Other.SetAdmin("cancellation_charge", map[string]any{
+			"policy": "preconsumed_minimum", "preconsumed_quota": info.Billing.GetPreConsumedQuota(), "observed_quota": quota,
+		})
+		quota = cancelledRequestQuota(c, info, quota)
+		params.Quota = quota
+	}
 	preparer, durable := info.Billing.(consumeLogPreparer)
 	if !durable {
 		receipt, err := settleBillingWithReceipt(c, info, quota)
