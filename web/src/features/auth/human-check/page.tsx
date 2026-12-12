@@ -71,7 +71,7 @@ function bridgeAvailable(): boolean {
   )
 }
 
-function HumanCheckRound(props: { request: RequestContext }) {
+function HumanCheckRound(props: { request: RequestContext; heading: string }) {
   const { t } = useTranslation()
   const scope = props.request.scope
   const nonce = props.request.nonce
@@ -286,9 +286,7 @@ function HumanCheckRound(props: { request: RequestContext }) {
   return (
     <main className='mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 p-6'>
       <img src='/maple-logo.svg' alt='MapleAI' className='size-9 self-center' />
-      <h1 className='text-center text-lg font-semibold'>
-        {t('Human verification')}
-      </h1>
+      <h1 className='text-center text-lg font-semibold'>{props.heading}</h1>
       {verification}
       <p
         role={phase === 'error' || phase === 'expired' ? 'alert' : 'status'}
@@ -303,6 +301,10 @@ function HumanCheckRound(props: { request: RequestContext }) {
 /** Public isolated entry: no Router, app session, password or token-store imports. */
 export function AppHumanCheckPage(props: { search?: string }) {
   const { t } = useTranslation()
+  const heading = t('Human verification')
+  useEffect(() => {
+    document.title = `MapleAI · ${heading}`
+  }, [heading])
   const request = requestContext(props.search ?? location.search)
   if (!request || !bridgeAvailable()) {
     return (
@@ -321,6 +323,7 @@ export function AppHumanCheckPage(props: { search?: string }) {
     <HumanCheckRound
       key={`${request.scope}:${request.nonce}:${request.background}`}
       request={request}
+      heading={heading}
     />
   )
 }

@@ -25,6 +25,8 @@ func init() {
 var (
 	mapleIndexTitlePattern     = regexp.MustCompile(`(?s)<title>.*?</title>`)
 	mapleIndexMetaTitlePattern = regexp.MustCompile(`(?s)<meta\s+name="title"\s+content="[^"]*"\s*/?>`)
+	mapleIndexOGTitlePattern   = regexp.MustCompile(`(?s)<meta\s+property="og:title"\s+content="[^"]*"\s*/?>`)
+	mapleIndexOGSitePattern    = regexp.MustCompile(`(?s)<meta\s+property="og:site_name"\s+content="[^"]*"\s*/?>`)
 )
 
 // MapleBrandedIndex serves the HTML shell with its title set to the configured
@@ -60,6 +62,8 @@ func (b *MapleBrandedIndex) Page() []byte {
 	escaped := html.EscapeString(name)
 	page := mapleIndexTitlePattern.ReplaceAllLiteral(b.source, []byte("<title>"+escaped+"</title>"))
 	page = mapleIndexMetaTitlePattern.ReplaceAllLiteral(page, []byte(`<meta name="title" content="`+escaped+`" />`))
+	page = mapleIndexOGTitlePattern.ReplaceAllLiteral(page, []byte(`<meta property="og:title" content="`+escaped+`" />`))
+	page = mapleIndexOGSitePattern.ReplaceAllLiteral(page, []byte(`<meta property="og:site_name" content="`+escaped+`" />`))
 	b.cached.Store(&mapleBrandedPage{name: name, page: page})
 	return page
 }

@@ -16,28 +16,33 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { type SVGProps } from 'react'
+import type { SVGProps } from 'react'
 
+import {
+  MAPLE_LEAF_PATH,
+  MAPLE_LEAF_STROKE,
+  MAPLE_LEAF_VIEWBOX,
+} from '@/components/maple/maple-leaf'
 import { cn } from '@/lib/utils'
 
 export function Logo({ className, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg
-      id='newapi-logo'
-      viewBox='0 0 24 24'
+      id='mapleai-logo'
+      viewBox={MAPLE_LEAF_VIEWBOX}
       xmlns='http://www.w3.org/2000/svg'
       height='24'
       width='24'
-      fill='none'
+      fill='currentColor'
       stroke='currentColor'
-      strokeWidth='2'
+      strokeWidth={MAPLE_LEAF_STROKE}
       strokeLinecap='round'
       strokeLinejoin='round'
       className={cn('size-6', className)}
       {...props}
     >
-      <title>New API</title>
-      <path d='M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3' />
+      <title>MapleAI</title>
+      <path d={MAPLE_LEAF_PATH} />
     </svg>
   )
 }

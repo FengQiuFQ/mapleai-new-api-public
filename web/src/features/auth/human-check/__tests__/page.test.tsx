@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { act, render, screen, waitFor } from '@testing-library/react'
+import i18n from 'i18next'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -87,6 +88,31 @@ afterEach(() => {
 })
 
 describe('embedded app human verification', () => {
+  it('updates the browser title and heading together when the language changes', async () => {
+    i18n.addResourceBundle('zh', 'translation', {
+      'Human verification': '人机验证',
+    })
+    const originalTitle = document.title
+    const view = render(<AppHumanCheckPage search={query} />)
+    try {
+      expect(screen.getByRole('heading')).toHaveTextContent(
+        'Human verification'
+      )
+      expect(document.title).toBe('MapleAI · Human verification')
+
+      await act(async () => {
+        await i18n.changeLanguage('zh')
+      })
+      expect(screen.getByRole('heading')).toHaveTextContent('人机验证')
+      expect(document.title).toBe('MapleAI · 人机验证')
+    } finally {
+      view.unmount()
+      await i18n.changeLanguage('en')
+      i18n.removeResourceBundle('zh', 'translation')
+      document.title = originalTitle
+    }
+  })
+
   it.each(['login', 'checkin'])(
     'runs background Turnstile for %s and reports only a real interaction request once',
     async (scope) => {

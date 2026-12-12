@@ -1000,7 +1000,9 @@ test('a community plugin names its author and what it can reach, and says what i
   ).toBeVisible()
   expect(screen.getByText('The requests and replies it handles')).toBeVisible()
   expect(
-    screen.getByText(/random ID of this gateway to newapi\.ai/)
+    screen.getByText(
+      /plugin key, its version and a random gateway ID to the plugin marketplace/
+    )
   ).toBeVisible()
   expect(
     screen.queryByText(/Plugins can access channel credentials/)
@@ -1012,7 +1014,9 @@ test('a third-party source shows what the plugin can reach but reports no instal
   expect(
     await screen.findByText('Other addresses: api.foo.example, cdn.foo.example')
   ).toBeVisible()
-  expect(screen.queryByText(/newapi\.ai/)).not.toBeInTheDocument()
+  expect(
+    screen.queryByText(/random gateway ID to the plugin marketplace/)
+  ).not.toBeInTheDocument()
 })
 
 test('an official plugin keeps the short credentials notice', async () => {
