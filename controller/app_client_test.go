@@ -281,6 +281,7 @@ func TestAppClientTokenHTTPIdempotencyPolicyAndIsolation(t *testing.T) {
 			assert.Equal(t, test.code, result.Code)
 			assert.Equal(t, first.Data.ID, result.Data.ID)
 			assert.Empty(t, result.Data.Key)
+			assert.Empty(t, result.Data.RecoveryID)
 		})
 	}
 	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", first.Data.ID).Updates(map[string]any{"status": 1, "unlimited_quota": true}).Error)
@@ -361,6 +362,160 @@ func TestAppClientTokenHTTPIdempotencyPolicyAndIsolation(t *testing.T) {
 	response = securityEnrollmentRequest("POST", "/api/app/token/ensure", body, "", identity, ensure)
 	require.Equal(t, http.StatusConflict, response.Code)
 	require.NotContains(t, response.Body.String(), raw)
+}
+
+func TestAppClientTokenRecovery(t *testing.T) {
+	for _, test := range []struct {
+		name, group, code                    string
+		rotate, moved, deleted, requireProof bool
+	}{
+		{"deleted auto", "auto", "token_deleted", false, false, true, false},
+		{"rotated then deleted", "vip", "token_deleted", true, false, true, true},
+		{"rotated", "default", "token_credential_changed", true, false, false, false},
+		{"moved", "default", "token_credential_changed", false, true, false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			user, identity := setupAppClientTest(t)
+			ensure := func(c *gin.Context) { c.Set("group", user.Group); EnsureAppClientToken(c) }
+			type responseBody struct {
+				Code string                     `json:"code"`
+				Data model.AppClientTokenResult `json:"data"`
+			}
+			post := func(body, proof string, expected int) responseBody {
+				t.Helper()
+				resp := securityEnrollmentRequest("POST", "/api/app/token/ensure", body, proof, identity, ensure)
+				require.Equal(t, expected, resp.Code)
+				var result responseBody
+				require.NoError(t, common.Unmarshal(resp.Body.Bytes(), &result))
+				if expected != http.StatusOK {
+					require.Empty(t, result.Data.Key)
+				}
+				return result
+			}
+			body := fmt.Sprintf(`{"device_id":"same-phone","name":"Phone","group":%q}`, test.group)
+			initial := post(body, "", http.StatusOK).Data
+			require.True(t, initial.Created)
+			original, err := model.GetTokenById(initial.ID)
+			require.NoError(t, err)
+			if test.rotate {
+				newRaw, err := common.GenerateKey()
+				require.NoError(t, err)
+				original, err = model.RotateTokenCredentialForIssuance(t.Context(), &model.TokenCreateAuthorization{Identity: identity}, initial.ID, original.CredentialVersion, newRaw)
+				require.NoError(t, err)
+			}
+			if test.moved {
+				require.NoError(t, model.DB.Model(original).Update("group", "vip").Error)
+			}
+			if test.deleted {
+				require.NoError(t, original.Delete())
+			}
+			version := int64(0)
+			if test.requireProof {
+				resp := securityEnrollmentRequest("PUT", "/api/token/verification", `{"mode":"on","expected_version":0}`, "", identity, UpdateTokenCreateVerification)
+				require.Equal(t, http.StatusOK, resp.Code)
+				version++
+			}
+			problem := post(body, "", http.StatusConflict)
+			require.Equal(t, test.code, problem.Code)
+			require.Regexp(t, `^[0-9a-f]{64}$`, problem.Data.RecoveryID)
+			rebuild := strings.TrimSuffix(body, "}") + `,"recovery_id":"` + problem.Data.RecoveryID + `"}`
+			assert.Equal(t, "SECURITY_PROOF_REQUIRED", post(rebuild, "", http.StatusForbidden).Code)
+			proofFor := func(payload string) string {
+				return issueSecurityEnrollmentProof(t, identity, service.TokenCreateOperation("create", nil, version, []byte(payload)), "password")
+			}
+			post(rebuild, proofFor(body), http.StatusForbidden)
+			wrongDevice := strings.Replace(rebuild, "same-phone", "other-phone", 1)
+			assert.Equal(t, "token_recovery_stale", post(wrongDevice, proofFor(wrongDevice), http.StatusConflict).Code)
+			if test.moved {
+				prior := operation_setting.GetMaxUserTokens()
+				t.Cleanup(func() { operation_setting.GetTokenSetting().MaxUserTokens = prior })
+				operation_setting.GetTokenSetting().MaxUserTokens = 2
+				assert.Equal(t, "token_limit_reached", post(rebuild, proofFor(rebuild), http.StatusConflict).Code)
+				operation_setting.GetTokenSetting().MaxUserTokens = prior
+			}
+			proof := proofFor(rebuild)
+			post(" "+rebuild, proof, http.StatusForbidden)
+			fresh := post(rebuild, proof, http.StatusOK).Data
+			require.True(t, fresh.Created)
+			assert.NotEqual(t, initial.ID, fresh.ID)
+			assert.Equal(t, test.group, fresh.Group)
+			assert.NotEmpty(t, fresh.Key)
+			assert.NotEqual(t, initial.Key, fresh.Key)
+			assert.Empty(t, fresh.RecoveryID)
+			post(rebuild, proof, http.StatusForbidden)
+			assert.Equal(t, "token_recovery_stale", post(rebuild, proofFor(rebuild), http.StatusConflict).Code)
+			reused := post(body, proofFor(body), http.StatusOK).Data
+			assert.False(t, reused.Created)
+			assert.Equal(t, fresh.ID, reused.ID)
+			assert.Equal(t, fresh.Key, reused.Key)
+			var audits []model.AuditLog
+			require.NoError(t, model.LOG_DB.Where("action = ?", "app.token.ensure").Find(&audits).Error)
+			auditJSON, err := common.Marshal(audits)
+			require.NoError(t, err)
+			assert.Contains(t, string(auditJSON), fmt.Sprintf(`"replaced_id":%d`, initial.ID))
+			assert.NotContains(t, string(auditJSON), problem.Data.RecoveryID)
+			assert.NotContains(t, string(auditJSON), fresh.Key)
+			var old model.Token
+			require.NoError(t, model.DB.Unscoped().First(&old, initial.ID).Error)
+			assert.Equal(t, test.deleted, old.DeletedAt.Valid)
+			assert.Equal(t, original.Group, old.Group)
+			assert.Equal(t, original.KeyHash, old.KeyHash)
+			var count int64
+			require.NoError(t, model.DB.Model(&model.AppClientToken{}).Where("user_id = ?", user.Id).Count(&count).Error)
+			assert.Equal(t, int64(1), count)
+			require.NoError(t, model.DB.Unscoped().Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&count).Error)
+			assert.Equal(t, int64(3), count, "ordinary key, old key and one replacement")
+		})
+	}
+}
+
+func TestAppClientTokenRecoveryConcurrentAndRestricted(t *testing.T) {
+	user, identity := setupAppClientTest(t)
+	ensure := func(c *gin.Context) { c.Set("group", user.Group); EnsureAppClientToken(c) }
+	const path = "/api/app/token/ensure"
+	const body = `{"device_id":"phone","name":"Phone","group":"default"}`
+	response := securityEnrollmentRequest("POST", path, body, "", identity, ensure)
+	require.Equal(t, http.StatusOK, response.Code)
+	var envelope struct {
+		Data model.AppClientTokenResult `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &envelope))
+	id := envelope.Data.ID
+	require.NotZero(t, id)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", id).Update("group", "vip").Error)
+	response = securityEnrollmentRequest("POST", path, body, "", identity, ensure)
+	require.Equal(t, http.StatusConflict, response.Code)
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &envelope))
+	require.NotEmpty(t, envelope.Data.RecoveryID)
+	recovery := strings.TrimSuffix(body, "}") + `,"recovery_id":"` + envelope.Data.RecoveryID + `"}`
+	proof := func() string {
+		return issueSecurityEnrollmentProof(t, identity, service.TokenCreateOperation("create", nil, 0, []byte(recovery)), "password")
+	}
+	for _, state := range []int{common.TokenStatusDisabled, common.TokenStatusExpired, common.TokenStatusExhausted} {
+		authorized := proof()
+		require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", id).Update("status", state).Error)
+		response = securityEnrollmentRequest("POST", path, recovery, authorized, identity, ensure)
+		require.Equal(t, http.StatusConflict, response.Code)
+		assert.NotContains(t, response.Body.String(), "recovery_id")
+		response = securityEnrollmentRequest("POST", path, body, "", identity, ensure)
+		require.Equal(t, http.StatusConflict, response.Code)
+		assert.NotContains(t, response.Body.String(), "recovery_id")
+	}
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", id).Update("status", common.TokenStatusEnabled).Error)
+	start := make(chan struct{})
+	statuses := make(chan int, 2)
+	for range 2 {
+		authorized := proof()
+		go func() {
+			<-start
+			statuses <- securityEnrollmentRequest("POST", path, recovery, authorized, identity, ensure).Code
+		}()
+	}
+	close(start)
+	assert.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, []int{<-statuses, <-statuses})
+	var count int64
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&count).Error)
+	assert.Equal(t, int64(3), count)
 }
 
 func TestAppClientUsageHTTPDatesDSTAndLogIsolation(t *testing.T) {

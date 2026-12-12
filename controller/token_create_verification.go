@@ -99,6 +99,12 @@ func RequireTokenCreateVerification(c *gin.Context, rawBody []byte) (*model.Toke
 // RequireTokenIssuanceVerification shares exactly the same preference policy
 // with single/batch rotation. Secret-envelope read/seal still has its own scope.
 func RequireTokenIssuanceVerification(c *gin.Context, action string, ids []int, rawBody []byte, credentialVersions ...int64) (*model.TokenCreateAuthorization, bool) {
+	return requireTokenIssuanceVerification(c, action, ids, rawBody, nil, credentialVersions...)
+}
+
+// An app can report a stale binding before challenging for a request which
+// would never succeed. The callback can only stop issuance, not authorize it.
+func requireTokenIssuanceVerification(c *gin.Context, action string, ids []int, rawBody []byte, beforeChallenge func() bool, credentialVersions ...int64) (*model.TokenCreateAuthorization, bool) {
 	identity, ok := tokenCreateIdentity(c)
 	if !ok {
 		return nil, false
@@ -119,7 +125,11 @@ func RequireTokenIssuanceVerification(c *gin.Context, action string, ids []int, 
 		return nil, false
 	}
 	var proof *model.AuthFlowAuthorization
-	if state.Required || strings.TrimSpace(c.GetHeader("X-Security-Proof")) != "" {
+	hasProof := strings.TrimSpace(c.GetHeader("X-Security-Proof")) != ""
+	if state.Required && !hasProof && beforeChallenge != nil && !beforeChallenge() {
+		return nil, false
+	}
+	if state.Required || hasProof {
 		proof = middleware.PrepareSecurityProof(c, operation)
 		if proof == nil {
 			return nil, false
