@@ -474,7 +474,7 @@ func updateChannelSub2APIBalance(channel *model.Channel) (float64, error) {
 func fetchChannelNewAPIBalance(ctx context.Context, channel *model.Channel) (float64, error) {
 	baseURL := strings.TrimRight(channel.GetBaseURL(), "/")
 	if baseURL == "" {
-		return 0, errors.New("Gateway channel is missing base_url")
+		return 0, errors.New("New API channel is missing base_url")
 	}
 	body, err := getBalanceResponseBody(ctx, "GET", baseURL+"/api/usage/token/", channel, GetAuthHeader(channel.Key))
 	if err != nil {
@@ -495,7 +495,7 @@ func fetchChannelNewAPIBalance(ctx context.Context, channel *model.Channel) (flo
 		return 0, err
 	}
 	if !usage.Code {
-		return 0, fmt.Errorf("Gateway usage query failed: %s", usage.Message)
+		return 0, fmt.Errorf("New API usage query failed: %s", usage.Message)
 	}
 	remaining := usage.Data.TotalAvailable
 	if usage.Data.UnlimitedQuota {
@@ -521,7 +521,7 @@ func fetchChannelNewAPIBalance(ctx context.Context, channel *model.Channel) (flo
 		return 0, err
 	}
 	if status.Data.QuotaPerUnit <= 0 {
-		return 0, errors.New("Gateway /api/status response is missing quota_per_unit")
+		return 0, errors.New("New API /api/status response is missing quota_per_unit")
 	}
 	balance := remaining / status.Data.QuotaPerUnit
 	return balance, nil
