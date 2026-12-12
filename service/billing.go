@@ -1,9 +1,12 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"sync/atomic"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -69,6 +72,58 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 	return err
 }
 
+// IsCancelledBilledRequest excludes cancellations before upstream dispatch and
+// deadlines/errors that are unrelated to the downstream request going away.
+func IsCancelledBilledRequest(c *gin.Context, info *relaycommon.RelayInfo) bool {
+	if c == nil || c.Request == nil || info == nil || info.Billing == nil {
+		return false
+	}
+	value, _ := c.Get(relaycommon.BillingUpstreamRequestSentKey)
+	sent, _ := value.(*atomic.Bool)
+	if sent == nil || !sent.Load() {
+		return false
+	}
+	if info.StreamStatus != nil {
+		if info.StreamStatus.EndReason == relaycommon.StreamEndReasonClientGone {
+			return true
+		}
+		if info.StreamStatus.IsNormalEnd() && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted) {
+			return false
+		}
+	}
+	return errors.Is(c.Request.Context().Err(), context.Canceled)
+}
+
+func cancelledRequestQuota(c *gin.Context, info *relaycommon.RelayInfo, quota int) int {
+	if quota >= 0 && IsCancelledBilledRequest(c, info) {
+		return max(quota, info.Billing.GetPreConsumedQuota())
+	}
+	return quota
+}
+
+// SettleCancelledRequestBilling converts the existing hold into a completed
+// charge when cancellation ended the request before a usage response arrived.
+// Usage already processed by a response handler settles through the same floor.
+func SettleCancelledRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) error {
+	if !IsCancelledBilledRequest(c, info) || !info.Billing.NeedsRefund() {
+		return nil
+	}
+	other := model.NewLogOther()
+	appendRequestPath(c, info, other)
+	AppendRelayLogAdminInfo(c, info, other)
+	appendBillingInfo(info, other)
+	appendRelayTiming(other, info, time.Now())
+	seconds := 0
+	if !info.StartTime.IsZero() {
+		seconds = max(0, int(time.Since(info.StartTime)/time.Second))
+	}
+	return SettleAndRecordConsumeLog(c, info, 0, model.RecordConsumeLogParams{
+		ChannelId: info.ChannelId, ModelName: info.OriginModelName,
+		TokenId: info.TokenId, TokenName: c.GetString("token_name"),
+		UseTimeSeconds: seconds, IsStream: info.IsStream, Group: info.UsingGroup, Other: other,
+	})
+}
+
 type billingSettlementReceipt struct {
 	committed bool
 	replay    bool
@@ -76,6 +131,7 @@ type billingSettlementReceipt struct {
 }
 
 func settleBillingWithReceipt(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) (billingSettlementReceipt, error) {
+	actualQuota = cancelledRequestQuota(ctx, relayInfo, actualQuota)
 	if relayInfo.Billing != nil {
 		preConsumed := relayInfo.Billing.GetPreConsumedQuota()
 		delta := actualQuota - preConsumed

@@ -2,6 +2,14 @@ package common
 
 import "github.com/gin-gonic/gin"
 
+// BillingUpstreamRequestSentKey is set by the transport after a complete
+// upstream request write. It is never populated from a client header or body.
+const BillingUpstreamRequestSentKey = "billing_upstream_request_sent"
+
+// BillingTransportCancelledKey preserves cancellation separately from the
+// sanitized API error, whose message deliberately excludes its transport cause.
+const BillingTransportCancelledKey = "billing_transport_cancelled"
+
 // BillingSettler 抽象计费会话的生命周期操作。
 // 由 service.BillingSession 实现，存储在 RelayInfo 上以避免循环引用。
 type BillingSettler interface {

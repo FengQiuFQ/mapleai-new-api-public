@@ -1,6 +1,8 @@
 package relay
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
@@ -63,6 +65,16 @@ func RefundFailedRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, api
 		return nil
 	}
 	apiErr = service.NormalizeViolationFeeError(apiErr)
+	cancelled := errors.Is(apiErr, context.Canceled) || c.GetBool(relaycommon.BillingTransportCancelledKey)
+	if info.StreamStatus != nil && info.StreamStatus.EndReason == relaycommon.StreamEndReasonClientGone {
+		cancelled = true
+	}
+	if cancelled && service.IsCancelledBilledRequest(c, info) {
+		if err := service.SettleCancelledRequestBilling(c, info); err != nil {
+			logger.LogError(c, common.LogText("error settling cancelled request billing: %s", err.Error()))
+		}
+		return apiErr
+	}
 	if info.Billing != nil {
 		info.Billing.Refund(c)
 	}

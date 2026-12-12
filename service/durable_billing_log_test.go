@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -134,6 +135,56 @@ func TestDurableFinalBillingReceiptRetainsCommittedFundingAfterTokenError(t *tes
 	require.Equal(t, billingSettlementReceipt{committed: true, charged: 80}, receipt)
 	require.False(t, session.NeedsRefund())
 	assertDurableUsageMoney(t, 920)
+}
+
+func TestCancelledRequestBillingKeepsPreConsumedFloor(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		actual, want int
+		endReason    relaycommon.StreamEndReason
+		completed    bool
+	}{
+		{"no usage received", 0, 100, "", false},
+		{"usage below reservation", 80, 100, "", false},
+		{"later usage above reservation", 180, 180, "", false},
+		{"scanner cancellation race", 80, 100, relaycommon.StreamEndReasonScannerErr, false},
+		{"client gone during stream", 80, 100, relaycommon.StreamEndReasonClientGone, false},
+		{"completed stream keeps actual price", 80, 80, relaycommon.StreamEndReasonDone, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, info, session := durableUsageFixture(t)
+			ctx, cancel := context.WithCancel(c.Request.Context())
+			c.Request = c.Request.WithContext(ctx)
+			sent := &atomic.Bool{}
+			sent.Store(true)
+			c.Set(relaycommon.BillingUpstreamRequestSentKey, sent)
+			cancel()
+			if tc.endReason != "" {
+				info.StreamStatus = relaycommon.NewStreamStatus()
+				if tc.completed {
+					info.StreamStatus.MarkCompleted()
+				}
+				info.StreamStatus.SetEndReason(tc.endReason, nil)
+			}
+			require.NoError(t, SettleAndRecordConsumeLog(c, info, tc.actual, durableUsageParams(tc.actual)))
+			require.NoError(t, session.Settle(tc.want))
+			session.Refund(c)
+			assertDurableUsageMoney(t, 1000-tc.want)
+			var receipt model.WalletRequest
+			require.NoError(t, model.DB.Where("request_id = ?", info.RequestId).First(&receipt).Error)
+			require.Equal(t, model.WalletRequestSettled, receipt.Status)
+			require.Equal(t, tc.want, receipt.Charged)
+			require.False(t, receipt.Refund)
+			for range 2 {
+				_, err := model.DeliverUsageLogOutbox(context.Background(), "cancelled-request-recovery", 10)
+				require.NoError(t, err)
+			}
+			var logs []model.Log
+			require.NoError(t, model.LOG_DB.Find(&logs).Error)
+			require.Len(t, logs, 1)
+			require.Equal(t, tc.want, logs[0].Quota)
+		})
+	}
 }
 
 func TestDurableConsumeLogSurvivesSinkFailureWithoutDoubleCharge(t *testing.T) {
