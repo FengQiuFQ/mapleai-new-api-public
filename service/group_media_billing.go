@@ -18,12 +18,8 @@ func ResolveAccountGroupRatio(userID, siteID int, userGroup, route string) hostt
 	if special, ok := ratio_setting.GetGroupGroupRatio(userGroup, route); ok {
 		price.GroupRatio, price.GroupSpecialRatio, price.HasSpecialRatio = special, special, true
 	}
-	if siteID == 0 && userGroup != "" {
-		customers := model.CurrentPricingGroups()
-		if rate := customers.Groups[customers.Members[userID]][route]; userID > 0 && rate > 0 && rate < price.GroupRatio {
-			price.GroupRatio, price.GroupSpecialRatio, price.HasSpecialRatio = rate, rate, true
-		}
-		if rate, ok := ratio_setting.GetAccountDiscount(userID, route, price.GroupRatio); ok {
+	if siteID == 0 && userID > 0 {
+		if rate := model.AccountDiscount(userID, route, price.GroupRatio); rate < price.GroupRatio {
 			price.GroupRatio, price.GroupSpecialRatio, price.HasSpecialRatio = rate, rate, true
 		}
 	}

@@ -165,6 +165,21 @@ it.each([false, true])(
   }
 )
 
+it('formats both prices in the active locale without losing small rates', async () => {
+  await renderKeysPage({
+    groups: {
+      default: { desc: 'Standard', ratio: 0.001, original_ratio: 0.004 },
+    },
+    keys: [buildKey()],
+  })
+  expect(await screen.findByText('0.004x', { selector: 'del' })).toBeVisible()
+  await act(async () => {
+    await testI18n.changeLanguage('fr')
+  })
+  expect(await screen.findByText('0,004x', { selector: 'del' })).toBeVisible()
+  expect(screen.getByText('0,001x', { selector: 'strong' })).toBeVisible()
+})
+
 it('shows the discount for an inherited user group without changing the key route', async () => {
   await renderKeysPage({
     groups: {

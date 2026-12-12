@@ -402,7 +402,7 @@ func GetAllUsers(c *gin.Context) {
 		return
 	}
 
-	applyUserPricingLabels(c, users)
+	applyUserPricingLabels(c, users, model.CurrentPricingGroups().Members)
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(users)
 
@@ -432,13 +432,14 @@ func SearchUsers(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
 		return
 	}
-	users, total, err := model.SearchUsersByPricingGroup(keyword, group, pricingGroup, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
+	members := model.CurrentPricingGroups().Members
+	users, total, err := model.SearchUsersByPricingGroup(keyword, group, pricingGroup, members, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 
-	applyUserPricingLabels(c, users)
+	applyUserPricingLabels(c, users, members)
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(users)
 	common.ApiSuccess(c, pageInfo)

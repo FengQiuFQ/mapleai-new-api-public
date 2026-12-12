@@ -263,21 +263,26 @@ export function UsersMutateDrawer({
         }))
         const seen = new Set<string>()
         let changed = rates.length !== Object.keys(pricing.rates).length
-        for (const { group, ratio } of rates) {
+        for (const [index, { group, ratio }] of rates.entries()) {
           const regular = activePricing.groups.find((g) => g.group === group)
-          const edited = pricing.rates[group] !== ratio
+          const edited =
+            !Object.hasOwn(pricing.rates, group) ||
+            pricing.rates[group] !== ratio
+          const invalidGroup = !group || seen.has(group) || (edited && !regular)
           if (
-            !group ||
-            seen.has(group) ||
+            invalidGroup ||
             !Number.isFinite(ratio) ||
             ratio <= 0 ||
             (edited && (!regular || ratio >= regular.ratio))
           ) {
-            form.setError('personal_rates', {
-              message: t(
-                'Select each group once and enter a positive multiplier below its regular rate.'
-              ),
-            })
+            form.setError(
+              `personal_rates.${index}.${invalidGroup ? 'group' : 'ratio'}`,
+              {
+                message: t(
+                  'Select each group once and enter a positive multiplier below its regular rate.'
+                ),
+              }
+            )
             return
           }
           seen.add(group)

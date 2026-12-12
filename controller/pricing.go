@@ -76,7 +76,7 @@ func GetPricing(c *gin.Context) {
 			delete(groupRatio, group)
 			continue
 		}
-		if userGroup != "" {
+		if userGroup != "" || c.GetInt("id") > 0 {
 			groupRatio[group] = service.ResolveAccountGroupRatio(c.GetInt("id"), siteID, userGroup, group).GroupRatio
 		}
 	}

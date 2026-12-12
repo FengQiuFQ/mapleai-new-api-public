@@ -105,6 +105,22 @@ func TestKeyGroupDiscountIsAccountScoped(t *testing.T) {
 	}
 }
 
+func TestKeyOriginalRateIncludesRoutingOverride(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	old := ratio_setting.GroupGroupRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(old)) })
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1}`))
+	require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(`{"default":{"vip":2},"@user:41":{"vip":1.5}}`))
+	require.NoError(t, db.Create(&model.User{Id: 41, Username: "rate-owner", Group: "default", AffCode: "own41"}).Error)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Set("id", 41)
+	GetUserGroups(c)
+	require.Contains(t, w.Body.String(), `"original_ratio":2`)
+	require.Contains(t, w.Body.String(), `"ratio":1.5`)
+}
+
 func TestPersonalRatesDatabaseMatrix(t *testing.T) {
 	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
 		t.Run(dialect.kind, func(t *testing.T) {
@@ -235,10 +251,22 @@ func TestPersonalRatesDatabaseMatrix(t *testing.T) {
 			require.NoError(t, common.Unmarshal(pricingResponse.Body.Bytes(), &prices))
 			require.Equal(t, 0.11, prices.Groups["default"])
 			require.Equal(t, 0.19, prices.Groups["vip"])
-			members, total, err := model.SearchUsersByPricingGroup("", "", "客户组", nil, nil, 0, 10)
+			members, total, err := model.SearchUsersByPricingGroup("", "", "客户组", model.CurrentPricingGroups().Members, nil, nil, 0, 10)
 			require.NoError(t, err)
 			require.EqualValues(t, 1, total)
 			require.Equal(t, 41, members[0].Id)
+			large := make(map[int]string, 33001)
+			large[41] = "large"
+			for id := 1000; id < 34000; id++ {
+				large[id] = "large"
+			}
+			for _, group := range []string{"large", "default"} {
+				page, count, err := model.SearchUsersByPricingGroup("", "", group, large, nil, nil, 0, 1)
+				require.NoError(t, err)
+				require.EqualValues(t, 1, count)
+				require.Len(t, page, 1)
+				require.Equal(t, group == "large", page[0].Id == 41)
+			}
 			require.Contains(t, change("delete", catalog(), `[]`).Body.String(), `"success":false`)
 			require.Contains(t, change("update", catalog(), `[{"group":"vip","ratio":0.17}]`).Body.String(), `"success":true`)
 			require.Equal(t, 0.17, service.ResolveAccountGroupRatio(41, 0, "vip", "vip").GroupRatio)

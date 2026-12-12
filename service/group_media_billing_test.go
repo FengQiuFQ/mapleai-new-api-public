@@ -37,7 +37,7 @@ func TestPersonalRateUsesResolvedRouteAndPreservesOtherAccounts(t *testing.T) {
 		group string
 		site  int
 		want  float64
-	}{{42, "default", 0, 0.15}, {42, "@user:41", 0, 0.15}, {41, "vip", 0, 0.11}, {41, "default", 1, 0.15}} {
+	}{{42, "default", 0, 0.15}, {42, "@user:41", 0, 0.15}, {41, "vip", 0, 0.11}, {41, "default", 1, 0.15}, {41, "", 0, 0.13}, {41, "", 1, 0.15}} {
 		req := &relaycommon.RelayInfo{UserId: row.id, UserGroup: row.group, UsingGroup: "basic", PerformanceSubsiteID: row.site}
 		assert.Equal(t, row.want, ResolveBillingGroupRatio(req, false).GroupRatio)
 	}

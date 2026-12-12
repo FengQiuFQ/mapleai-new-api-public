@@ -243,11 +243,7 @@ func LoadOptionsFromDatabase() error {
 		}
 	}
 	applyPasskeyDomainOptions(passkeyOptions)
-	pricingGroups.Store(userGroups)
-	if groupOverrides != nil {
-		return updateOptionMap(groupOverridesKey, groupOverrides.Value)
-	}
-	return nil
+	return publishUserPricing(userGroups, groupOverrides)
 }
 
 func SyncOptions(frequency int) { SyncOptionsContext(context.Background(), frequency) }

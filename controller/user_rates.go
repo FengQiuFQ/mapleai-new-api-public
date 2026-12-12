@@ -50,11 +50,10 @@ func canEditPersonalRates(c *gin.Context, user *model.User) bool {
 	return pricingAdministrator(c) && c.GetInt("id") != user.Id && user.Role == common.RoleCommonUser && user.SubsiteID == 0
 }
 
-func applyUserPricingLabels(c *gin.Context, users []*model.User) {
+func applyUserPricingLabels(c *gin.Context, users []*model.User, members map[int]string) {
 	if !pricingAdministrator(c) {
 		return
 	}
-	members := model.CurrentPricingGroups().Members
 	for _, user := range users {
 		if user.SubsiteID == 0 {
 			user.PricingGroup = members[user.Id]
@@ -75,7 +74,7 @@ func personalRateRevision(user *model.User, rates map[string]float64, pricing *m
 }
 
 func personalRateSettings(user *model.User, userGroup string) gin.H {
-	rates := ratio_setting.AccountRates(user.Id)
+	pricing, rates := model.AccountPricing(user.Id)
 	groups := make([]personalRateOption, 0)
 	for group := range service.GetUserUsableGroups(userGroup) {
 		if group == "" || group == "auto" || !ratio_setting.ContainsGroupRatio(group) {
@@ -85,7 +84,6 @@ func personalRateSettings(user *model.User, userGroup string) gin.H {
 			Base: ratio_setting.GetGroupRatio(group), Ratio: service.GetUserGroupRatio(userGroup, group)})
 	}
 	slices.SortFunc(groups, func(a, b personalRateOption) int { return strings.Compare(a.Group, b.Group) })
-	pricing := model.CurrentPricingGroups()
 	return gin.H{"revision": personalRateRevision(user, rates, pricing), "groups": groups, "rates": rates,
 		"membership": pricing.Members[user.Id], "price_groups": pricing.Groups}
 }
@@ -161,6 +159,15 @@ func GetUserPricingGroups(c *gin.Context) {
 		return
 	}
 	pricing := model.CurrentPricingGroups()
+	members, err := model.ExistingPricingGroupMembers(model.DB, pricing)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	writePricingGroups(c, pricing, members)
+}
+
+func writePricingGroups(c *gin.Context, pricing *model.UserPricingGroups, members map[int]string) {
 	channels := make([]personalRateOption, 0)
 	for _, row := range currentGroupCatalog().Groups {
 		if row.Ratio != nil && row.Value != "" {
@@ -168,11 +175,6 @@ func GetUserPricingGroups(c *gin.Context) {
 		}
 	}
 	counts := map[string]int{}
-	members, err := model.ExistingPricingGroupMembers(model.DB, pricing)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
 	for _, group := range members {
 		counts[group]++
 	}
@@ -198,20 +200,24 @@ func UpdateUserPricingGroup(c *gin.Context) {
 		return
 	}
 	audit := map[string]any{"pricing_group": edit.Name, "action": edit.Action}
+	var saved *model.UserPricingGroups
+	var members map[int]string
 	err := model.UpdateUserPricing(func(tx *gorm.DB, pricing *model.UserPricingGroups, _ map[string]map[string]float64) error {
 		old, exists := pricing.Groups[edit.Name]
 		if edit.Revision != priceRevision(pricing.Groups) {
 			return errPersonalRateConflict
 		}
+		var err error
+		members, err = model.ExistingPricingGroupMembers(tx, pricing)
+		if err != nil {
+			return err
+		}
+		saved = pricing
 		audit["rates_before"] = old
 		switch edit.Action {
 		case "delete":
 			if !exists {
 				return errPersonalRateConflict
-			}
-			members, err := model.ExistingPricingGroupMembers(tx, pricing)
-			if err != nil {
-				return err
 			}
 			for _, member := range members {
 				if member == edit.Name {
@@ -259,5 +265,5 @@ func UpdateUserPricingGroup(c *gin.Context) {
 		return
 	}
 	recordManageAuditFor(c, 0, "user.pricing_group", audit)
-	GetUserPricingGroups(c)
+	writePricingGroups(c, saved, members)
 }

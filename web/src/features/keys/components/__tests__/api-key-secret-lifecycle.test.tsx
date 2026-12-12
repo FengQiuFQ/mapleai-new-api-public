@@ -129,6 +129,15 @@ function Consumer(props: { onResolved: (key: string | null) => void }) {
       <button type='button' onClick={() => keys.manageSecret(token)}>
         Manage fixture key
       </button>
+      <button type='button' onClick={() => void keys.resolveRealKeysBatch([7])}>
+        Resolve fixture batch
+      </button>
+      <button
+        type='button'
+        onClick={() => keys.previewSecret({ ...token, id: 9 }, 'copy')}
+      >
+        Preview unrelated row
+      </button>
       <button
         type='button'
         onClick={() => void keys.resolveRealKey(7).then(props.onResolved)}
@@ -326,6 +335,36 @@ afterEach(() => {
 })
 
 describe('API key secret Provider and security dialog lifecycle', () => {
+  test('an unrelated row cannot interrupt batch metadata loading', async () => {
+    const gate = deferred<void>()
+    vi.mocked(api.get).mockImplementationOnce(async () => {
+      await gate.promise
+      return { data: { success: true, data: token } }
+    })
+    renderProvider()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Resolve fixture batch' })
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Preview unrelated row' })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Manage fixture key' }))
+    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => {
+      gate.resolve()
+    })
+    expect(
+      await screen.findByLabelText('Local sealing password', { exact: true })
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Manage fixture key' }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+  })
+
   test('closing the save form in a batch returns to the other key without extending the original display window', async () => {
     token = { ...token, has_sealed_secret: false }
     vi.useFakeTimers()

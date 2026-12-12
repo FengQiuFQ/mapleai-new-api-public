@@ -445,10 +445,10 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 }
 
 func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
-	return SearchUsersByPricingGroup(keyword, group, "", role, status, startIdx, num, sortOptions...)
+	return SearchUsersByPricingGroup(keyword, group, "", nil, role, status, startIdx, num, sortOptions...)
 }
 
-func SearchUsersByPricingGroup(keyword, group, pricingGroup string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+func SearchUsersByPricingGroup(keyword, group, pricingGroup string, members map[int]string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
 	var err error
@@ -485,17 +485,34 @@ func SearchUsersByPricingGroup(keyword, group, pricingGroup string, role *int, s
 	}
 	if pricingGroup != "" {
 		var ids []int
-		for id, name := range CurrentPricingGroups().Members {
+		for id, name := range members {
 			if pricingGroup == "default" || name == pricingGroup {
 				ids = append(ids, id)
 			}
 		}
-		if pricingGroup == "default" {
-			if len(ids) > 0 {
-				query = query.Where("id NOT IN ?", ids)
+		if len(ids) == 0 {
+			if pricingGroup != "default" {
+				query = query.Where("1 = 0")
 			}
 		} else {
-			query = query.Where("id IN ?", ids)
+			// Keep one bind parameter even for groups larger than SQLite's limit.
+			encoded, err := common.Marshal(ids)
+			if err != nil {
+				tx.Rollback()
+				return nil, 0, err
+			}
+			rows := "SELECT value FROM json_each(?)"
+			switch tx.Dialector.Name() {
+			case "postgres":
+				rows = "SELECT CAST(value AS BIGINT) FROM jsonb_array_elements_text(CAST(? AS JSONB))"
+			case "mysql":
+				rows = "SELECT uid FROM JSON_TABLE(?, '$[*]' COLUMNS(uid BIGINT PATH '$')) AS pricing_members"
+			}
+			if pricingGroup == "default" {
+				query = query.Where("id NOT IN ("+rows+")", string(encoded))
+			} else {
+				query = query.Where("id IN ("+rows+")", string(encoded))
+			}
 		}
 	}
 	if role != nil {

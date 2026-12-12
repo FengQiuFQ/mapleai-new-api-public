@@ -26,6 +26,39 @@ type UserPricingGroups struct {
 }
 
 var pricingGroups atomic.Pointer[UserPricingGroups]
+var pricingPublication sync.RWMutex
+
+// Only publication takes the write lock. Price lookups never wait for DB I/O.
+func publishUserPricing(groups *UserPricingGroups, overrides *Option) error {
+	pricingPublication.Lock()
+	defer pricingPublication.Unlock()
+	if overrides != nil {
+		if err := updateOptionMap(groupOverridesKey, overrides.Value); err != nil {
+			return err
+		}
+	}
+	pricingGroups.Store(groups)
+	return nil
+}
+
+func AccountPricing(userID int) (*UserPricingGroups, map[string]float64) {
+	pricingPublication.RLock()
+	defer pricingPublication.RUnlock()
+	return CurrentPricingGroups(), ratio_setting.AccountRates(userID)
+}
+
+func AccountDiscount(userID int, route string, regular float64) float64 {
+	pricingPublication.RLock()
+	defer pricingPublication.RUnlock()
+	groups := CurrentPricingGroups()
+	if rate := groups.Groups[groups.Members[userID]][route]; rate > 0 && rate < regular {
+		regular = rate
+	}
+	if rate, ok := ratio_setting.GetAccountDiscount(userID, route, regular); ok {
+		return rate
+	}
+	return regular
+}
 
 // Published snapshots are immutable. Billing does not query the database.
 func CurrentPricingGroups() *UserPricingGroups {
@@ -136,10 +169,9 @@ func UpdateUserPricing(edit func(*gorm.DB, *UserPricingGroups, map[string]map[st
 	if err != nil {
 		return err
 	}
-	if err := updateOptionMap(groupOverridesKey, string(encoded)); err != nil {
+	if err := publishUserPricing(snapshot, &Option{Key: groupOverridesKey, Value: string(encoded)}); err != nil {
 		return err
 	}
-	pricingGroups.Store(snapshot)
 	BumpSyncTopic(SyncTopicOptions)
 	return nil
 }

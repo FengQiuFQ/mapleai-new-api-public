@@ -70,6 +70,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   >({})
   const activation = useRef(0)
   const dialogRequest = useRef(0)
+  const batchActive = useRef(false)
   const copyAttempt = useRef(0)
   const mounted = useRef(false)
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -96,6 +97,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
     mounted.current = true
     function clear() {
       activation.current++
+      batchActive.current = false
       pending.current?.resolve(null)
       pending.current = null
       requests.current = {}
@@ -232,20 +234,26 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   )
   const resolveRealKeysBatch = useCallback(
     async (ids: number[]) => {
+      if (batchActive.current || pending.current) return {}
+      batchActive.current = true
       const result: Record<number, string> = {}
       const generation = activation.current
-      for (const id of ids) {
-        const key = await resolveRealKey(id)
-        if (!mounted.current || activation.current !== generation) return {}
-        if (!key) break
-        result[id] = key
+      try {
+        for (const id of ids) {
+          const key = await resolveRealKey(id)
+          if (!mounted.current || activation.current !== generation) return {}
+          if (!key) break
+          result[id] = key
+        }
+        return result
+      } finally {
+        if (activation.current === generation) batchActive.current = false
       }
-      return result
     },
     [resolveRealKey]
   )
   const manageSecret = useCallback((token: ApiKey) => {
-    if (pending.current) return
+    if (pending.current || batchActive.current) return
     dialogRequest.current++
     setSecretDialog({ token, mode: 'manage' })
   }, [])
@@ -288,7 +296,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   }, [])
   const previewSecret = useCallback(
     (token: ApiKey, mode: 'copy' | 'view') => {
-      if (pending.current) return
+      if (pending.current || batchActive.current) return
       const available =
         memory.current[token.id] && expires.current[token.id] > Date.now()
       if (token.team_id && !available) {

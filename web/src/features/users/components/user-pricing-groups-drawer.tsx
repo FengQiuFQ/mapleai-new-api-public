@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -42,6 +42,7 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
   const query = useQuery({
     queryKey: ['admin-pricing-groups'],
     queryFn: getUserPricingGroups,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: false,
@@ -50,13 +51,15 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
   // Keep the editor's original revision, even if another observer refreshes
   // the shared list. The server rejects stale edits instead of overwriting.
   useEffect(() => {
-    if (!data && query.data) setData(query.data)
-  }, [data, query.data])
+    if (!data && query.isSuccess && !query.isFetching) setData(query.data)
+  }, [data, query.data, query.isSuccess, query.isFetching])
   const names = Object.keys(data?.groups ?? {}).sort()
   const current = selected ?? names[0] ?? ''
-  const original = data?.groups[current] ?? {}
+  const original =
+    data && Object.hasOwn(data.groups, current) ? data.groups[current] : {}
   const newName = name.trim()
-  const count = data?.counts[current] ?? 0
+  const count =
+    data && Object.hasOwn(data.counts, current) ? data.counts[current] : 0
   const switchGroup = (group: string) => {
     setSelected(group)
     setName('')
@@ -80,7 +83,8 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
         return (
           !Number.isFinite(ratio) ||
           ratio <= 0 ||
-          (original[group] !== ratio && (!channel || ratio >= channel.base))
+          ((!Object.hasOwn(original, group) || original[group] !== ratio) &&
+            (!channel || ratio >= channel.base))
         )
       })
     ) {
@@ -138,7 +142,7 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
               {t('Retry')}
             </Button>
           )}
-          {query.isLoading && <p role='status'>{t('Loading...')}</p>}
+          {!data && query.isFetching && <p role='status'>{t('Loading...')}</p>}
           {data && (
             <>
               {names.length > 0 && (
@@ -192,11 +196,16 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                 </div>
                 {data.channels.map((channel) => {
                   const group = channel.group
-                  const value = draft[group] ?? String(original[group] ?? '')
+                  const saved = Object.hasOwn(original, group)
+                    ? original[group]
+                    : undefined
+                  const value = Object.hasOwn(draft, group)
+                    ? draft[group]
+                    : String(saved ?? '')
                   const ratio = Number(value)
                   const invalid =
                     !!value &&
-                    ratio !== original[group] &&
+                    ratio !== saved &&
                     (!Number.isFinite(ratio) ||
                       ratio <= 0 ||
                       ratio >= channel.base)
@@ -235,17 +244,55 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                         disabled={
                           saving ||
                           deleting ||
-                          (channel.base <= 0 && original[group] == null)
+                          (channel.base <= 0 && saved == null)
                         }
                         value={value}
                         onChange={(event) => {
                           const next = { ...draft, [group]: event.target.value }
-                          if (next[group] === String(original[group] ?? '')) {
+                          if (next[group] === String(saved ?? '')) {
                             delete next[group]
                           }
                           setDraft(next)
                         }}
                       />
+                    </div>
+                  )
+                })}
+                {Object.entries(original).map(([group, rate]) => {
+                  if (data.channels.some((row) => row.group === group)) {
+                    return null
+                  }
+                  const removed =
+                    Object.hasOwn(draft, group) && draft[group] === ''
+                  const label = removed ? t('Undo') : t('Remove group')
+                  return (
+                    <div
+                      key={group}
+                      className='flex items-center gap-3 py-3 text-sm'
+                    >
+                      <div className='min-w-0 flex-1 break-all'>
+                        {group}
+                        <p className='text-muted-foreground text-xs'>
+                          {t('Unavailable')}
+                        </p>
+                      </div>
+                      <span className={removed ? 'line-through' : undefined}>
+                        {rate}x
+                      </span>
+                      <Button
+                        size='icon-sm'
+                        variant='ghost'
+                        disabled={saving || deleting}
+                        title={label}
+                        aria-label={`${label}: ${group}`}
+                        onClick={() => {
+                          const next = { ...draft, [group]: '' }
+                          if (removed) delete next[group]
+                          setDraft(next)
+                        }}
+                      >
+                        {removed ? <Undo2 /> : <Trash2 />}
+                      </Button>
                     </div>
                   )
                 })}

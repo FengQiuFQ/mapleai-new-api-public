@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
@@ -95,17 +94,8 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	textOutTokens := usage.OutputTokenDetails.TextTokens
 	audioInputTokens := usage.InputTokenDetails.AudioTokens
 	audioOutTokens := usage.OutputTokenDetails.AudioTokens
-	modelRatio, _, _ := ratio_setting.GetModelRatio(modelName)
-
-	autoGroup, exists := common.GetContextKey(ctx, constant.ContextKeyAutoGroup)
-	if exists {
-		relayInfo.UsingGroup = autoGroup.(string)
-	}
-
-	actualGroupRatio := ResolveAccountGroupRatio(relayInfo.UserId, relayInfo.PerformanceSubsiteID, relayInfo.UserGroup, relayInfo.UsingGroup).GroupRatio
-	if relayInfo.SubsiteBilling != nil {
-		actualGroupRatio = relayInfo.PriceData.GroupRatioInfo.GroupRatio
-	}
+	modelRatio := relayInfo.PriceData.ModelRatio
+	actualGroupRatio := relayInfo.PriceData.GroupRatioInfo.GroupRatio
 
 	quotaInfo := QuotaInfo{
 		InputDetails: TokenDetails{

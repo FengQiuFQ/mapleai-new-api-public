@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { toIntlLocale } from '@/i18n/languages'
 import { cn } from '@/lib/utils'
 
 import { StatusBadge, type StatusBadgeProps } from './status-badge'
@@ -31,6 +32,7 @@ export function GroupMultiplierBadge(props: {
   ratio?: number | null
   originalRatio?: number
 }) {
+  const { i18n } = useTranslation()
   if (
     typeof props.ratio === 'number' &&
     props.ratio >= 0 &&
@@ -38,13 +40,17 @@ export function GroupMultiplierBadge(props: {
     Number.isFinite(props.originalRatio) &&
     props.originalRatio > props.ratio
   ) {
+    const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+    const format = new Intl.NumberFormat(locale, {
+      maximumSignificantDigits: 17,
+    })
     return (
       <Badge
         variant='outline'
         className='h-6 shrink-0 gap-1 rounded-full border-transparent bg-(--key-rate-bg) px-2.5 font-semibold text-(--key-rate-fg) tabular-nums'
       >
-        <del className='opacity-65 dark:opacity-50'>{props.originalRatio}x</del>
-        <strong className='font-bold'>{props.ratio}x</strong>
+        <del>{format.format(props.originalRatio)}x</del>
+        <strong className='font-bold'>{format.format(props.ratio)}x</strong>
       </Badge>
     )
   }

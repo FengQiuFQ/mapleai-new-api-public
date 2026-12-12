@@ -41,12 +41,13 @@ function setup(
   groups = false,
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  })
+  }),
+  groupCatalog: typeof catalog = catalog
 ) {
   useAuthStore.getState().auth.setUser({ id: 1, role: 100, username: 'admin' })
   vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
     if (url === '/api/user/pricing-groups') {
-      return { data: { success: true, data: catalog } }
+      return { data: { success: true, data: groupCatalog } }
     }
     if (url === '/api/group/') {
       return { data: { success: true, data: ['default', 'staff'] } }
@@ -134,6 +135,10 @@ it('rejects a non-discount and saves only the valid route and multiplier', async
   expect(await screen.findByRole('alert')).toHaveTextContent(
     /positive multiplier/
   )
+  expect(input).toHaveAttribute('aria-invalid', 'true')
+  expect(input.getAttribute('aria-describedby')).toContain(
+    screen.getByRole('alert').id
+  )
   expect(put).not.toHaveBeenCalled()
   fireEvent.change(input, { target: { value: '0.21' } })
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -199,6 +204,56 @@ it('creates a separate customer group, and protects groups with members', async 
       revision: 'prices1',
       rates: [{ group: 'stable-route', ratio: 0.21 }],
     })
+  )
+})
+
+it('opens with the refreshed price revision instead of a cached draft', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(['admin-pricing-groups'], catalog)
+  const put = setup({}, true, client, {
+    ...catalog,
+    revision: 'prices2',
+    groups: { VIP: { 'stable-route': 0.19 } },
+  })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'User Group' }))
+  const input = await screen.findByRole('spinbutton', {
+    name: 'Discounted multiplier: Pro',
+  })
+  expect(input).toHaveValue(0.19)
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/user/pricing-groups',
+      expect.objectContaining({ revision: 'prices2' })
+    )
+  )
+})
+
+it('allows removal and undo but not editing a retired route', async () => {
+  const vip = { ...catalog.groups.VIP, retired: 0.16 }
+  const put = setup({}, true, undefined, { ...catalog, groups: { VIP: vip } })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'User Group' }))
+  const remove = await screen.findByRole('button', {
+    name: 'Remove group: retired',
+  })
+  expect(screen.getAllByRole('spinbutton')).toHaveLength(1)
+  await user.click(remove)
+  await user.click(screen.getByRole('button', { name: 'Undo: retired' }))
+  await user.click(
+    screen.getByRole('button', { name: 'Remove group: retired' })
+  )
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/user/pricing-groups',
+      expect.objectContaining({
+        rates: [{ group: 'stable-route', ratio: 0.22 }],
+      })
+    )
   )
 })
 

@@ -85,8 +85,13 @@ func GetUserGroups(c *gin.Context) {
 				"free_fast_start_time": display.FreeFastStartTime,
 				"free_fast_end_time":   display.FreeFastEndTime,
 			}
-			if userId > 0 && price.HasSpecialRatio && price.GroupRatio < baseRate {
-				usableGroups[groupName]["original_ratio"] = baseRate
+			if userId > 0 && price.HasSpecialRatio {
+				regular := service.GetUserGroupRatio(userGroup, groupName)
+				if price.GroupRatio < regular {
+					usableGroups[groupName]["original_ratio"] = regular
+				} else if price.GroupRatio < baseRate {
+					usableGroups[groupName]["original_ratio"] = baseRate
+				}
 				if groupName == userGroup {
 					usableGroups[groupName]["inherited"] = true
 				}

@@ -24,6 +24,12 @@ import { SideDrawerSection } from '@/components/drawer-layout'
 import { GroupMultiplierBadge } from '@/components/group-badge'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
+import {
+  FormControl,
+  FormField,
+  FormItem,
+  FormMessage,
+} from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 
 import type { UserFormValues } from '../lib'
@@ -34,8 +40,7 @@ export function PersonalRateFields(props: {
   disabled: boolean
 }) {
   const { t } = useTranslation()
-  const { control, register, setValue, formState, clearErrors } =
-    useFormContext<UserFormValues>()
+  const { control, setValue, clearErrors } = useFormContext<UserFormValues>()
   const { fields, append, remove } = useFieldArray({
     control,
     name: 'personal_rates',
@@ -95,35 +100,57 @@ export function PersonalRateFields(props: {
             key={field.id}
             className='grid min-w-0 grid-cols-[minmax(0,1fr)_6rem_auto] items-center gap-2'
           >
-            <Combobox
-              aria-label={t('Select a group')}
-              options={options.filter(
-                (o) => o.value === row.group || !selected.has(o.value)
+            <FormField
+              control={control}
+              name={`personal_rates.${index}.group`}
+              render={({ field }) => (
+                <FormItem className='min-w-0'>
+                  <FormControl>
+                    <Combobox
+                      aria-label={t('Select a group')}
+                      options={options.filter(
+                        (o) => o.value === row.group || !selected.has(o.value)
+                      )}
+                      value={field.value}
+                      placeholder={row.group || t('Select a group')}
+                      disabled={props.disabled}
+                      onValueChange={(value) => {
+                        field.onChange(value ?? '')
+                        setValue(`personal_rates.${index}.ratio`, '', {
+                          shouldDirty: true,
+                        })
+                        clearErrors('personal_rates')
+                      }}
+                    />
+                  </FormControl>
+                  <FormMessage role='alert' />
+                </FormItem>
               )}
-              value={row.group}
-              placeholder={row.group || t('Select a group')}
-              disabled={props.disabled}
-              onValueChange={(value) => {
-                setValue(`personal_rates.${index}.group`, value ?? '', {
-                  shouldDirty: true,
-                })
-                setValue(`personal_rates.${index}.ratio`, '', {
-                  shouldDirty: true,
-                })
-                clearErrors('personal_rates')
-              }}
             />
-            <Input
-              {...register(`personal_rates.${index}.ratio`, {
-                onChange: () => clearErrors('personal_rates'),
-              })}
-              type='number'
-              inputMode='decimal'
-              step='any'
-              aria-label={t('Discounted multiplier')}
-              placeholder={group ? `${group.ratio}x` : '0.00'}
-              disabled={props.disabled || !group || group.ratio <= 0}
-              className='tabular-nums'
+            <FormField
+              control={control}
+              name={`personal_rates.${index}.ratio`}
+              render={({ field }) => (
+                <FormItem className='min-w-0'>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      onChange={(event) => {
+                        field.onChange(event)
+                        clearErrors('personal_rates')
+                      }}
+                      type='number'
+                      inputMode='decimal'
+                      step='any'
+                      aria-label={t('Discounted multiplier')}
+                      placeholder={group ? `${group.ratio}x` : '0.00'}
+                      disabled={props.disabled || !group || group.ratio <= 0}
+                      className='tabular-nums'
+                    />
+                  </FormControl>
+                  <FormMessage role='alert' className='wrap-anywhere' />
+                </FormItem>
+              )}
             />
             <Button
               type='button'
@@ -160,11 +187,6 @@ export function PersonalRateFields(props: {
           </div>
         )
       })}
-      {formState.errors.personal_rates?.message && (
-        <p role='alert' className='text-destructive text-sm'>
-          {formState.errors.personal_rates.message}
-        </p>
-      )}
       {discounted.length > 0 && (
         <div className='space-y-2'>
           <h4 className='text-muted-foreground text-xs'>
