@@ -244,7 +244,16 @@ test('keeps the picker disabled while a cancellable preview loads and supports s
   previewPending = new Promise<void>((resolve) => {
     finishPreview = resolve
   })
-  preview = ['@org/text-model', 'bad\nmodel', '模'.repeat(86), '']
+  preview = [
+    '@org/text-model',
+    '@org/text-model',
+    'bad model',
+    'bad\u0000model',
+    'bad\nmodel',
+    'bad-model\n',
+    '模'.repeat(86),
+    '',
+  ]
   renderGuide()
   expect(await screen.findByPlaceholderText('Loading...')).toBeDisabled()
   expect(api.get).toHaveBeenCalledWith(

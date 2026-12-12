@@ -462,7 +462,23 @@ func TestGetUserModelsExpandsAutoGroupsInConfiguredOrder(t *testing.T) {
 }
 
 func TestGuideKeyModelPreview(t *testing.T) {
-	db := setupModelListControllerTestDB(t)
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env == "" {
+				testGuideKeyModelPreview(t, setupModelListControllerTestDB(t))
+				return
+			}
+			dsn := os.Getenv(dialect.env)
+			if dsn == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			testGuideKeyModelPreview(t, modelManagementDB(t, dialect.kind, dsn))
+		})
+	}
+}
+
+func testGuideKeyModelPreview(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	withSelfUseModeEnabled(t)
 	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP","auto":"Auto"}`))
@@ -473,6 +489,7 @@ func TestGuideKeyModelPreview(t *testing.T) {
 		{Group: "vip", Model: "gpt-allowed", ChannelId: 2, Enabled: true},
 		{Group: "vip", Model: "gpt-restricted", ChannelId: 2, Enabled: true},
 		{Group: "vip", Model: constant.DeepSeekSearchModel, ChannelId: 2, Enabled: true},
+		{Group: "vip", Model: constant.DeepSeekToolsSearchModel, ChannelId: 2, Enabled: true},
 	}).Error)
 	key := model.Token{Id: 7, UserId: 42, Key: "masked-test-only", Status: common.TokenStatusEnabled, UnlimitedQuota: true, ExpiredTime: -1, Group: "vip", ModelLimitsEnabled: true, ModelLimits: "gpt-allowed,gpt-inherited"}
 	require.NoError(t, db.Create(&key).Error)
@@ -506,9 +523,14 @@ func TestGuideKeyModelPreview(t *testing.T) {
 	require.NoError(t, key.SetAutoGroups([]string{"vip"}))
 	require.NoError(t, db.Save(&key).Error)
 	require.Equal(t, []string{"gpt-allowed"}, preview(42).Data)
-	key.ModelLimits = constant.DeepSeekToolsSearchModel
-	require.NoError(t, db.Save(&key).Error)
-	require.Equal(t, []string{constant.DeepSeekSearchModel}, preview(42).Data)
+	searchAliases := []string{constant.DeepSeekSearchModel, constant.DeepSeekToolsSearchModel}
+	for _, alias := range searchAliases {
+		key.ModelLimits = alias
+		require.NoError(t, db.Save(&key).Error)
+		result := preview(42)
+		require.True(t, result.Success)
+		require.ElementsMatch(t, searchAliases, result.Data)
+	}
 	key.ModelLimits = ""
 	require.NoError(t, db.Save(&key).Error)
 	require.Equal(t, userModelsResponse{true, []string{}}, preview(42))
