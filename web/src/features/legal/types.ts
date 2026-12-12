@@ -19,5 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 export type LegalDocumentResponse = {
   success: boolean
   message?: string
-  data?: string
+  data?: {
+    id: string
+    content: string
+    locale: string
+    builtin: boolean
+    updated_at?: string
+  }
 }

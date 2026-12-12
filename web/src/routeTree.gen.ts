@@ -33,6 +33,8 @@ import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_
 import { Route as AboutIndexRouteImport } from './routes/about/index'
 import { Route as AppPaymentRouteImport } from './routes/app/payment'
 import { Route as AppPaymentDoneRouteImport } from './routes/app/payment-done'
+import { Route as LegalIndexRouteImport } from './routes/legal.index'
+import { Route as LegalDocumentIdRouteImport } from './routes/legal.$documentId'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
 import { Route as PricingIndexRouteImport } from './routes/pricing/index'
 import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
@@ -206,6 +208,16 @@ const AppPaymentRoute = AppPaymentRouteImport.update({
 const AppPaymentDoneRoute = AppPaymentDoneRouteImport.update({
   id: '/app/payment-done',
   path: '/app/payment-done',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalIndexRoute = LegalIndexRouteImport.update({
+  id: '/legal/',
+  path: '/legal/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalDocumentIdRoute = LegalDocumentIdRouteImport.update({
+  id: '/legal/$documentId',
+  path: '/legal/$documentId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OauthProviderRoute = OauthProviderRouteImport.update({
@@ -551,8 +563,10 @@ export interface FileRoutesByFullPath {
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/app/payment': typeof AppPaymentRoute
   '/app/payment-done': typeof AppPaymentDoneRoute
+  '/legal/$documentId': typeof LegalDocumentIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about/': typeof AboutIndexRoute
+  '/legal/': typeof LegalIndexRoute
   '/pricing/': typeof PricingIndexRoute
   '/rankings/': typeof RankingsIndexRoute
   '/setup/': typeof SetupIndexRoute
@@ -629,8 +643,10 @@ export interface FileRoutesByTo {
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/app/payment': typeof AppPaymentRoute
   '/app/payment-done': typeof AppPaymentDoneRoute
+  '/legal/$documentId': typeof LegalDocumentIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about': typeof AboutIndexRoute
+  '/legal': typeof LegalIndexRoute
   '/pricing': typeof PricingIndexRoute
   '/rankings': typeof RankingsIndexRoute
   '/setup': typeof SetupIndexRoute
@@ -711,8 +727,10 @@ export interface FileRoutesById {
   '/_authenticated/chat2link': typeof AuthenticatedChat2linkRoute
   '/app/payment': typeof AppPaymentRoute
   '/app/payment-done': typeof AppPaymentDoneRoute
+  '/legal/$documentId': typeof LegalDocumentIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about/': typeof AboutIndexRoute
+  '/legal/': typeof LegalIndexRoute
   '/pricing/': typeof PricingIndexRoute
   '/rankings/': typeof RankingsIndexRoute
   '/setup/': typeof SetupIndexRoute
@@ -792,8 +810,10 @@ export interface FileRouteTypes {
     | '/chat2link'
     | '/app/payment'
     | '/app/payment-done'
+    | '/legal/$documentId'
     | '/oauth/$provider'
     | '/about/'
+    | '/legal/'
     | '/pricing/'
     | '/rankings/'
     | '/setup/'
@@ -870,8 +890,10 @@ export interface FileRouteTypes {
     | '/chat2link'
     | '/app/payment'
     | '/app/payment-done'
+    | '/legal/$documentId'
     | '/oauth/$provider'
     | '/about'
+    | '/legal'
     | '/pricing'
     | '/rankings'
     | '/setup'
@@ -951,8 +973,10 @@ export interface FileRouteTypes {
     | '/_authenticated/chat2link'
     | '/app/payment'
     | '/app/payment-done'
+    | '/legal/$documentId'
     | '/oauth/$provider'
     | '/about/'
+    | '/legal/'
     | '/pricing/'
     | '/rankings/'
     | '/setup/'
@@ -1022,8 +1046,10 @@ export interface RootRouteChildren {
   errors503Route: typeof errors503Route
   AppPaymentRoute: typeof AppPaymentRoute
   AppPaymentDoneRoute: typeof AppPaymentDoneRoute
+  LegalDocumentIdRoute: typeof LegalDocumentIdRoute
   OauthProviderRoute: typeof OauthProviderRoute
   AboutIndexRoute: typeof AboutIndexRoute
+  LegalIndexRoute: typeof LegalIndexRoute
   PricingIndexRoute: typeof PricingIndexRoute
   RankingsIndexRoute: typeof RankingsIndexRoute
   SetupIndexRoute: typeof SetupIndexRoute
@@ -1198,6 +1224,20 @@ declare module '@tanstack/react-router' {
       path: '/app/payment-done'
       fullPath: '/app/payment-done'
       preLoaderRoute: typeof AppPaymentDoneRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal/': {
+      id: '/legal/'
+      path: '/legal'
+      fullPath: '/legal/'
+      preLoaderRoute: typeof LegalIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal/$documentId': {
+      id: '/legal/$documentId'
+      path: '/legal/$documentId'
+      fullPath: '/legal/$documentId'
+      preLoaderRoute: typeof LegalDocumentIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/oauth/$provider': {
@@ -1775,8 +1815,10 @@ const rootRouteChildren: RootRouteChildren = {
   errors503Route: errors503Route,
   AppPaymentRoute: AppPaymentRoute,
   AppPaymentDoneRoute: AppPaymentDoneRoute,
+  LegalDocumentIdRoute: LegalDocumentIdRoute,
   OauthProviderRoute: OauthProviderRoute,
   AboutIndexRoute: AboutIndexRoute,
+  LegalIndexRoute: LegalIndexRoute,
   PricingIndexRoute: PricingIndexRoute,
   RankingsIndexRoute: RankingsIndexRoute,
   SetupIndexRoute: SetupIndexRoute,

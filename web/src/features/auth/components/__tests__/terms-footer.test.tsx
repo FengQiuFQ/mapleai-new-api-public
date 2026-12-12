@@ -19,11 +19,26 @@ For commercial licensing, please contact support@quantumnous.com
 import { render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { LEGAL_DOCUMENTS } from '@/features/legal/catalog'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { TermsFooter } from '../terms-footer'
 
 const initialState = useSystemConfigStore.getState()
+
+it('shows all published policies in a wrapping footer without dropping the copyright', () => {
+  render(
+    <TermsFooter
+      status={{
+        legal_documents: LEGAL_DOCUMENTS.map((document) => document.id),
+      }}
+    />
+  )
+  const navigation = screen.getByRole('navigation', { name: 'Legal' })
+  expect(within(navigation).getAllByRole('link')).toHaveLength(8)
+  expect(navigation).toHaveClass('flex-wrap')
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('Maple Test')
+})
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })

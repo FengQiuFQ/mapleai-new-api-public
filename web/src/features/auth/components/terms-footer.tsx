@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { getLegalLinks } from '@/features/legal/catalog'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -38,13 +39,7 @@ export function TermsFooter(props: TermsFooterProps) {
   const systemName = useSystemConfigStore((state) => state.config.systemName)
   const currentYear = new Date().getFullYear()
 
-  const links: Array<{ label: string; href: string }> = []
-  if (props.status?.user_agreement_enabled) {
-    links.push({ label: t('User Agreement'), href: '/user-agreement' })
-  }
-  if (props.status?.privacy_policy_enabled) {
-    links.push({ label: t('Privacy Policy'), href: '/privacy-policy' })
-  }
+  const links = getLegalLinks(props.status)
 
   return (
     <footer
@@ -65,7 +60,7 @@ export function TermsFooter(props: TermsFooterProps) {
                 href={link.href}
                 className='hover:text-foreground underline-offset-4 transition-colors hover:underline'
               >
-                {link.label}
+                {t(link.labelKey)}
               </a>
             </Fragment>
           ))}
