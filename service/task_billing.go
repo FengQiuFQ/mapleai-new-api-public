@@ -487,29 +487,22 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 		return false
 	}
 
-	// 获取用户和组的倍率信息
-	group := task.Group
-	if group == "" {
-		user, err := model.GetUserById(task.UserId, false)
-		if err == nil {
+	// Settle at the rate used for admission, even if the user's membership
+	// or personal price changed while the task was running.
+	var finalGroupRatio float64
+	if snapshot := task.PrivateData.BillingContext; snapshot != nil {
+		finalGroupRatio = snapshot.GroupRatio
+	} else {
+		// Historical tasks without a billing snapshot keep their old fallback.
+		group := task.Group
+		if group == "" {
+			user, err := model.GetUserById(task.UserId, false)
+			if err != nil || user.Group == "" {
+				return false
+			}
 			group = user.Group
 		}
-	}
-	if group == "" {
-		return false
-	}
-
-	groupRatio := ratio_setting.GetGroupRatio(group)
-	userGroupRatio, hasUserGroupRatio := ratio_setting.GetGroupGroupRatio(group, group)
-
-	var finalGroupRatio float64
-	if hasUserGroupRatio {
-		finalGroupRatio = userGroupRatio
-	} else {
-		finalGroupRatio = groupRatio
-	}
-	if task.PrivateData.SubsiteBilling != nil && task.PrivateData.BillingContext != nil {
-		finalGroupRatio = task.PrivateData.BillingContext.GroupRatio
+		finalGroupRatio = GetUserGroupRatio(group, group)
 	}
 
 	// 计算 OtherRatios 乘积（视频折扣、时长等）

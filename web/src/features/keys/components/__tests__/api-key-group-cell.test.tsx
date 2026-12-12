@@ -143,6 +143,60 @@ it.each([false, true])(
   }
 )
 
+it.each([false, true])(
+  'shows a lower account price next to an existing key (mobile: %s)',
+  async (mobile) => {
+    await renderKeysPage({
+      mobile,
+      groups: {
+        default: { desc: 'Standard', ratio: 0.13, original_ratio: 0.15 },
+      },
+      keys: [buildKey()],
+    })
+    const item = within(
+      await screen.findByRole(mobile ? 'article' : 'row', {
+        name: /production/,
+      })
+    )
+    const original = await item.findByText('0.15x', { selector: 'del' })
+    expect(original).toBeVisible()
+    expect(original.parentElement).toHaveTextContent(/^0[.]15x\s*0[.]13x$/)
+    expect(item.getByText('0.13x', { selector: 'strong' })).toBeVisible()
+  }
+)
+
+it('formats both prices in the active locale without losing small rates', async () => {
+  await renderKeysPage({
+    groups: {
+      default: { desc: 'Standard', ratio: 0.001, original_ratio: 0.004 },
+    },
+    keys: [buildKey()],
+  })
+  expect(await screen.findByText('0.004x', { selector: 'del' })).toBeVisible()
+  await act(async () => {
+    await testI18n.changeLanguage('fr')
+  })
+  expect(await screen.findByText('0,004x', { selector: 'del' })).toBeVisible()
+  expect(screen.getByText('0,001x', { selector: 'strong' })).toBeVisible()
+})
+
+it('shows the discount for an inherited user group without changing the key route', async () => {
+  await renderKeysPage({
+    groups: {
+      default: {
+        desc: 'Standard',
+        ratio: 0.13,
+        original_ratio: 0.15,
+        inherited: true,
+      },
+    },
+    keys: [buildKey({ group: '' })],
+  })
+  const item = within(await screen.findByRole('row', { name: /production/ }))
+  expect(await item.findByText('0.13x', { selector: 'strong' })).toBeVisible()
+  expect(item.getByText('Inherited')).toBeVisible()
+})
+
 it('refreshes the existing key description from the administrator group catalog', async () => {
   const groups = { default: { desc: 'Before update', ratio: 1 } }
   const { client } = await renderKeysPage({

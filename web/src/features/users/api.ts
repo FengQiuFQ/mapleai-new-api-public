@@ -29,6 +29,9 @@ import type {
   GetUsersResponse,
   SearchUsersParams,
   UserFormData,
+  PersonalPricing,
+  PersonalRateUpdate,
+  PricingGroups,
   ManageUserAction,
   ManageUserQuotaPayload,
   ApiResponse,
@@ -85,6 +88,9 @@ export async function searchUsers(
   const queryParams = new URLSearchParams()
   queryParams.set('keyword', keyword)
   queryParams.set('group', group)
+  if (params.pricing_group) {
+    queryParams.set('pricing_group', params.pricing_group)
+  }
   if (role) queryParams.set('role', role)
   if (status) queryParams.set('status', status)
   queryParams.set('p', String(p))
@@ -98,9 +104,31 @@ export async function searchUsers(
 /**
  * Get single user by ID
  */
-export async function getUser(id: number): Promise<ApiResponse<User>> {
-  const res = await api.get(`/api/user/${id}`)
+export async function getUser(
+  id: number,
+  routingGroup?: string
+): Promise<ApiResponse<User> & { personal_pricing?: PersonalPricing }> {
+  const path = `/api/user/${id}`
+  const res =
+    routingGroup === undefined
+      ? await api.get(path)
+      : await api.get(path, { params: { routing_group: routingGroup } })
   return res.data
+}
+
+export async function getUserPricingGroups(): Promise<PricingGroups> {
+  const res = await api.get('/api/user/pricing-groups')
+  return requireServerSuccess(res.data).data
+}
+
+export async function saveUserPricingGroup(
+  change: PersonalRateUpdate & {
+    action: 'create' | 'update' | 'delete'
+    name: string
+  }
+): Promise<PricingGroups> {
+  const res = await api.put('/api/user/pricing-groups', change)
+  return requireServerSuccess(res.data).data
 }
 
 /**
@@ -124,7 +152,9 @@ export async function createUser(
  * matrix requires an `admin.user.update` proof.
  */
 export async function updateUser(
-  data: UserFormData & { id: number },
+  data:
+    | (UserFormData & { id: number })
+    | { id: number; personal_pricing: PersonalRateUpdate },
   proofToken?: string
 ): Promise<ApiResponse<Partial<User>>> {
   const res = await api.put('/api/user/', data, securityProofConfig(proofToken))

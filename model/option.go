@@ -205,6 +205,8 @@ func LoadOptionsFromDatabase() error {
 	defer requestPolicyOptionMutex.Unlock()
 	passkeyOptionMutex.Lock()
 	defer passkeyOptionMutex.Unlock()
+	groupOverridesMu.Lock()
+	defer groupOverridesMu.Unlock()
 	options, err := AllOption()
 	if err != nil {
 		return err
@@ -215,7 +217,22 @@ func LoadOptionsFromDatabase() error {
 		}
 	}()
 	passkeyOptions := make(map[string]string)
+	var groupOverrides *Option
+	var userGroups *UserPricingGroups
 	for _, option := range options {
+		if option.Key == pricingGroupsKey {
+			userGroups, err = loadPricingGroups(option.Value)
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if IsGroupOverridesOption(option.Key) {
+			if groupOverrides == nil || option.Key == groupOverridesKey {
+				groupOverrides = option
+			}
+			continue
+		}
 		if IsPasskeyDomainOption(option.Key) {
 			passkeyOptions[option.Key] = option.Value
 			continue
@@ -226,7 +243,7 @@ func LoadOptionsFromDatabase() error {
 		}
 	}
 	applyPasskeyDomainOptions(passkeyOptions)
-	return nil
+	return publishUserPricing(userGroups, groupOverrides)
 }
 
 func SyncOptions(frequency int) { SyncOptionsContext(context.Background(), frequency) }
@@ -241,6 +258,9 @@ func SyncOptionsContext(ctx context.Context, frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if key == pricingGroupsKey {
+		return common.NewMessage("Edit personal multipliers in User Management.")
+	}
 	if key == subsiteApplicationPolicyKey {
 		return common.NewMessage("Manage subsite opening rules in subsite management")
 	}
@@ -306,6 +326,9 @@ func validateOptionValue(key string, value string) error {
 }
 
 func UpdateOption(key string, value string) error {
+	if IsGroupOverridesOption(key) {
+		return UpdateOptionsBulk(map[string]string{groupOverridesKey: value})
+	}
 	if IsRequestPolicyOption(key) {
 		return UpdateRequestPolicyOptions(map[string]string{key: value})
 	}
@@ -375,7 +398,28 @@ func UpdateOptionsBulk(values map[string]string) error {
 		}
 	}
 
+	if alias, ok := values[groupOverridesAlias]; ok {
+		if _, both := values[groupOverridesKey]; both {
+			return common.NewMessage("Invalid parameters")
+		}
+		values = maps.Clone(values)
+		delete(values, groupOverridesAlias)
+		values[groupOverridesKey] = alias
+	}
+	_, mergeGroups := values[groupOverridesKey]
+	if mergeGroups {
+		groupOverridesMu.Lock()
+		defer groupOverridesMu.Unlock()
+		values = maps.Clone(values)
+	}
 	err := DB.Transaction(func(tx *gorm.DB) error {
+		if mergeGroups {
+			merged, err := mergeOrdinaryGroupOverrides(tx, values[groupOverridesKey])
+			if err != nil {
+				return err
+			}
+			values[groupOverridesKey] = merged
+		}
 		for k, v := range values {
 			option := Option{Key: k}
 			if err := tx.FirstOrCreate(&option, Option{Key: k}).Error; err != nil {

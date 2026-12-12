@@ -44,11 +44,14 @@ export function DataTableBulkActions<TData>({
   table,
 }: DataTableBulkActionsProps<TData>) {
   const { t } = useTranslation()
-  const { resolveRealKeysBatch } = useApiKeys()
+  const { resolveRealKeysBatch, loadingKeys } = useApiKeys()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [showEdit, setShowEdit] = useState(false)
   const [isCopying, setIsCopying] = useState(false)
   const selectedRows = table.getFilteredSelectedRowModel().rows
+  const selectionLoading = selectedRows.some(
+    (row) => loadingKeys[(row.original as ApiKey).id]
+  )
 
   const handleBatchCopy = useCallback(async () => {
     if (selectedRows.length === 0) return
@@ -111,7 +114,7 @@ export function DataTableBulkActions<TData>({
                 size='icon'
                 className='size-8'
                 onClick={handleBatchCopy}
-                disabled={isCopying}
+                disabled={isCopying || selectionLoading}
                 aria-label={t('Copy selected keys')}
               />
             }

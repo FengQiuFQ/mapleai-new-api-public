@@ -195,8 +195,24 @@ export function useUsersColumns(): ColumnDef<User>[] {
         meta: { mobileOrder: 40 },
       },
       {
-        accessorKey: 'group',
+        accessorKey: 'pricing_group',
         header: t('User Group'),
+        enableSorting: false,
+        cell: ({ row }) => (
+          <BadgeCell>
+            <GroupBadge
+              group={row.original.pricing_group || 'default'}
+              label={row.original.pricing_group || t('Default group')}
+              className='font-normal'
+            />
+          </BadgeCell>
+        ),
+        size: 140,
+        meta: { mobileOrder: 29 },
+      },
+      {
+        accessorKey: 'group',
+        header: t('Routing group'),
         cell: ({ row }) => {
           const group = row.getValue('group') as string
           return (

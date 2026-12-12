@@ -12,6 +12,37 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPersonalRateUsesResolvedRouteAndPreservesOtherAccounts(t *testing.T) {
+	orig := config.GlobalConfig.ExportAllConfigs()
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"group_ratio_setting.group_ratio":       orig["group_ratio_setting.group_ratio"],
+			"group_ratio_setting.group_group_ratio": orig["group_ratio_setting.group_group_ratio"],
+		}))
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"group_ratio_setting.group_ratio":       `{"basic":0.15,"pro":0.24,"enterprise":0.32,"other":0.05}`,
+		"group_ratio_setting.group_group_ratio": `{"@user:41":{"basic":0.13,"pro":0.22,"enterprise":0.28,"other":0.28},"vip":{"basic":0.11}}`,
+	}))
+	info := &relaycommon.RelayInfo{UserId: 41, UserGroup: "default", OriginModelName: "chat"}
+	for _, row := range []struct {
+		route string
+		want  float64
+	}{{"basic", 0.13}, {"pro", 0.22}, {"enterprise", 0.28}, {"other", 0.05}} {
+		info.UsingGroup = row.route
+		assert.Equal(t, row.want, ResolveBillingGroupRatio(info, false).GroupRatio, row.route)
+	}
+	for _, row := range []struct {
+		id    int
+		group string
+		site  int
+		want  float64
+	}{{42, "default", 0, 0.15}, {42, "@user:41", 0, 0.15}, {41, "vip", 0, 0.11}, {41, "default", 1, 0.15}, {41, "", 0, 0.13}, {41, "", 1, 0.15}} {
+		req := &relaycommon.RelayInfo{UserId: row.id, UserGroup: row.group, UsingGroup: "basic", PerformanceSubsiteID: row.site}
+		assert.Equal(t, row.want, ResolveBillingGroupRatio(req, false).GroupRatio)
+	}
+}
+
 func TestMediaGroupRateUsesExplicitTypeAndFrozenTenantRate(t *testing.T) {
 	saved := map[string]string{}
 	require.NoError(t, config.GlobalConfig.SaveToDB(func(k, v string) error { saved[k] = v; return nil }))

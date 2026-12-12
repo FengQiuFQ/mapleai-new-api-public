@@ -105,6 +105,7 @@ type User struct {
 	UsedQuota            int                        `json:"used_quota" gorm:"type:int;default:0;column:used_quota"` // used quota
 	RequestCount         int                        `json:"request_count" gorm:"type:int;default:0;"`               // request number
 	Group                string                     `json:"group" gorm:"type:varchar(64);default:'default'"`
+	PricingGroup         string                     `json:"pricing_group,omitempty" gorm:"-"`
 	AffCode              string                     `json:"aff_code" gorm:"type:varchar(32);column:aff_code;uniqueIndex"`
 	AffCount             int                        `json:"aff_count" gorm:"type:int;default:0;column:aff_count"`
 	AffQuota             int                        `json:"aff_quota" gorm:"type:bigint;default:0;column:aff_quota"`           // 邀请剩余额度
@@ -444,6 +445,10 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 }
 
 func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+	return SearchUsersByPricingGroup(keyword, group, "", nil, role, status, startIdx, num, sortOptions...)
+}
+
+func SearchUsersByPricingGroup(keyword, group, pricingGroup string, members map[int]string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
 	var err error
@@ -477,6 +482,38 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	query = query.Where("("+likeCondition+")", likeArgs...)
 	if group != "" {
 		query = query.Where(commonGroupCol+" = ?", group)
+	}
+	if pricingGroup != "" {
+		var ids []int
+		for id, name := range members {
+			if pricingGroup == "default" || name == pricingGroup {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			if pricingGroup != "default" {
+				query = query.Where("1 = 0")
+			}
+		} else {
+			// Keep one bind parameter even for groups larger than SQLite's limit.
+			encoded, err := common.Marshal(ids)
+			if err != nil {
+				tx.Rollback()
+				return nil, 0, err
+			}
+			rows := "SELECT value FROM json_each(?)"
+			switch tx.Dialector.Name() {
+			case "postgres":
+				rows = "SELECT CAST(value AS BIGINT) FROM jsonb_array_elements_text(CAST(? AS JSONB))"
+			case "mysql":
+				rows = "SELECT uid FROM JSON_TABLE(?, '$[*]' COLUMNS(uid BIGINT PATH '$')) AS pricing_members"
+			}
+			if pricingGroup == "default" {
+				query = query.Where("id NOT IN ("+rows+")", string(encoded))
+			} else {
+				query = query.Where("id IN ("+rows+")", string(encoded))
+			}
+		}
 	}
 	if role != nil {
 		query = query.Where("role = ?", *role)

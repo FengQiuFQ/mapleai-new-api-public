@@ -216,6 +216,12 @@ test('successful batch creation opens export with returned codes and the configu
   expect(exportDialog).toHaveTextContent(
     'Successfully created 2 redemption codes'
   )
+  expect(within(exportDialog).getByText('createdA')).toBeVisible()
+  expect(within(exportDialog).getByText('createdB')).toBeVisible()
+  await user.click(
+    within(exportDialog).getByRole('button', { name: 'Copy All' })
+  )
+  expect(await navigator.clipboard.readText()).toBe('createdA\ncreatedB')
   await waitFor(() =>
     expect(
       screen.queryByRole('dialog', { name: 'Create Redemption Code' })
@@ -239,6 +245,23 @@ test('successful batch creation opens export with returned codes and the configu
   )
 })
 
+test('retains returned codes on a partial response and guards accidental dismissal', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: false, data: ['returned-code'] },
+  })
+  render(<CreateDrawer />)
+  fireEvent.change(screen.getByLabelText('Quantity'), {
+    target: { value: '2' },
+  })
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('returned-code')).toBeVisible()
+  expect(screen.getByText(/Only 1 codes were returned/)).toBeVisible()
+  await user.keyboard('{Escape}')
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+  expect(screen.getByText('returned-code')).toBeVisible()
+})
+
 test('failed creation does not open a success export dialog', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'post').mockResolvedValue({
@@ -260,7 +283,7 @@ test('failed creation does not open a success export dialog', async () => {
   ).toBeVisible()
 })
 
-test('completion defaults to no file and closes without downloading', async () => {
+test('one code is visible and can be copied without downloading', async () => {
   const downloads = captureDownloads()
   const user = userEvent.setup()
   const onClose = vi.fn()
@@ -280,6 +303,9 @@ test('completion defaults to no file and closes without downloading', async () =
   expect(
     screen.queryByRole('checkbox', { name: 'Include quota' })
   ).not.toBeInTheDocument()
+  expect(screen.getByText('codeA')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Copy redemption code' }))
+  expect(await navigator.clipboard.readText()).toBe('codeA')
   await user.click(screen.getByRole('button', { name: 'Done' }))
   expect(downloads).toEqual([])
   expect(onClose).toHaveBeenCalledOnce()
@@ -309,6 +335,8 @@ test('unchecking save as a file hides export settings and completes without down
     screen.queryByRole('checkbox', { name: 'Include quota' })
   ).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Done' }))
+  expect(onClose).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Close without saving' }))
   expect(downloads).toEqual([])
   expect(onClose).toHaveBeenCalledOnce()
 })

@@ -46,6 +46,7 @@ export const userSchema = z.object({
   used_quota: z.number(),
   request_count: z.number(),
   group: z.string(),
+  pricing_group: z.string().optional(),
   aff_code: z.string().optional(),
   aff_count: z.number().optional(),
   aff_quota: z.number().optional(),
@@ -64,6 +65,27 @@ export const userSchema = z.object({
     .optional(),
 })
 export type User = z.infer<typeof userSchema>
+
+export type PersonalPricing = {
+  revision: string
+  membership: string
+  price_groups: Record<string, Record<string, number>>
+  groups: { group: string; label: string; base: number; ratio: number }[]
+  rates: Record<string, number>
+}
+
+export type PersonalRateUpdate = {
+  revision: string
+  membership?: string
+  rates: { group: string; ratio: number }[]
+}
+
+export type PricingGroups = {
+  revision: string
+  groups: PersonalPricing['price_groups']
+  counts: Record<string, number>
+  channels: PersonalPricing['groups']
+}
 
 export const userListSchema = z.array(userSchema)
 
@@ -109,6 +131,7 @@ export interface GetUsersResponse {
 export interface SearchUsersParams {
   keyword?: string
   group?: string
+  pricing_group?: string
   role?: string
   status?: string
   p?: number
@@ -118,6 +141,7 @@ export interface SearchUsersParams {
 }
 
 export interface UserFormData {
+  personal_pricing?: PersonalRateUpdate
   username: string
   display_name: string
   password?: string

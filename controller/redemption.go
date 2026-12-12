@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func GetAllRedemptions(c *gin.Context) {
@@ -61,6 +62,7 @@ func GetRedemption(c *gin.Context) {
 }
 
 func AddRedemption(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	if !operation_setting.IsPaymentComplianceConfirmed() {
 		common.ApiErrorT(c, "Payment, redemption, subscription, and invitation reward features are disabled. The administrator must confirm compliance terms before enabling them.")
 		return
@@ -96,27 +98,34 @@ func AddRedemption(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	var keys []string
-	for i := 0; i < redemption.Count; i++ {
-		key := common.GetUUID()
-		cleanRedemption := model.Redemption{
-			UserId:            c.GetInt("id"),
-			Name:              redemption.Name,
-			Key:               key,
-			CreatedTime:       common.GetTimestamp(),
-			Quota:             redemption.Quota,
-			ExpiredTime:       redemption.ExpiredTime,
-			InvoiceSourceType: redemption.InvoiceSourceType,
-			InvoiceSourceRef:  redemption.InvoiceSourceRef,
-			InvoiceAmountCNY:  redemption.InvoiceAmountCNY,
+	keys := make([]string, 0, redemption.Count)
+	// Only the creation response carries usable codes. A failed batch must
+	// never leave redeemable rows whose originals the caller did not receive.
+	err = model.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		for range redemption.Count {
+			key := common.GetUUID()
+			cleanRedemption := model.Redemption{
+				UserId:            c.GetInt("id"),
+				Name:              redemption.Name,
+				Key:               key,
+				CreatedTime:       common.GetTimestamp(),
+				Quota:             redemption.Quota,
+				ExpiredTime:       redemption.ExpiredTime,
+				InvoiceSourceType: redemption.InvoiceSourceType,
+				InvoiceSourceRef:  redemption.InvoiceSourceRef,
+				InvoiceAmountCNY:  redemption.InvoiceAmountCNY,
+			}
+			if err := cleanRedemption.InsertWithTx(tx); err != nil {
+				return err
+			}
+			keys = append(keys, key)
 		}
-		err = cleanRedemption.Insert()
-		if err != nil {
-			common.SysError(common.LogText("failed to insert redemption: %s", err.Error()))
-			common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Failed to create redemption code, please try again later"), gin.H{"data": keys})
-			return
-		}
-		keys = append(keys, key)
+		return nil
+	})
+	if err != nil {
+		common.SysError(common.LogText("failed to insert redemption: %s", err.Error()))
+		common.ApiErrorT(c, "Failed to create redemption code, please try again later")
+		return
 	}
 	recordManageAudit(c, "redemption.create", map[string]any{
 		"name":  redemption.Name,

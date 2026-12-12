@@ -74,6 +74,7 @@ export function AutoGroupFrame(props: AutoGroupFrameProps) {
 type GroupRatioBadgeProps = {
   isAuto?: boolean
   ratio: GroupRatio
+  originalRatio?: number
   shouldReduceMotion?: boolean
 }
 
@@ -86,6 +87,7 @@ export function GroupRatioBadge(props: GroupRatioBadgeProps) {
 
   return (
     <GroupMultiplierBadge
+      originalRatio={props.isAuto ? undefined : props.originalRatio}
       ratio={typeof props.ratio === 'number' ? props.ratio : undefined}
       label={
         typeof props.ratio === 'number'
