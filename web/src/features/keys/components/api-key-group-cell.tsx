@@ -42,6 +42,7 @@ import {
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
 import { useApiKeys } from './api-keys-provider'
+import { GroupRatioBadge } from './auto-group-visuals'
 
 type ApiKeyGroupCellProps = {
   apiKey: ApiKey
@@ -64,7 +65,16 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     getStoredApiKeyGroupOption(props.apiKey, t)
   const label = getApiKeyGroupLabel(group, t, selectedOption?.label)
   const description = selectedOption?.desc?.trim()
-  const ratio = selectedOption?.ratio
+  const price = group
+    ? selectedOption
+    : props.options.find((option) => option.inherited)
+  const ratio = price?.ratio
+  const originalRatio = price?.originalRatio
+  const discounted =
+    group !== AUTO_GROUP &&
+    typeof ratio === 'number' &&
+    typeof originalRatio === 'number' &&
+    originalRatio > ratio
 
   // A numeric ratio is shown as-is. Without one, only the two special groups
   // get a word: the user's own group is inherited, Auto is chosen per request.
@@ -134,7 +144,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
                 </span>
               )}
               <span className='truncate'>{label}</span>
-              {ratioLabel && (
+              {ratioLabel && (!discounted || !group) && (
                 <span className='text-muted-foreground shrink-0 tabular-nums'>
                   {ratioLabel}
                 </span>
@@ -151,6 +161,9 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
           </>
         }
       />
+      {discounted && (
+        <GroupRatioBadge ratio={ratio} originalRatio={originalRatio} />
+      )}
       {selectedOption && group !== AUTO_GROUP && (
         <GroupFreeFastBadge {...selectedOption} />
       )}

@@ -399,6 +399,33 @@ describe('API key secret Provider and security dialog lifecycle', () => {
     assertNoPersistentPlaintext()
   })
 
+  test('a late failed clipboard write cannot replace newer success feedback', async () => {
+    const gate = deferred<void>()
+    const write = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        await gate.promise
+        throw new Error('stale clipboard failure')
+      })
+      .mockResolvedValue(undefined)
+    vi.stubGlobal(
+      'navigator',
+      Object.assign(Object.create(window.navigator), {
+        clipboard: { writeText: write },
+      })
+    )
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Show created key' }))
+    const dialog = within(screen.getByRole('dialog'))
+    const button = dialog.getByRole('button', { name: 'Copy API key' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await dialog.findByRole('button', { name: 'Copied' })
+    await act(async () => gate.resolve())
+    expect(dialog.queryByRole('alert')).toBeNull()
+    expect(button).toHaveTextContent('Copied')
+  })
+
   test('an uncached preview uses the newly saved encrypted copy even when the list is stale', async () => {
     token = { ...TOKEN, has_sealed_secret: false }
     renderProvider()

@@ -1749,6 +1749,36 @@ func TestSettle_TieredSnapshotWriteBackUsesSettledFactsAndMatchedTier(t *testing
 	assert.NotContains(t, other, "seconds")
 }
 
+func TestSettle_TokenRecalcKeepsDiscountFromSubmission(t *testing.T) {
+	truncate(t)
+	previous := ratio_setting.ModelRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previous)) })
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"test-model":1}`))
+	const id = 47
+	seedUser(t, id, 9950)
+	seedToken(t, id, id, "task-discount-fixture", 7950)
+	seedChannel(t, id)
+	seedChargedAccounting(t, id, id, id, 50, 1)
+	task := makeTask(id, id, 50, id, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext.GroupRatio = 0.13
+	require.NoError(t, task.Insert())
+	for range 2 {
+		var stored model.Task
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		require.Equal(t, 0.13, stored.PrivateData.BillingContext.GroupRatio)
+		require.True(t, RecalculateTaskQuotaByTokens(context.Background(), &stored, 1000))
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		require.Equal(t, 130, stored.Quota)
+		require.Equal(t, 9870, getUserQuota(t, id))
+		require.Equal(t, 7870, getTokenRemainQuota(t, id))
+		require.Equal(t, 130, getTokenUsedQuota(t, id))
+		require.EqualValues(t, 130, getChannelUsedQuota(t, id))
+		used, requests := getUserUsageAccounting(t, id)
+		require.Equal(t, 130, used)
+		require.Equal(t, 1, requests)
+	}
+}
+
 func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 	previousRatios := ratio_setting.ModelRatio2JSONString()
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"test-model":1}`))

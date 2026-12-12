@@ -16,16 +16,26 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Plus } from 'lucide-react'
+import { Plus, Users } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
+import { UserPricingGroupsDrawer } from './user-pricing-groups-drawer'
 import { useUsers } from './users-provider'
 
 export function UsersPrimaryButtons() {
   const { t } = useTranslation()
   const { setOpen, setCurrentRow } = useUsers()
+  const [pricingOpen, setPricingOpen] = useState(false)
+  const pricingAdmin = useAuthStore(
+    (state) =>
+      (state.auth.user?.role ?? 0) >= ROLE.ADMIN &&
+      (state.auth.user?.subsite_id ?? 0) === 0
+  )
 
   const handleCreate = () => {
     setCurrentRow(null)
@@ -34,6 +44,19 @@ export function UsersPrimaryButtons() {
 
   return (
     <div className='flex gap-2'>
+      {pricingAdmin && (
+        <Button
+          size='sm'
+          variant='outline'
+          onClick={() => setPricingOpen(true)}
+        >
+          <Users />
+          {t('User Group')}
+        </Button>
+      )}
+      {pricingAdmin && pricingOpen && (
+        <UserPricingGroupsDrawer onClose={() => setPricingOpen(false)} />
+      )}
       <Button size='sm' onClick={handleCreate}>
         <Plus className='h-4 w-4' />
         {t('Add User')}

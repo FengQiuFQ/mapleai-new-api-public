@@ -259,6 +259,28 @@ it('still measures rolling logs when hourly dashboard collection is disabled', a
   )
 })
 
+it('pauses bulk copy while a selected key preview is loading', async () => {
+  const user = userEvent.setup()
+  const { get } = await renderKeysPage()
+  await screen.findByText('production')
+  await user.click(screen.getByRole('checkbox', { name: 'Select all' }))
+  const bulk = await screen.findByRole('button', { name: 'Copy selected keys' })
+  let release!: () => void
+  const gate = new Promise<void>((done) => {
+    release = done
+  })
+  get.mockImplementationOnce(async () => {
+    await gate
+    return { data: { success: true, data: buildKey() } }
+  })
+  await user.click(screen.getByRole('button', { name: 'Copy API key' }))
+  expect(bulk).toBeDisabled()
+  await act(async () => release())
+  await screen.findByRole('dialog', { name: 'Copy API key' })
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(bulk).toBeEnabled())
+})
+
 it.each([true, false])(
   'fetches a full key only on explicit copy and honors permission success=%s',
   async (success) => {

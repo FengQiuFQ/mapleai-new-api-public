@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/QuantumNous/new-api/constant"
 
@@ -401,6 +402,7 @@ func GetAllUsers(c *gin.Context) {
 		return
 	}
 
+	applyUserPricingLabels(c, users)
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(users)
 
@@ -425,12 +427,18 @@ func SearchUsers(c *gin.Context) {
 	}
 	pageInfo := common.GetPageQuery(c)
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
-	users, total, err := model.SearchUsers(keyword, group, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
+	pricingGroup := c.Query("pricing_group")
+	if pricingGroup != "" && !pricingAdministrator(c) {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+		return
+	}
+	users, total, err := model.SearchUsersByPricingGroup(keyword, group, pricingGroup, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 
+	applyUserPricingLabels(c, users)
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(users)
 	common.ApiSuccess(c, pageInfo)
@@ -458,11 +466,17 @@ func GetUser(c *gin.Context) {
 		return
 	}
 	user.AdminPermissions = authz.Capabilities(user.Id, user.Role)
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    user,
-	})
+	response := gin.H{"success": true, "message": "", "data": user}
+	if canEditPersonalRates(c, user) {
+		group := c.DefaultQuery("routing_group", user.Group)
+		if group != user.Group && !ratio_setting.ContainsGroupRatio(group) {
+			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+			return
+		}
+		response["personal_pricing"] = personalRateSettings(user, group)
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, response)
 	return
 }
 
@@ -709,20 +723,28 @@ func GetUserModels(c *gin.Context) {
 }
 
 func UpdateUser(c *gin.Context) {
-	var updatedUser model.User
-	err := common.DecodeJson(c.Request.Body, &updatedUser)
+	var request struct {
+		model.User
+		Pricing *personalRateEdit `json:"personal_pricing"`
+	}
+	err := common.DecodeJson(c.Request.Body, &request)
+	updatedUser := request.User
 	if err != nil || updatedUser.Id == 0 {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 	updatedUser.Username = strings.TrimSpace(updatedUser.Username)
-	if updatedUser.Username == "" {
-		common.ApiErrorT(c, "Invalid parameters")
-		return
-	}
-	if err := common.Validate.StructExcept(&updatedUser, "Password"); err != nil {
-		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
-		return
+	ratesOnly := request.Pricing != nil && updatedUser.Username == "" && updatedUser.Password == "" && updatedUser.AdminPermissions == nil &&
+		updatedUser.Group == "" && updatedUser.DisplayName == "" && updatedUser.Remark == "" && updatedUser.Role == 0
+	if !ratesOnly {
+		if updatedUser.Username == "" {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		if err := common.Validate.StructExcept(&updatedUser, "Password"); err != nil {
+			common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
+			return
+		}
 	}
 	originUser, err := model.GetUserById(updatedUser.Id, false)
 	if err != nil {
@@ -740,6 +762,10 @@ func UpdateUser(c *gin.Context) {
 		return
 	}
 	updatePassword := updatedUser.Password != ""
+	if request.Pricing != nil && !canEditPersonalRates(c, originUser) {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+		return
+	}
 	auditParams := map[string]any{
 		"username": originUser.Username,
 		"id":       updatedUser.Id,
@@ -756,15 +782,37 @@ func UpdateUser(c *gin.Context) {
 		auditParams["admin_permissions_updated"] = updatedUser.AdminPermissions != nil
 	}
 	authzTouched := false
-	if err := model.DB.Transaction(func(tx *gorm.DB) error {
+	saveProfile := func(tx *gorm.DB) error {
 		if err := updatedUser.EditWithTx(tx, updatePassword); err != nil {
 			return err
 		}
 		touched, err := updateAdminPermissionsForUserInTx(c, tx, updatedUser.Id, originUser.Role, updatedUser.AdminPermissions)
 		authzTouched = touched
 		return err
-	}); err != nil {
+	}
+	if request.Pricing == nil {
+		err = model.DB.Transaction(saveProfile)
+	} else {
+		if ratesOnly {
+			saveProfile = nil
+		}
+		err = savePersonalRates(c, updatedUser.Id, request.Pricing, updatedUser.Group, saveProfile, auditParams)
+	}
+	if errors.Is(err, errPersonalRateConflict) {
+		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Personal multipliers changed. Reopen the user before saving."))
+		return
+	}
+	if errors.Is(err, errPersonalRateInvalid) {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Select each group once and enter a positive multiplier below its regular rate."))
+		return
+	}
+	if err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if ratesOnly {
+		recordManageAuditFor(c, updatedUser.Id, "user.update", auditParams)
+		common.ApiSuccess(c, nil)
 		return
 	}
 	if authzTouched {

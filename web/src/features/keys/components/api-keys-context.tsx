@@ -60,9 +60,17 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
     id: number
     resolve: (value: string | null) => void
   } | null>(null)
-  const requests = useRef<Partial<Record<number, Promise<string | null>>>>({})
+  const requests = useRef<
+    Partial<
+      Record<
+        number,
+        { intent: number; resolve: boolean; result: Promise<string | null> }
+      >
+    >
+  >({})
   const activation = useRef(0)
   const dialogRequest = useRef(0)
+  const copyAttempt = useRef(0)
   const mounted = useRef(false)
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined
@@ -159,7 +167,10 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       if (memory.current[id] && expires.current[id] > Date.now()) {
         return memory.current[id]
       }
-      if (requests.current[id]) return requests.current[id]
+      const existing = requests.current[id]
+      if (existing && (existing.resolve || mode !== 'resolve')) {
+        return existing.result
+      }
       const generation = activation.current
       const intent = ++dialogRequest.current
       const request = (async () => {
@@ -187,12 +198,20 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
             setSecretDialog({ token, mode: 'resolve' })
           })
         } catch (error) {
-          if (mounted.current && activation.current === generation) {
+          if (
+            mounted.current &&
+            activation.current === generation &&
+            intent === dialogRequest.current
+          ) {
             handleServerError(error)
           }
           return null
         } finally {
-          if (mounted.current && activation.current === generation) {
+          if (
+            mounted.current &&
+            activation.current === generation &&
+            requests.current[id]?.intent === intent
+          ) {
             delete requests.current[id]
             setLoadingKeys((value) => {
               const next = { ...value }
@@ -202,7 +221,11 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
           }
         }
       })()
-      requests.current[id] = request
+      requests.current[id] = {
+        intent,
+        resolve: mode === 'resolve',
+        result: request,
+      }
       return request
     },
     [t]
@@ -244,10 +267,12 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
     const value = memory.current[id]
     if (!value || expires.current[id] <= Date.now()) return
     const generation = activation.current
+    const attempt = ++copyAttempt.current
     const ok = await copyToClipboard(value)
     if (
       !mounted.current ||
       generation !== activation.current ||
+      attempt !== copyAttempt.current ||
       value !== memory.current[id]
     ) {
       return

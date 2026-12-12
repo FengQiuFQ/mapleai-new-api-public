@@ -227,6 +227,10 @@ func Redeem(key string, userId int) (quota int, err error) {
 }
 
 func (redemption *Redemption) Insert() error {
+	return redemption.InsertWithTx(DB)
+}
+
+func (redemption *Redemption) InsertWithTx(tx *gorm.DB) error {
 	if redemption.InvoiceSourceType == "" {
 		redemption.InvoiceSourceType = "balance"
 	}
@@ -261,7 +265,7 @@ func (redemption *Redemption) Insert() error {
 	// Keep the legacy unique key column populated without storing the secret.
 	// Hash-aware lookups never accept this marker as a code.
 	stored.Key = hash[:32]
-	if err := DB.Create(&stored).Error; err != nil {
+	if err := tx.Create(&stored).Error; err != nil {
 		return err
 	}
 	redemption.Id, redemption.KeyHash, redemption.KeyPrefix = stored.Id, stored.KeyHash, stored.KeyPrefix

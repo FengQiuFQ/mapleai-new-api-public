@@ -19,18 +19,21 @@ func TestModelPriceHelperUsesSelectedGroupPrice(t *testing.T) {
 	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error { saved[key] = value; return nil }))
 	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-		"billing_setting.billing_mode":       `{"shared-model":"tiered_expr"}`,
-		"billing_setting.billing_expr":       `{"shared-model":"tier(\"base\", p * 9 + c * 20)"}`,
-		"billing_setting.group_billing_expr": `{"a":{"shared-model":"tier(\"a\", p * 2 + c * 8)"},"b":{"shared-model":"tier(\"b\", p * 5 + c * 10)"},"free":{"shared-model":"tier(\"free\", p * 0 + c * 0)"}}`,
+		"group_ratio_setting.group_ratio":       `{"a":1,"b":1,"default":1,"free":1}`,
+		"group_ratio_setting.group_group_ratio": `{"@user:41":{"a":0.13,"b":0.22,"default":0.28}}`,
+		"billing_setting.billing_mode":          `{"shared-model":"tiered_expr"}`,
+		"billing_setting.billing_expr":          `{"shared-model":"tier(\"base\", p * 9 + c * 20)"}`,
+		"billing_setting.group_billing_expr":    `{"a":{"shared-model":"tier(\"a\", p * 2 + c * 8)"},"b":{"shared-model":"tier(\"b\", p * 5 + c * 10)"},"free":{"shared-model":"tier(\"free\", p * 0 + c * 0)"}}`,
 	}))
 	for _, tc := range []struct {
 		group string
+		user  int
 		want  int
-	}{{"a", 1400}, {"b", 3000}, {"free", 0}, {"default", 5500}} {
+	}{{"a", 0, 1400}, {"b", 0, 3000}, {"free", 0, 0}, {"default", 0, 5500}, {"a", 41, 182}, {"b", 41, 660}, {"default", 41, 1540}} {
 		t.Run(tc.group, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
-			info := &relaycommon.RelayInfo{OriginModelName: "shared-model", UserGroup: "default", UsingGroup: tc.group}
+			info := &relaycommon.RelayInfo{UserId: tc.user, OriginModelName: "shared-model", UserGroup: "default", UsingGroup: tc.group}
 			_, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 			require.NoError(t, err)
 			require.Equal(t, "shared-model", info.TieredBillingSnapshot.ModelName)

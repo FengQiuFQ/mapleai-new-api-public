@@ -59,6 +59,8 @@ export type ApiKeyGroupOption = FreeFastSchedule & {
   label: string
   desc?: string
   ratio?: number | string
+  originalRatio?: number
+  inherited?: boolean
   platform?: string
   order?: number
   hidden?: boolean
@@ -218,6 +220,7 @@ export function ApiKeyGroupCombobox(props: ApiKeyGroupComboboxProps) {
             <span className='shrink-0 self-start pt-0.5'>
               <GroupRatioBadge
                 ratio={selectedOption?.ratio}
+                originalRatio={selectedOption?.originalRatio}
                 isAuto={isAutoSelected}
                 shouldReduceMotion={shouldReduceMotion}
               />
@@ -318,6 +321,7 @@ export function ApiKeyGroupCombobox(props: ApiKeyGroupComboboxProps) {
                         </span>
                         <GroupRatioBadge
                           ratio={option.ratio}
+                          originalRatio={option.originalRatio}
                           isAuto={isAutoOption}
                           shouldReduceMotion={shouldReduceMotion}
                         />

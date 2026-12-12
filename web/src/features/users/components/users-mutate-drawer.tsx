@@ -97,7 +97,8 @@ import {
   transformFormDataToPayload,
   transformUserToFormDefaults,
 } from '../lib'
-import type { User } from '../types'
+import type { PersonalPricing, User } from '../types'
+import { PersonalRateFields } from './personal-rate-fields'
 import { UserQuotaDialog } from './user-quota-dialog'
 import { useUsers } from './users-provider'
 
@@ -118,6 +119,11 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  const [loaded, setLoaded] = useState<{
+    user: User
+    pricing?: PersonalPricing
+  }>()
+  const targetId = currentRow?.id
   // Matrix as loaded from the server; an unchanged matrix is not resubmitted so
   // routine edits of an administrator do not require step-up verification.
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
@@ -145,23 +151,81 @@ export function UsersMutateDrawer({
 
   // Load existing data when updating
   useEffect(() => {
-    if (open && isUpdate && currentRow) {
+    let active = true
+    setLoaded(undefined)
+    if (open && targetId) {
       // For update, fetch fresh data
-      getUser(currentRow.id)
+      form.reset(USER_FORM_DEFAULT_VALUES)
+      getUser(targetId)
         .then((result) => {
-          if (result.success && result.data) {
+          if (!active) return
+          if (result.success && result.data?.id === targetId) {
             loadedPermissions.current = result.data.admin_permissions
-            form.reset(transformUserToFormDefaults(result.data))
+            form.reset(
+              transformUserToFormDefaults(result.data, result.personal_pricing)
+            )
+            setLoaded({ user: result.data, pricing: result.personal_pricing })
           } else {
             handleServerError(result, t('Failed to load'))
           }
         })
-        .catch((error) => handleServerError(error, t('Failed to load')))
-    } else if (open && !isUpdate) {
+        .catch((error) => {
+          if (active) handleServerError(error, t('Failed to load'))
+        })
+    } else if (open) {
       // For create, reset to defaults
       form.reset(USER_FORM_DEFAULT_VALUES)
     }
-  }, [open, isUpdate, currentRow, form, t])
+    return () => {
+      active = false
+    }
+  }, [open, targetId, form, t])
+
+  const selectedGroup = form.watch('group')
+  const ready = !isUpdate || loaded?.user.id === targetId
+  const pricing = ready ? loaded?.pricing : undefined
+  const previewing = !!pricing && selectedGroup !== loaded?.user.group
+  const preview = useQuery({
+    queryKey: [
+      'admin-user-group-prices',
+      targetId,
+      pricing?.revision,
+      selectedGroup,
+    ],
+    enabled: open && previewing && !!selectedGroup,
+    retry: false,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!targetId) return null
+      const result = requireServerSuccess(
+        await getUser(targetId, selectedGroup)
+      )
+      return result.personal_pricing ?? null
+    },
+  })
+  const previewPending = previewing && preview.isFetching
+  let previewError = ''
+  if (previewing && !previewPending) {
+    if (preview.isError || !preview.data) previewError = t('Failed to load')
+    else if (preview.data.revision !== pricing?.revision) {
+      previewError = t(
+        'Personal multipliers changed. Reopen the user before saving.'
+      )
+    }
+  }
+  const membership = form.watch('pricing_group') ?? ''
+  const source = previewing ? preview.data : pricing
+  const memberRates = source?.price_groups?.[membership]
+  const activePricing =
+    source && memberRates
+      ? {
+          ...source,
+          groups: source.groups.map((g) => {
+            const rate = memberRates[g.group]
+            return rate > 0 ? { ...g, ratio: Math.min(g.ratio, rate) } : g
+          }),
+        }
+      : source
 
   const { meta: currencyMeta } = getCurrencyDisplay()
   const currencyLabel = getCurrencyLabel()
@@ -173,6 +237,7 @@ export function UsersMutateDrawer({
   const targetIsAdmin = (selectedRole ?? currentRow?.role ?? 0) >= ROLE.ADMIN
 
   const onSubmit = async (data: UserFormValues) => {
+    if (!ready || previewPending || previewError) return
     if (!isUpdate || data.password) {
       if (!accountPasswordSchema.safeParse(data.password ?? '').success) {
         form.setError('password', {
@@ -190,6 +255,49 @@ export function UsersMutateDrawer({
         currentRow?.id,
         permissionCatalog
       )
+      let ratesOnly = false
+      if (loaded && pricing && activePricing) {
+        const rates = (data.personal_rates ?? []).map((row) => ({
+          group: row.group,
+          ratio: Number(row.ratio),
+        }))
+        const seen = new Set<string>()
+        let changed = rates.length !== Object.keys(pricing.rates).length
+        for (const { group, ratio } of rates) {
+          const regular = activePricing.groups.find((g) => g.group === group)
+          const edited = pricing.rates[group] !== ratio
+          if (
+            !group ||
+            seen.has(group) ||
+            !Number.isFinite(ratio) ||
+            ratio <= 0 ||
+            (edited && (!regular || ratio >= regular.ratio))
+          ) {
+            form.setError('personal_rates', {
+              message: t(
+                'Select each group once and enter a positive multiplier below its regular rate.'
+              ),
+            })
+            return
+          }
+          seen.add(group)
+          changed ||= edited
+        }
+        if (changed || membership !== pricing.membership) {
+          payload.personal_pricing = {
+            revision: pricing.revision,
+            rates,
+            membership,
+          }
+          const original = transformUserToFormDefaults(loaded.user)
+          ratesOnly =
+            !data.password &&
+            !payload.admin_permissions &&
+            data.group === original.group &&
+            data.display_name === original.display_name &&
+            data.remark === original.remark
+        }
+      }
       if (
         isUpdate &&
         payload.admin_permissions &&
@@ -234,7 +342,12 @@ export function UsersMutateDrawer({
       }
       const result = isUpdate
         ? await updateUser(
-            payload as typeof payload & { id: number },
+            ratesOnly && payload.personal_pricing
+              ? {
+                  id: currentRow.id,
+                  personal_pricing: payload.personal_pricing,
+                }
+              : (payload as typeof payload & { id: number }),
             proofToken
           )
         : await createUser(payload, proofToken)
@@ -264,9 +377,15 @@ export function UsersMutateDrawer({
     if (!currentRow) return
     try {
       const result = requireServerSuccess(await getUser(currentRow.id))
-      if (result.success && result.data) {
-        loadedPermissions.current = result.data.admin_permissions
-        form.reset(transformUserToFormDefaults(result.data))
+      if (
+        result.success &&
+        result.data?.id === currentRow.id &&
+        form.getValues('username') === currentRow.username
+      ) {
+        form.setValue(
+          'quota_dollars',
+          transformUserToFormDefaults(result.data).quota_dollars
+        )
       }
       triggerRefresh()
     } catch (error) {
@@ -429,12 +548,44 @@ export function UsersMutateDrawer({
                 <SideDrawerSection>
                   <h3 className='text-sm font-medium'>{t('Group & Quota')}</h3>
 
+                  {pricing && (
+                    <FormField
+                      control={form.control}
+                      name='pricing_group'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('User Group')}</FormLabel>
+                          <FormControl>
+                            <Combobox
+                              options={[
+                                { value: '', label: t('Default group') },
+                                ...Object.keys(pricing.price_groups)
+                                  .sort()
+                                  .map((name) => ({
+                                    label: name,
+                                    value: name,
+                                  })),
+                              ]}
+                              value={field.value}
+                              onValueChange={(value) => {
+                                field.onChange(value)
+                                form.clearErrors('personal_rates')
+                              }}
+                              disabled={isSubmitting}
+                              className='w-full'
+                            />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                  )}
+
                   <FormField
                     control={form.control}
                     name='group'
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>{t('Group')}</FormLabel>
+                        <FormLabel>{t('Routing group')}</FormLabel>
                         <FormControl>
                           <Combobox
                             options={groups.map((group) => ({
@@ -512,6 +663,22 @@ export function UsersMutateDrawer({
                   />
                 </SideDrawerSection>
               )}
+
+              {pricing &&
+                (previewPending || previewError ? (
+                  <SideDrawerSection>
+                    <p role='status' className='text-muted-foreground text-sm'>
+                      {previewError || t('Loading...')}
+                    </p>
+                  </SideDrawerSection>
+                ) : (
+                  activePricing && (
+                    <PersonalRateFields
+                      pricing={activePricing}
+                      disabled={isSubmitting}
+                    />
+                  )
+                ))}
 
               {canEditAdminPermissions &&
                 targetIsAdmin &&
@@ -599,7 +766,13 @@ export function UsersMutateDrawer({
             <SheetClose render={<Button variant='outline' />}>
               {t('Close')}
             </SheetClose>
-            <Button form='user-form' type='submit' disabled={isSubmitting}>
+            <Button
+              form='user-form'
+              type='submit'
+              disabled={
+                isSubmitting || !ready || previewPending || !!previewError
+              }
+            >
               {isSubmitting ? t('Saving...') : t('Save changes')}
             </Button>
           </SheetFooter>

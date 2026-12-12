@@ -29,7 +29,25 @@ export function GroupMultiplierBadge(props: {
   className?: string
   label?: string
   ratio?: number | null
+  originalRatio?: number
 }) {
+  if (
+    typeof props.ratio === 'number' &&
+    props.ratio >= 0 &&
+    typeof props.originalRatio === 'number' &&
+    Number.isFinite(props.originalRatio) &&
+    props.originalRatio > props.ratio
+  ) {
+    return (
+      <Badge
+        variant='outline'
+        className='h-6 shrink-0 gap-1 rounded-full border-transparent bg-(--key-rate-bg) px-2.5 font-semibold text-(--key-rate-fg) tabular-nums'
+      >
+        <del className='opacity-65 dark:opacity-50'>{props.originalRatio}x</del>
+        <strong className='font-bold'>{props.ratio}x</strong>
+      </Badge>
+    )
+  }
   let colorClassName =
     'border-muted-foreground/30 bg-muted text-muted-foreground'
   if (props.ratio != null && props.ratio > 1) {

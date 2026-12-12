@@ -33,7 +33,7 @@ func groupNotificationGroup(ctx context.Context, user model.User, group string) 
 		if !CanWatchGroup(user.Group, group) {
 			return "", 0, model.ErrSubsiteForbidden
 		}
-		return system_setting.GetGroupDisplay(group).Label, GetUserGroupRatio(user.Group, group), nil
+		return system_setting.GetGroupDisplay(group).Label, ResolveAccountGroupRatio(user.Id, 0, user.Group, group).GroupRatio, nil
 	}
 	rate, err := model.AuthorizeSubsiteGroup(ctx, user.SubsiteID, user.Id, group)
 	if err != nil {

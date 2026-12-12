@@ -57,11 +57,13 @@ func GetUserGroups(c *gin.Context) {
 	}
 	userGroup := ""
 	// /api/user/groups is public, so anonymous requests have no user id and use the public groups
-	if userId := c.GetInt("id"); userId > 0 {
+	userId := c.GetInt("id")
+	if userId > 0 {
+		c.Header("Cache-Control", "private, no-store")
 		userGroup, _ = model.GetUserGroup(userId, false)
 	}
 	userUsableGroups := service.GetUserUsableGroups(userGroup)
-	for groupName, _ := range ratio_setting.GetGroupRatioCopy() {
+	for groupName, baseRate := range ratio_setting.GetGroupRatioCopy() {
 		if !service.IsGroupPubliclyVisible(groupName) {
 			continue
 		}
@@ -71,8 +73,9 @@ func GetUserGroups(c *gin.Context) {
 			if display.Description != nil {
 				desc = *display.Description
 			}
+			price := service.ResolveAccountGroupRatio(userId, 0, userGroup, groupName)
 			usableGroups[groupName] = map[string]any{
-				"ratio":                service.GetUserGroupRatio(userGroup, groupName),
+				"ratio":                price.GroupRatio,
 				"desc":                 desc,
 				"platform":             display.Platform,
 				"label":                display.Label,
@@ -81,6 +84,12 @@ func GetUserGroups(c *gin.Context) {
 				"free_fast_enabled":    display.FreeFastEnabled,
 				"free_fast_start_time": display.FreeFastStartTime,
 				"free_fast_end_time":   display.FreeFastEndTime,
+			}
+			if userId > 0 && price.HasSpecialRatio && price.GroupRatio < baseRate {
+				usableGroups[groupName]["original_ratio"] = baseRate
+				if groupName == userGroup {
+					usableGroups[groupName]["inherited"] = true
+				}
 			}
 		}
 	}

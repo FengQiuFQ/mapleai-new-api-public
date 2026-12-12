@@ -65,6 +65,8 @@ export async function getUserGroups(): Promise<{
     {
       desc: string
       ratio: number | string
+      original_ratio?: number
+      inherited?: boolean
       platform?: string
       label?: string
       order?: number

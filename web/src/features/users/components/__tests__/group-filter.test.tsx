@@ -57,6 +57,11 @@ async function renderUsers(initialEntry = '/users/') {
     if (url === '/api/group/') {
       return { data: { success: true, data: ['default', 'premium'] } }
     }
+    if (url === '/api/user/pricing-groups') {
+      return {
+        data: { success: true, data: { groups: { VIP: { premium: 0.22 } } } },
+      }
+    }
     return {
       data: {
         success: true,
@@ -111,17 +116,28 @@ async function renderUsers(initialEntry = '/users/') {
   return { get, router }
 }
 
-// The User Group column header is a sort menu with the same name; the
+// The routing group column header is a sort menu with the same name; the
 // filter chip is the one that opens a dialog.
 function getGroupFilterTrigger() {
   const trigger = screen
-    .getAllByRole('button', { name: /^User Group/ })
+    .getAllByRole('button', { name: /^Routing group/ })
     .find((button) => button.getAttribute('aria-haspopup') === 'dialog')
   expect(trigger).toBeDefined()
   return trigger as HTMLElement
 }
 
-it('searches only the selected user group and lists all users again after the filter is cleared', async () => {
+it('filters customer pricing groups without changing the routing filter', async () => {
+  const { get } = await renderUsers()
+  await userEvent.click(screen.getByRole('button', { name: /^User Group/ }))
+  await userEvent.click(await screen.findByRole('option', { name: /^VIP/ }))
+  await waitFor(() =>
+    expect(get).toHaveBeenCalledWith(
+      '/api/user/search?keyword=&group=&pricing_group=VIP&p=1&page_size=20'
+    )
+  )
+})
+
+it('searches only the selected routing group and lists all users again after the filter is cleared', async () => {
   const user = userEvent.setup()
   const { get, router } = await renderUsers()
   expect(get).toHaveBeenCalledWith('/api/user/', {

@@ -105,6 +105,7 @@ type User struct {
 	UsedQuota            int                        `json:"used_quota" gorm:"type:int;default:0;column:used_quota"` // used quota
 	RequestCount         int                        `json:"request_count" gorm:"type:int;default:0;"`               // request number
 	Group                string                     `json:"group" gorm:"type:varchar(64);default:'default'"`
+	PricingGroup         string                     `json:"pricing_group,omitempty" gorm:"-"`
 	AffCode              string                     `json:"aff_code" gorm:"type:varchar(32);column:aff_code;uniqueIndex"`
 	AffCount             int                        `json:"aff_count" gorm:"type:int;default:0;column:aff_count"`
 	AffQuota             int                        `json:"aff_quota" gorm:"type:bigint;default:0;column:aff_quota"`           // 邀请剩余额度
@@ -444,6 +445,10 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 }
 
 func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+	return SearchUsersByPricingGroup(keyword, group, "", role, status, startIdx, num, sortOptions...)
+}
+
+func SearchUsersByPricingGroup(keyword, group, pricingGroup string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
 	var err error
@@ -477,6 +482,21 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	query = query.Where("("+likeCondition+")", likeArgs...)
 	if group != "" {
 		query = query.Where(commonGroupCol+" = ?", group)
+	}
+	if pricingGroup != "" {
+		var ids []int
+		for id, name := range CurrentPricingGroups().Members {
+			if pricingGroup == "default" || name == pricingGroup {
+				ids = append(ids, id)
+			}
+		}
+		if pricingGroup == "default" {
+			if len(ids) > 0 {
+				query = query.Where("id NOT IN ?", ids)
+			}
+		} else {
+			query = query.Where("id IN ?", ids)
+		}
 	}
 	if role != nil {
 		query = query.Where("role = ?", *role)

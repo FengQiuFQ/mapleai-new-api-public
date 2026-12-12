@@ -231,6 +231,7 @@ export function ApiKeysMutateDialog(props: ApiKeysMutateDialogProps) {
       label: getApiKeyGroupLabel(key, t, info.label),
       desc: info.desc ? translateServerText(t, info.desc) : undefined,
       ratio: info.ratio,
+      originalRatio: info.original_ratio,
       platform: info.platform,
       order: info.order,
       hidden: info.hidden,

@@ -89,6 +89,7 @@ function installApiFixtures(
     {
       desc: string
       ratio: number | string
+      original_ratio?: number
       platform?: string
       label?: string
       order?: number
@@ -794,6 +795,40 @@ describe('API key provider selection', () => {
           .getByRole('option', { name: /Standard route/ })
           .querySelector('[data-slot="free-fast-availability"]')
       ).toBeNull()
+    }
+  )
+
+  test.each(['create', 'edit'])(
+    '%s dialog keeps the account price and the crossed-out original in the menu',
+    async (mode) => {
+      installApiFixtures([], {
+        default: {
+          desc: 'Preferred route',
+          ratio: 0.22,
+          original_ratio: 0.24,
+          platform: 'openai',
+        },
+      })
+      if (mode === 'edit') {
+        await renderEditDialog(buildStoredKey())
+      } else {
+        await renderCreateDialog(false)
+        fireEvent.click(screen.getByRole('radio', { name: 'OpenAI' }))
+      }
+      const trigger = getControlByLabel('Group')
+      expect(trigger.querySelector('del')?.parentElement).toHaveTextContent(
+        /^0[.]24x\s*0[.]22x$/
+      )
+      fireEvent.click(trigger)
+      const option = await screen.findByRole('option', {
+        name: /Preferred route/,
+      })
+      expect(
+        within(option).getByText('0.24x', { selector: 'del' })
+      ).toBeVisible()
+      expect(option.querySelector('del')?.parentElement).toHaveTextContent(
+        /^0[.]24x\s*0[.]22x$/
+      )
     }
   )
 

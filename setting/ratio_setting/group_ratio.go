@@ -3,6 +3,9 @@ package ratio_setting
 import (
 	"encoding/json"
 	"errors"
+	"maps"
+	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -85,7 +88,44 @@ func GetGroupRatio(name string) float64 {
 	return ratio
 }
 
+// @user:<id> is a pricing rule, never a routable group or permission grant.
+const AccountPricePrefix = "@user:"
+
+func AccountPriceKey(userID int) string {
+	return AccountPricePrefix + strconv.Itoa(userID)
+}
+
+func AccountRates(userID int) map[string]float64 {
+	rates, _ := groupGroupRatioMap.Get(AccountPriceKey(userID))
+	if rates == nil {
+		return map[string]float64{}
+	}
+	return maps.Clone(rates)
+}
+
+// The general settings editor must never round-trip personal pricing rows.
+func GroupOverridesForSettings() string {
+	groups := groupGroupRatioMap.ReadAll()
+	maps.DeleteFunc(groups, func(key string, _ map[string]float64) bool {
+		return strings.HasPrefix(key, AccountPricePrefix)
+	})
+	encoded, _ := common.Marshal(groups)
+	return string(encoded)
+}
+
+func GetAccountDiscount(userID int, route string, regular float64) (float64, bool) {
+	if userID <= 0 || regular <= 0 {
+		return 0, false
+	}
+	rates, _ := groupGroupRatioMap.Get(AccountPriceKey(userID))
+	rate := rates[route]
+	return rate, rate > 0 && rate < regular
+}
+
 func GetGroupGroupRatio(userGroup, usingGroup string) (float64, bool) {
+	if strings.HasPrefix(userGroup, AccountPricePrefix) {
+		return -1, false
+	}
 	gp, ok := groupGroupRatioMap.Get(userGroup)
 	if !ok {
 		return -1, false

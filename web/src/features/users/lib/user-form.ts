@@ -27,7 +27,7 @@ import { quotaUnitsToDollars } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 
 import { DEFAULT_GROUP } from '../constants'
-import { type UserFormData, type User } from '../types'
+import type { UserFormData, User, PersonalPricing } from '../types'
 
 // ============================================================================
 // Form Schema
@@ -40,7 +40,11 @@ export const userFormSchema = z.object({
   role: z.number().optional(),
   quota_dollars: z.number().min(0).optional(),
   group: z.string().optional(),
+  pricing_group: z.string().optional(),
   remark: z.string().optional(),
+  personal_rates: z
+    .array(z.object({ group: z.string(), ratio: z.string() }))
+    .optional(),
   admin_permissions: z
     .record(z.string(), z.record(z.string(), z.boolean()))
     .optional(),
@@ -59,7 +63,9 @@ export const USER_FORM_DEFAULT_VALUES: UserFormValues = {
   role: 1, // Default to common user
   quota_dollars: 0,
   group: DEFAULT_GROUP,
+  pricing_group: '',
   remark: '',
+  personal_rates: [],
   // Filled against the backend catalog at render time; see UsersMutateDrawer.
   admin_permissions: {},
 }
@@ -112,7 +118,10 @@ export function transformFormDataToPayload(
  * through as-is (the backend already returns a full matrix); it is filled against
  * the catalog at render time in UsersMutateDrawer.
  */
-export function transformUserToFormDefaults(user: User): UserFormValues {
+export function transformUserToFormDefaults(
+  user: User,
+  pricing?: PersonalPricing
+): UserFormValues {
   return {
     username: user.username,
     display_name: user.display_name,
@@ -120,7 +129,11 @@ export function transformUserToFormDefaults(user: User): UserFormValues {
     role: user.role,
     quota_dollars: quotaUnitsToDollars(user.quota),
     group: user.group || DEFAULT_GROUP,
+    pricing_group: pricing?.membership ?? '',
     remark: user.remark || '',
     admin_permissions: user.admin_permissions ?? {},
+    personal_rates: Object.entries(pricing?.rates ?? {}).map(
+      ([group, ratio]) => ({ group, ratio: String(ratio) })
+    ),
   }
 }

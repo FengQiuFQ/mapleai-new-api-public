@@ -312,26 +312,29 @@ export function RedemptionsMutateDrawer({
       } else {
         // Create mode
         const result = await createRedemption(basePayload)
-        if (result.success) {
+        const keys = Array.isArray(result.data)
+          ? result.data.filter(
+              (key) => typeof key === 'string' && key.trim() !== ''
+            )
+          : []
+        if (keys.length > 0) {
           draft.markSubmitted()
-          const count = result.data?.length || 0
-          toast.success(
-            count > 1
-              ? t('Successfully created {{count}} redemption codes', {
-                  count,
-                })
-              : t(SUCCESS_MESSAGES.REDEMPTION_CREATED)
-          )
-          if (result.data?.length) {
-            setCreatedCodes({
-              keys: result.data,
-              name: basePayload.name,
-              quota: formatQuotaWithCurrency(basePayload.quota, {
-                abbreviate: false,
-              }),
-            })
-          }
+          setCreatedCodes({
+            keys,
+            partial: !result.success || keys.length !== basePayload.count,
+            name: basePayload.name,
+            quota: formatQuotaWithCurrency(basePayload.quota, {
+              abbreviate: false,
+            }),
+          })
           onOpenChange(false)
+          triggerRefresh()
+        } else if (result.success) {
+          draft.markSubmitted()
+          onOpenChange(false)
+          toast.error(
+            t('No codes were returned. Check the list before retrying.')
+          )
           triggerRefresh()
         } else {
           handleServerError(result)
