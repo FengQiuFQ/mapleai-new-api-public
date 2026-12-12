@@ -101,6 +101,29 @@ func cancelledRequestQuota(c *gin.Context, info *relaycommon.RelayInfo, quota in
 	return quota
 }
 
+// Cancelled requests use the same charged amount in the usage counters, even
+// when no usage arrived. A repeated cancellation finalizer counts once.
+func recordBilledRequestUsage(c *gin.Context, info *relaycommon.RelayInfo, quota int) {
+	if IsCancelledBilledRequest(c, info) {
+		quota = cancelledRequestQuota(c, info, quota)
+		const recordedKey = "cancelled_request_usage_quota"
+		previous, recorded := c.Get(recordedKey)
+		if recorded {
+			delta := quota - previous.(int)
+			if delta <= 0 {
+				return
+			}
+			c.Set(recordedKey, quota)
+			model.UpdateUserUsedQuota(info.UserId, delta)
+			model.UpdateChannelUsedQuota(info.ChannelId, delta)
+			return
+		}
+		c.Set(recordedKey, quota)
+	}
+	model.UpdateUserUsedQuotaAndRequestCount(info.UserId, quota)
+	model.UpdateChannelUsedQuota(info.ChannelId, quota)
+}
+
 // SettleCancelledRequestBilling converts the existing hold into a completed
 // charge when cancellation ended the request before a usage response arrived.
 // Usage already processed by a response handler settles through the same floor.
@@ -117,6 +140,7 @@ func SettleCancelledRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) 
 	if !info.StartTime.IsZero() {
 		seconds = max(0, int(time.Since(info.StartTime)/time.Second))
 	}
+	recordBilledRequestUsage(c, info, 0)
 	return SettleAndRecordConsumeLog(c, info, 0, model.RecordConsumeLogParams{
 		ChannelId: info.ChannelId, ModelName: info.OriginModelName,
 		TokenId: info.TokenId, TokenName: c.GetString("token_name"),

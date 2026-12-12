@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -67,6 +68,7 @@ func TestCancelledRequestBillingDatabaseMatrix(t *testing.T) {
 			for _, tc := range []struct {
 				name                                                                                    string
 				beforeDispatch, ordinaryFailure, usageResponse, settlementFailure, cancelAfterRejection bool
+				usageKind                                                                               string
 				reserved, usage, want                                                                   int
 			}{
 				{name: "cancel before first token", reserved: 100, want: 100},
@@ -76,6 +78,13 @@ func TestCancelledRequestBillingDatabaseMatrix(t *testing.T) {
 				{name: "rejection followed by disconnect refunds", ordinaryFailure: true, cancelAfterRejection: true, reserved: 100},
 				{name: "lower usage retains floor", usageResponse: true, reserved: 100, usage: 80, want: 100},
 				{name: "later higher usage charges difference", usageResponse: true, reserved: 100, usage: 180, want: 180},
+				{name: "zero text usage retains floor", usageResponse: true, reserved: 100, want: 100},
+				{name: "lower audio usage retains floor", usageResponse: true, usageKind: "audio", reserved: 100, usage: 80, want: 100},
+				{name: "higher audio usage charges difference", usageResponse: true, usageKind: "audio", reserved: 100, usage: 180, want: 180},
+				{name: "zero audio usage retains floor", usageResponse: true, usageKind: "audio", reserved: 100, want: 100},
+				{name: "lower realtime usage retains floor", usageResponse: true, usageKind: "realtime", reserved: 100, usage: 80, want: 100},
+				{name: "higher realtime usage charges difference", usageResponse: true, usageKind: "realtime", reserved: 100, usage: 180, want: 180},
+				{name: "zero realtime usage retains floor", usageResponse: true, usageKind: "realtime", reserved: 100, want: 100},
 				{name: "zero actual reservation", reserved: 0, want: 0},
 				{name: "failed settlement recovers without refund", settlementFailure: true, reserved: 100, want: 100},
 			} {
@@ -96,6 +105,9 @@ func TestCancelledRequestBillingDatabaseMatrix(t *testing.T) {
 					info := &relaycommon.RelayInfo{UserId: user.Id, UserQuota: 1000, TokenId: token.Id, TokenKey: token.Key, RequestId: requestID, OriginModelName: "cancelled-billing-model", UserGroup: "default", UsingGroup: "default", StartTime: time.Now(), ChannelMeta: &relaycommon.ChannelMeta{ChannelId: selected.Id}}
 					info.UserSetting.BillingPreference = "wallet_only"
 					info.UserSetting.QuotaWarningEnabled = new(bool)
+					info.PriceData.ModelRatio = 1
+					info.PriceData.CompletionRatio = 1
+					info.PriceData.GroupRatioInfo.GroupRatio = 1
 					require.Nil(t, service.PreConsumeBilling(c, min(tc.reserved, 100), info))
 					if tc.reserved > 100 {
 						require.NoError(t, info.Billing.ReserveBeforeSubmit(tc.reserved))
@@ -153,7 +165,15 @@ func TestCancelledRequestBillingDatabaseMatrix(t *testing.T) {
 						require.NoError(t, transportErr)
 						cancel()
 						transportErr = context.Canceled
-						require.NoError(t, service.SettleAndRecordConsumeLog(c, info, tc.usage, model.RecordConsumeLogParams{TokenId: token.Id, ChannelId: selected.Id, ModelName: info.OriginModelName, Group: "default", Quota: tc.usage}))
+						usage := &dto.Usage{PromptTokens: tc.usage, TotalTokens: tc.usage, PromptTokensDetails: dto.InputTokenDetails{TextTokens: tc.usage}}
+						switch tc.usageKind {
+						case "audio":
+							service.PostAudioConsumeQuota(c, info, usage, nil)
+						case "realtime":
+							service.PostWssConsumeQuota(c, info, info.OriginModelName, &dto.RealtimeUsage{InputTokens: tc.usage, TotalTokens: tc.usage, InputTokenDetails: dto.InputTokenDetails{TextTokens: tc.usage}}, nil)
+						default:
+							service.PostTextConsumeQuota(c, info, usage, nil)
+						}
 					}
 					if tc.ordinaryFailure {
 						transportErr = errors.New("fixture upstream rejected request")
@@ -190,6 +210,15 @@ func TestCancelledRequestBillingDatabaseMatrix(t *testing.T) {
 					require.NoError(t, db.First(&token, token.Id).Error)
 					require.Equal(t, 1000-tc.want, user.Quota)
 					require.Equal(t, 1000-tc.want, token.RemainQuota)
+					require.Equal(t, tc.want, token.UsedQuota)
+					require.Equal(t, tc.want, user.UsedQuota)
+					require.NoError(t, db.First(&selected, selected.Id).Error)
+					require.EqualValues(t, tc.want, selected.UsedQuota)
+					if tc.beforeDispatch || tc.ordinaryFailure {
+						require.Zero(t, user.RequestCount)
+					} else {
+						require.Equal(t, 1, user.RequestCount)
+					}
 					for range 2 {
 						_, err := model.DeliverUsageLogOutbox(context.Background(), fmt.Sprintf("cancelled-%d", user.Id), 100)
 						require.NoError(t, err)
@@ -201,6 +230,7 @@ func TestCancelledRequestBillingDatabaseMatrix(t *testing.T) {
 					} else {
 						require.Len(t, logs, 1)
 						require.Equal(t, tc.want, logs[0].Quota)
+						require.NotContains(t, logs[0].Content, "nothing was charged")
 					}
 				})
 			}

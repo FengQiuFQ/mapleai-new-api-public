@@ -187,6 +187,27 @@ func TestCancelledRequestBillingKeepsPreConsumedFloor(t *testing.T) {
 	}
 }
 
+func TestCancelledRequestBillingUsageCountersOnce(t *testing.T) {
+	c, info, _ := durableUsageFixture(t)
+	ctx, cancel := context.WithCancel(c.Request.Context())
+	c.Request = c.Request.WithContext(ctx)
+	sent := &atomic.Bool{}
+	sent.Store(true)
+	c.Set(relaycommon.BillingUpstreamRequestSentKey, sent)
+	cancel()
+	// A retry counts one request and adds only a higher observed cost.
+	for _, quota := range []int{0, 80, 180, 180, 80} {
+		recordBilledRequestUsage(c, info, quota)
+	}
+	var user model.User
+	var channel model.Channel
+	require.NoError(t, model.DB.First(&user, info.UserId).Error)
+	require.NoError(t, model.DB.First(&channel, info.ChannelId).Error)
+	require.Equal(t, 180, user.UsedQuota)
+	require.Equal(t, 1, user.RequestCount)
+	require.EqualValues(t, 180, channel.UsedQuota)
+}
+
 func TestDurableConsumeLogSurvivesSinkFailureWithoutDoubleCharge(t *testing.T) {
 	c, info, _ := durableUsageFixture(t)
 	require.NoError(t, SettleAndRecordConsumeLog(c, info, 80, durableUsageParams(80)))
