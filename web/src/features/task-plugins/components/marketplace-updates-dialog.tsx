@@ -299,7 +299,7 @@ export function MarketplaceUpdatesDialog(
             {sourceKind === 'community' && (
               <p>
                 {t(
-                  'Installing sends the plugin name, its version and a random ID of this gateway to newapi.ai to count installs.'
+                  'Installing sends the plugin name, its version and a random gateway ID to the plugin marketplace to count installs.'
                 )}
               </p>
             )}

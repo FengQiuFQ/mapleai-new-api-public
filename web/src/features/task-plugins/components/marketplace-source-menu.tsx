@@ -75,13 +75,13 @@ export function MarketplaceSourceMenu(props: MarketplaceSourceMenuProps) {
     return [
       {
         value: `${source.index_url}|ai`,
-        label: prefix + t('Main site ({{site}})', { site: 'www.newapi.ai' }),
+        label: prefix + t('Primary marketplace'),
         source,
         site: 'ai',
       },
       {
         value: `${source.index_url}|pro`,
-        label: prefix + t('Backup site ({{site}})', { site: 'www.newapi.pro' }),
+        label: prefix + t('Backup marketplace'),
         source,
         site: 'pro',
       },

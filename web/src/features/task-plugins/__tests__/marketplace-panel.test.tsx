@@ -149,7 +149,7 @@ describe('MarketplacePanel source switch', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(DEFAULT_MARKETPLACE_INDEX_URL)).toBeNull()
     expect(screen.queryByText(GITHUB_MARKETPLACE_INDEX_URL)).toBeNull()
-    expect(sourceMenu()).toHaveTextContent('Main site (www.newapi.ai)')
+    expect(sourceMenu()).toHaveTextContent('Primary marketplace')
     expect(requestedUrls(fetchMock)).toContain(DEFAULT_MARKETPLACE_INDEX_URL)
     expect(requestedUrls(fetchMock)).not.toContain(GITHUB_MARKETPLACE_INDEX_URL)
   })
@@ -270,8 +270,8 @@ describe('MarketplacePanel community plugins', () => {
       )
     ).toBeVisible()
     expect(await menuChoices(user)).toEqual([
-      'Main site (www.newapi.ai)',
-      'Backup site (www.newapi.pro)',
+      'Primary marketplace',
+      'Backup marketplace',
       'Mirror',
     ])
     expect(screen.getByLabelText('Plugin code')).toHaveAttribute(
@@ -348,8 +348,8 @@ describe('MarketplacePanel community plugins', () => {
         )
     ).toEqual(['Plugin download site', 'Refresh'])
     expect(await menuChoices(user)).toEqual([
-      'Main site (www.newapi.ai)',
-      'Backup site (www.newapi.pro)',
+      'Primary marketplace',
+      'Backup marketplace',
       'GitHub',
     ])
 
@@ -549,7 +549,7 @@ describe('MarketplacePanel download site', () => {
     await userEvent.click(sourceMenu())
     await userEvent.click(
       screen.getByRole('menuitemradio', {
-        name: 'Backup site (www.newapi.pro)',
+        name: 'Backup marketplace',
       })
     )
 
@@ -558,7 +558,7 @@ describe('MarketplacePanel download site', () => {
         'https://www.newapi.pro/api/v1/plugins/index.json'
       )
     )
-    expect(sourceMenu()).toHaveTextContent('Backup site (www.newapi.pro)')
+    expect(sourceMenu()).toHaveTextContent('Backup marketplace')
     expect(usePluginSiteStore.getState().site).toBe('pro')
   })
 
@@ -575,13 +575,13 @@ describe('MarketplacePanel download site', () => {
 
     await userEvent.click(sourceMenu())
     await userEvent.click(
-      screen.getByRole('menuitemradio', { name: 'Main site (www.newapi.ai)' })
+      screen.getByRole('menuitemradio', { name: 'Primary marketplace' })
     )
 
     await waitFor(() =>
       expect(requestedUrls(fetchMock)).toContain(DEFAULT_MARKETPLACE_INDEX_URL)
     )
-    expect(sourceMenu()).toHaveTextContent('Main site (www.newapi.ai)')
+    expect(sourceMenu()).toHaveTextContent('Primary marketplace')
     expect(usePluginSiteStore.getState().site).toBe('ai')
   })
 })
