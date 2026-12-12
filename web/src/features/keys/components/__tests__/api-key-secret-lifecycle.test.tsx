@@ -35,6 +35,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { openKey } from '../../lib/key-seal'
 import type { ApiKey, TokenSecretEnvelope } from '../../types'
+import { ApiKeyCell } from '../api-keys-cells'
 import { ApiKeysProvider, useApiKeys } from '../api-keys-provider'
 
 const RAW = 'sk-protocol-fixture-0123456789abcdef'
@@ -114,6 +115,17 @@ function Consumer(props: { onResolved: (key: string | null) => void }) {
       >
         Show created key
       </button>
+      <button
+        type='button'
+        onClick={() =>
+          keys.rememberCreatedKeys([
+            { ...token, key: RAW },
+            { ...token, id: 8, name: 'staging', key: `${RAW}-two` },
+          ])
+        }
+      >
+        Show created batch
+      </button>
       <button type='button' onClick={() => keys.manageSecret(token)}>
         Manage fixture key
       </button>
@@ -147,6 +159,7 @@ function renderProvider() {
   const view = render(
     <QueryClientProvider client={client}>
       <ApiKeysProvider>
+        <ApiKeyCell apiKey={token} />
         <Consumer onResolved={onResolved} />
       </ApiKeysProvider>
     </QueryClientProvider>
@@ -277,6 +290,14 @@ beforeEach(() => {
     if (path === '/api/token/7/key') {
       return { data: { success: true, data: { key: RAW.slice(3) } } }
     }
+    if (path === '/api/token/7/prepare-rotate') {
+      return { data: { success: true, data: { state: { required: false } } } }
+    }
+    if (path === '/api/token/7/rotate') {
+      return {
+        data: { success: true, data: { ...token, key: `${RAW}-next` } },
+      }
+    }
     throw new Error(`Unexpected POST ${path}`)
   })
   vi.spyOn(api, 'put').mockImplementation(async (path, data, options) => {
@@ -305,6 +326,149 @@ afterEach(() => {
 })
 
 describe('API key secret Provider and security dialog lifecycle', () => {
+  test('closing the save form in a batch returns to the other key without extending the original display window', async () => {
+    token = { ...token, has_sealed_secret: false }
+    vi.useFakeTimers()
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Show created batch' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(80_000)
+    })
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Save for later' })[0]
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    const form = within(screen.getByRole('dialog', { name: 'Save for later' }))
+    fireEvent.click(form.getByRole('button', { name: 'Close' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(screen.getByDisplayValue(`${RAW}-two`)).toBeVisible()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9_998)
+    })
+    expect(screen.queryByDisplayValue(`${RAW}-two`)).not.toBeInTheDocument()
+    assertNoPersistentPlaintext()
+  })
+
+  test('copy after creation shows the full key and supports retry when the clipboard is unavailable', async () => {
+    token = { ...token, has_sealed_secret: false }
+    const write = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('clipboard denied'))
+      .mockResolvedValue(undefined)
+    vi.stubGlobal(
+      'navigator',
+      Object.assign(Object.create(window.navigator), {
+        clipboard: { writeText: write },
+      })
+    )
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Show created key' }))
+    const created = within(
+      screen.getByRole('dialog', { name: 'Save your API keys' })
+    )
+    expect(
+      created.getByRole('button', { name: 'Save for later' })
+    ).toBeVisible()
+    fireEvent.click(created.getByRole('button', { name: 'Close' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Copy API key' }))
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Copy API key' })
+    )
+    const field = dialog.getByRole('textbox', { name: 'Full API Key' })
+    expect(field).toHaveValue(RAW)
+    expect(field).toHaveAttribute('readonly')
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Copy failed. Select the key and copy it manually.'
+    )
+    expect(fireEvent.mouseDown(field, { button: 0 })).toBe(false)
+    fireEvent.click(field)
+    expect(field).toHaveProperty('selectionStart', 0)
+    expect(field).toHaveProperty('selectionEnd', RAW.length)
+    expect(fireEvent.mouseDown(field, { button: 2 })).toBe(true)
+    fireEvent.click(dialog.getByRole('button', { name: 'Copy API key' }))
+    expect(await dialog.findByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(write).toHaveBeenLastCalledWith(RAW)
+    expect(requests).toEqual([])
+    assertNoPersistentPlaintext()
+  })
+
+  test('an uncached preview uses the newly saved encrypted copy even when the list is stale', async () => {
+    token = { ...TOKEN, has_sealed_secret: false }
+    renderProvider()
+    token = { ...TOKEN }
+    fireEvent.click(screen.getByRole('button', { name: 'Copy API key' }))
+    expect(await screen.findByLabelText('Local sealing password')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Rotate key' })).toBeNull()
+    expect(requests).toEqual([{ method: 'GET', path: '/api/token/7' }])
+  })
+
+  test('rotation clears the old copy feedback until the replacement is copied', async () => {
+    token = { ...TOKEN, has_sealed_secret: false }
+    const write = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal(
+      'navigator',
+      Object.assign(Object.create(window.navigator), {
+        clipboard: { writeText: write },
+      })
+    )
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Show created key' }))
+    const created = within(screen.getByRole('dialog'))
+    fireEvent.click(created.getByRole('button', { name: 'Copy API key' }))
+    await created.findByRole('button', { name: 'Copied' })
+    fireEvent.click(created.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Manage fixture key' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate key' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+    await screen.findByDisplayValue(`${RAW}-next`)
+    const dialog = within(screen.getByRole('dialog', { name: 'Key security' }))
+    expect(dialog.queryByRole('button', { name: 'Copied' })).toBeNull()
+    expect(write).toHaveBeenCalledExactlyOnceWith(RAW)
+    fireEvent.click(dialog.getByRole('button', { name: 'Copy API key' }))
+    expect(await dialog.findByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(write).toHaveBeenLastCalledWith(`${RAW}-next`)
+  })
+
+  test('copying a sealed key reveals the verified plaintext with a working copy action, never a security management dialog', async () => {
+    const write = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal(
+      'navigator',
+      Object.assign(Object.create(window.navigator), {
+        clipboard: { writeText: write },
+      })
+    )
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy API key' }))
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Copy API key' })
+    )
+    expect(write).not.toHaveBeenCalled()
+    fireEvent.change(dialog.getByLabelText('Local sealing password'), {
+      target: { value: LOCAL_PASSWORD },
+    })
+    fireEvent.click(dialog.getByRole('button', { name: 'Unlock saved key' }))
+    await verifyWithPassword()
+    expect(
+      await dialog.findByRole('textbox', { name: 'Full API Key' })
+    ).toHaveValue(RAW)
+    expect(write).toHaveBeenCalledWith(RAW)
+    expect(
+      dialog.queryByRole('button', { name: 'Rotate key' })
+    ).not.toBeInTheDocument()
+    expect(
+      dialog.queryByRole('button', { name: 'Remove encrypted copy' })
+    ).not.toBeInTheDocument()
+    assertNoPersistentPlaintext()
+  })
+
   test('legacy claim follows prepare, real security verification UI, and the proof-bound actual request', async () => {
     token = { ...token, has_sealed_secret: false, legacy_key_available: true }
     const view = renderProvider()
@@ -522,14 +686,14 @@ describe('API key secret Provider and security dialog lifecycle', () => {
     assertNoPersistentPlaintext()
   })
 
-  test('the security dialog also closes and releases displayed plaintext after 90 seconds', async () => {
+  test('the save-for-later dialog also closes and releases displayed plaintext after 90 seconds', async () => {
     vi.useFakeTimers()
     renderProvider()
     fireEvent.click(screen.getByRole('button', { name: 'Show created key' }))
     fireEvent.click(
       within(
         screen.getByRole('dialog', { name: 'Save your API keys' })
-      ).getByRole('button', { name: 'Key security' })
+      ).getByRole('button', { name: 'Save for later' })
     )
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1)
@@ -543,7 +707,7 @@ describe('API key secret Provider and security dialog lifecycle', () => {
     })
 
     expect(
-      screen.queryByRole('dialog', { name: 'Key security' })
+      screen.queryByRole('dialog', { name: 'Save for later' })
     ).not.toBeInTheDocument()
     expect(screen.getByTestId('remembered-keys')).not.toHaveTextContent(RAW)
     assertNoPersistentPlaintext()

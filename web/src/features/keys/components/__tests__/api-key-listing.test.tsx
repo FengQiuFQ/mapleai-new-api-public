@@ -295,12 +295,52 @@ it.each([true, false])(
       await waitFor(() =>
         expect(copy).toHaveBeenCalledWith(`sk-${REVEALED_KEY}`)
       )
+      const preview = within(
+        await screen.findByRole('dialog', { name: 'Copy API key' })
+      )
+      expect(
+        preview.getByRole('textbox', { name: 'Full API Key' })
+      ).toHaveValue(`sk-${REVEALED_KEY}`)
+      expect(
+        preview.queryByRole('button', { name: 'Rotate key' })
+      ).not.toBeInTheDocument()
     } else {
       await screen.findByText('Verification required')
       expect(copy).not.toHaveBeenCalled()
     }
     expect(screen.getByText('sk-demo********1234')).toBeVisible()
-    expect(screen.queryByText(`sk-${REVEALED_KEY}`)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('dialog', { name: 'Key security' })
+    ).not.toBeInTheDocument()
+  }
+)
+
+it.each([false, true])(
+  'copy on a hash-only row offers an explicit replacement without copying a mask (mobile=%s)',
+  async (mobile) => {
+    const user = userEvent.setup()
+    const { post } = await renderKeysPage({
+      mobile,
+      keys: [
+        buildKey({ legacy_key_available: false, has_sealed_secret: false }),
+      ],
+    })
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    await user.click(
+      await screen.findByRole('button', { name: 'Copy API key' })
+    )
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Copy API key' })
+    )
+    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'Rotate key' }))
+    expect(
+      await screen.findByText(
+        'The old key stops working and its encrypted copy is deleted. Save the new key immediately.'
+      )
+    ).toBeVisible()
+    expect(copy).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
   }
 )
 
