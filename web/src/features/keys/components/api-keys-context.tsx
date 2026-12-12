@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import useDialogState from '@/hooks/use-dialog'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -13,7 +12,12 @@ import { useAuthStore } from '@/stores/auth-store'
 import { getApiKey } from '../api'
 import { keyActorScope } from '../hooks/use-key-actor-scope'
 import type { ApiKey, ApiKeysDialogType } from '../types'
-import { ApiKeySecretDialog, KEY_MEMORY_TTL } from './api-key-secret-dialog'
+import {
+  ApiKeySecretDialog,
+  ApiKeyValue,
+  KEY_MEMORY_TTL,
+  type KeyDialogMode,
+} from './api-key-secret-dialog'
 
 type ApiKeysContextType = {
   open: ApiKeysDialogType | null
@@ -29,7 +33,7 @@ type ApiKeysContextType = {
   resolvedKeys: Record<number, string>
   loadingKeys: Record<number, boolean>
   copiedKeyId: number | null
-  markKeyCopied: (id: number) => void
+  previewSecret: (key: ApiKey, mode: 'copy' | 'view') => void
   manageSecret: (key: ApiKey) => void
   rememberCreatedKeys: (keys: ApiKey[]) => void
 }
@@ -44,9 +48,10 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   const [resolvedKeys, setResolvedKeys] = useState<Record<number, string>>({})
   const [loadingKeys, setLoadingKeys] = useState<Record<number, boolean>>({})
   const [copiedKeyId, setCopiedKeyId] = useState<number | null>(null)
+  const [failedKeyId, setFailedKeyId] = useState<number | null>(null)
   const [secretDialog, setSecretDialog] = useState<{
     token: ApiKey
-    resolving: boolean
+    mode: KeyDialogMode
   } | null>(null)
   const [created, setCreated] = useState<ApiKey[]>([])
   const expires = useRef<Record<number, number>>({})
@@ -91,6 +96,8 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(createdTimer.current)
       if (mounted.current) {
         setResolvedKeys({})
+        setCopiedKeyId(null)
+        setFailedKeyId(null)
         setResolvedKey('')
         setCreated([])
         setLoadingKeys({})
@@ -163,7 +170,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
           const token = response.data
           return await new Promise<string | null>((resolve) => {
             pending.current = { id, resolve }
-            setSecretDialog({ token, resolving: true })
+            setSecretDialog({ token, mode: 'resolve' })
           })
         } catch (error) {
           if (mounted.current && activation.current === generation) {
@@ -202,7 +209,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   )
   const manageSecret = useCallback((token: ApiKey) => {
     if (pending.current) return
-    setSecretDialog({ token, resolving: false })
+    setSecretDialog({ token, mode: 'manage' })
   }, [])
   const rememberCreatedKeys = useCallback(
     (keys: ApiKey[]) => {
@@ -211,17 +218,48 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
           remember(key.id, key.key)
         }
       }
-      setCreated(keys)
+      setCreated(keys.map((key) => ({ ...key, key: '' })))
       clearTimeout(createdTimer.current)
       createdTimer.current = setTimeout(() => setCreated([]), KEY_MEMORY_TTL)
     },
     [remember]
   )
-  const markKeyCopied = useCallback((id: number) => {
+  const copySecret = useCallback(async (id: number) => {
+    const value = memory.current[id]
+    if (!value || expires.current[id] <= Date.now()) return
+    const generation = activation.current
+    const ok = await copyToClipboard(value)
+    if (
+      !mounted.current ||
+      generation !== activation.current ||
+      value !== memory.current[id]
+    ) {
+      return
+    }
+    setFailedKeyId(ok ? null : id)
+    if (!ok) {
+      setCopiedKeyId(null)
+      return
+    }
     setCopiedKeyId(id)
     clearTimeout(copiedTimer.current)
     copiedTimer.current = setTimeout(() => setCopiedKeyId(null), 2000)
   }, [])
+  const previewSecret = useCallback(
+    (token: ApiKey, mode: 'copy' | 'view') => {
+      if (pending.current) return
+      const available =
+        memory.current[token.id] && expires.current[token.id] > Date.now()
+      if (token.team_id && !available) {
+        toast.info(t('Manage team keys in Teams'))
+        return
+      }
+      setFailedKeyId(null)
+      setSecretDialog({ token, mode })
+      if (mode === 'copy' && available) void copySecret(token.id)
+    },
+    [copySecret, t]
+  )
 
   return (
     <ApiKeysContext
@@ -237,7 +275,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         resolvedKeys,
         loadingKeys,
         copiedKeyId,
-        markKeyCopied,
+        previewSecret,
         resolveRealKey,
         resolveRealKeysBatch,
         manageSecret,
@@ -247,11 +285,22 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       {children}
       {secretDialog && (
         <ApiKeySecretDialog
-          key={`${secretDialog.token.id}:${secretDialog.resolving}`}
+          key={`${secretDialog.token.id}:${secretDialog.mode}`}
           token={secretDialog.token}
-          resolving={secretDialog.resolving}
-          initialKey={memory.current[secretDialog.token.id]}
-          expiresAt={expires.current[secretDialog.token.id]}
+          mode={secretDialog.mode}
+          initialKey={
+            expires.current[secretDialog.token.id] > Date.now()
+              ? memory.current[secretDialog.token.id]
+              : undefined
+          }
+          expiresAt={
+            expires.current[secretDialog.token.id] > Date.now()
+              ? expires.current[secretDialog.token.id]
+              : undefined
+          }
+          copied={copiedKeyId === secretDialog.token.id}
+          failed={failedKeyId === secretDialog.token.id}
+          onCopy={copySecret}
           onClose={closeSecret}
           onKey={remember}
           onResolved={resolved}
@@ -259,57 +308,55 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         />
       )}
       <Dialog
-        open={created.length > 0}
+        open={created.length > 0 && !secretDialog}
         onOpenChange={(isOpen) => {
-          if (!isOpen) clearCreated()
+          if (!isOpen && !secretDialog) clearCreated()
         }}
         title={t('Save your API keys')}
         description={t(
-          'New key plaintext is shown only now and is cleared from memory after 90 seconds.'
+          'Keys disappear after 90 seconds. Save an encrypted copy to view them later.'
         )}
-        contentClassName='sm:max-w-xl'
+        contentClassName='sm:max-w-lg'
+        headerClassName='pr-6'
       >
-        <div className='space-y-4'>
+        <div className='divide-y'>
           {created.map((key) => (
-            <div className='space-y-2 rounded-lg border p-3' key={key.id}>
-              <p className='font-medium'>{key.name}</p>
-              {key.created_from_replay ? (
-                <p className='text-muted-foreground text-sm'>
-                  {t(
-                    'Creation was recovered. Rotate this key to receive a new secret.'
-                  )}
-                </p>
-              ) : (
+            <div
+              className='min-w-0 space-y-2 py-4 first:pt-0 last:pb-0'
+              key={key.id}
+            >
+              <p className='truncate text-sm font-medium' title={key.name}>
+                {key.name}
+              </p>
+              {key.created_from_replay || !resolvedKeys[key.id] ? (
                 <>
-                  <Input
-                    aria-label={t('Full API Key')}
-                    readOnly
-                    value={memory.current[key.id] ?? ''}
-                    autoComplete='off'
-                    className='font-mono'
-                  />
+                  <p className='text-muted-foreground text-sm'>
+                    {t(
+                      'Creation was recovered. Rotate this key to receive a new secret.'
+                    )}
+                  </p>
                   <Button
                     variant='outline'
-                    onClick={async () => {
-                      const value = memory.current[key.id]
-                      if (value && (await copyToClipboard(value))) {
-                        toast.success(t('Copied'))
-                      }
+                    onClick={() => {
+                      clearCreated()
+                      manageSecret(key)
                     }}
                   >
-                    {t('Copy API key')}
+                    {t('Key security')}
                   </Button>
                 </>
+              ) : (
+                <ApiKeyValue
+                  value={resolvedKeys[key.id]}
+                  copied={copiedKeyId === key.id}
+                  failed={failedKeyId === key.id}
+                  onCopy={() => void copySecret(key.id)}
+                  onSave={() => {
+                    if (created.length === 1) clearCreated()
+                    setSecretDialog({ token: key, mode: 'save' })
+                  }}
+                />
               )}
-              <Button
-                variant='outline'
-                onClick={() => {
-                  clearCreated()
-                  manageSecret(key)
-                }}
-              >
-                {t('Key security')}
-              </Button>
             </div>
           ))}
         </div>
