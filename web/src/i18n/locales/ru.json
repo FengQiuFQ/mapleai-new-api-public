@@ -9341,6 +9341,23 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Terms of Service": "Условия использования",
+    "Acceptable Use Policy": "Правила допустимого использования",
+    "Refund Policy": "Правила возврата средств",
+    "Disclaimer": "Отказ от гарантий",
+    "Data Processing Statement": "Обработка данных",
+    "Business Statement": "Информация о сервисе",
+    "Supported Regions": "Поддерживаемые регионы",
+    "Legal documents": "Условия и политики",
+    "Use built-in legal documents": "Использовать встроенные документы",
+    "Publishes eight documents in Chinese and English. Custom content takes priority; the existing terms confirmation remains in use.": "Публикует восемь документов на китайском и английском. Свой текст имеет приоритет; подтверждение условий сохраняется.",
+    "View published document": "Открыть опубликованный текст",
+    "Custom content": "Свой текст",
+    "Supports Markdown, HTML, or an HTTP(S) link. Leave empty to use the built-in document when enabled; otherwise this document is hidden. Custom content is shared across languages.": "Поддерживает Markdown, HTML и HTTP(S)-ссылки. Пустое поле использует включённый встроенный текст, иначе документ скрыт. Свой текст общий для всех языков.",
+    "Use {{site_name}} and {{site_domain}} for the current site branding.": "Используйте {{site_name}} и {{site_domain}} для названия и домена текущего сайта.",
+    "Document not available": "Документ недоступен",
+    "Choose another document or contact support.": "Выберите другой документ или обратитесь в поддержку.",
+    "Failed to load document": "Не удалось загрузить документ"
   }
 }

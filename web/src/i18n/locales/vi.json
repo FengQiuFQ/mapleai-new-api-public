@@ -9341,6 +9341,23 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Terms of Service": "Điều khoản dịch vụ",
+    "Acceptable Use Policy": "Chính sách sử dụng chấp nhận được",
+    "Refund Policy": "Chính sách hoàn tiền",
+    "Disclaimer": "Tuyên bố miễn trừ",
+    "Data Processing Statement": "Thông tin xử lý dữ liệu",
+    "Business Statement": "Thông tin dịch vụ",
+    "Supported Regions": "Khu vực được hỗ trợ",
+    "Legal documents": "Điều khoản và chính sách",
+    "Use built-in legal documents": "Dùng tài liệu có sẵn",
+    "Publishes eight documents in Chinese and English. Custom content takes priority; the existing terms confirmation remains in use.": "Công bố tám tài liệu bằng tiếng Trung và tiếng Anh. Nội dung tùy chỉnh được ưu tiên; giữ bước xác nhận điều khoản hiện có.",
+    "View published document": "Xem tài liệu đã công bố",
+    "Custom content": "Nội dung tùy chỉnh",
+    "Supports Markdown, HTML, or an HTTP(S) link. Leave empty to use the built-in document when enabled; otherwise this document is hidden. Custom content is shared across languages.": "Hỗ trợ Markdown, HTML hoặc liên kết HTTP(S). Để trống sẽ dùng tài liệu có sẵn nếu đã bật, nếu không thì ẩn. Nội dung tùy chỉnh dùng chung cho mọi ngôn ngữ.",
+    "Use {{site_name}} and {{site_domain}} for the current site branding.": "Dùng {{site_name}} và {{site_domain}} để hiển thị tên và tên miền của trang hiện tại.",
+    "Document not available": "Tài liệu chưa có",
+    "Choose another document or contact support.": "Chọn tài liệu khác hoặc liên hệ hỗ trợ.",
+    "Failed to load document": "Không tải được tài liệu"
   }
 }

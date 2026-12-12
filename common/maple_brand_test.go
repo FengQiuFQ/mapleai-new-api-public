@@ -13,6 +13,7 @@ func TestMapleBrandedIndexUsesConfiguredSystemName(t *testing.T) {
     <meta name="title" content="Default" />
     <meta property="og:title" content="Default" />
     <meta property="og:site_name" content="Default" />
+    <meta property="og:description" content="Share preview" />
     <meta
       name="description"
       content="Gateway"
@@ -40,9 +41,10 @@ func TestMapleBrandedIndexUsesConfiguredSystemName(t *testing.T) {
 	assert.Contains(t, page, `<meta property="og:title" content="MapleAI" />`)
 	assert.Contains(t, page, `<meta property="og:site_name" content="MapleAI" />`)
 	assert.NotContains(t, page, "Default")
-	// Everything outside the title and site-name tags is served unchanged, including the
+	// Everything outside the branding tags is served unchanged, including the
 	// inline script whose hash the Content-Security-Policy pins.
 	assert.Contains(t, page, `content="Gateway"`)
+	assert.Contains(t, page, `<meta property="og:description" content="Share preview" />`)
 	assert.Contains(t, page, "<script>var theme = 'system'</script>")
 
 	// A renamed site is picked up without a restart, and markup in the name

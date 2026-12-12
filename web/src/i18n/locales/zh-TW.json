@@ -9341,6 +9341,23 @@
     "Zhipu": "智譜",
     "Zhipu GLM": "智譜GLM",
     "Zhipu V4": "智譜 V4",
-    "Zoom": "縮放"
+    "Zoom": "縮放",
+    "Terms of Service": "服務條款",
+    "Acceptable Use Policy": "可接受使用政策",
+    "Refund Policy": "退款政策",
+    "Disclaimer": "免責條款",
+    "Data Processing Statement": "資料處理說明",
+    "Business Statement": "業務說明",
+    "Supported Regions": "支援地區",
+    "Legal documents": "條款與政策",
+    "Use built-in legal documents": "使用內建條款與政策",
+    "Publishes eight documents in Chinese and English. Custom content takes priority; the existing terms confirmation remains in use.": "發佈八份中英文文件；自訂內容優先生效，登入註冊沿用原有條款確認。",
+    "View published document": "查看已發佈內容",
+    "Custom content": "自訂內容",
+    "Supports Markdown, HTML, or an HTTP(S) link. Leave empty to use the built-in document when enabled; otherwise this document is hidden. Custom content is shared across languages.": "支援 Markdown、HTML 或 HTTP(S) 連結。啟用內建文件後留空即使用內建內容，否則隱藏該文件；自訂內容在所有語言中共用。",
+    "Use {{site_name}} and {{site_domain}} for the current site branding.": "可用 {{site_name}} 和 {{site_domain}} 自動顯示目前站點名稱與網域。",
+    "Document not available": "此文件暫未提供",
+    "Choose another document or contact support.": "請選擇其他文件或聯絡客服。",
+    "Failed to load document": "文件載入失敗"
   }
 }

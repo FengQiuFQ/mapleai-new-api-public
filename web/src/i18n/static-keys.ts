@@ -19,6 +19,14 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  'Terms of Service',
+  'Acceptable Use Policy',
+  'Refund Policy',
+  'Disclaimer',
+  'Data Processing Statement',
+  'Business Statement',
+  'Supported Regions',
+
   'Disable account after this many blocks',
   'Counting window (minutes)',
   'Email every this many blocks (0 disables)',

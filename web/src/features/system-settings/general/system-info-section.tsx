@@ -32,6 +32,10 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  legalSettingsSchema,
+  normalizeLegalSettings,
+} from '@/features/legal/settings'
 
 import { FormDirtyIndicator } from '../components/form-dirty-indicator'
 import { FormNavigationGuard } from '../components/form-navigation-guard'
@@ -44,6 +48,8 @@ import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useSettingsForm } from '../hooks/use-settings-form'
 import { useUpdateOption } from '../hooks/use-update-option'
+import { LegalDocumentsEditor } from './legal-documents-editor'
+import { isValidLogoUrl } from './lib/logo-url'
 import {
   isValidAPIAddress,
   isValidTaskPublicAddress,
@@ -54,17 +60,14 @@ const _systemInfoSchema = z.object({
   ServerAddress: z.string().optional(),
   ApiAddress: z.string().refine(isValidAPIAddress),
   TaskPublicAddress: z.string().refine(isValidTaskPublicAddress),
-  Logo: z.string().url().optional().or(z.literal('')),
+  Logo: z.string().refine(isValidLogoUrl).optional(),
   Footer: z.string().optional(),
   About: z.string().optional(),
   HomePageContent: z.string().optional(),
   general_setting: z.object({
     docs_link: z.string(),
   }),
-  legal: z.object({
-    user_agreement: z.string().optional(),
-    privacy_policy: z.string().optional(),
-  }),
+  legal: legalSettingsSchema,
 })
 
 type SystemInfoFormValues = z.infer<typeof _systemInfoSchema>
@@ -94,10 +97,7 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     general_setting: {
       docs_link: normalizeValue(defaultValues.general_setting?.docs_link),
     },
-    legal: {
-      user_agreement: normalizeValue(defaultValues.legal?.user_agreement),
-      privacy_policy: normalizeValue(defaultValues.legal?.privacy_policy),
-    },
+    legal: normalizeLegalSettings(defaultValues.legal),
   }
 
   const systemInfoSchemaWithI18n = z.object({
@@ -117,17 +117,19 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
           'Enter an absolute HTTP(S) URL without credentials, query parameters, or fragments'
         ),
     }),
-    Logo: z.string().url().optional().or(z.literal('')),
+    Logo: z
+      .string()
+      .refine(isValidLogoUrl, {
+        error: () => t('Enter an HTTP(S) URL or a site path starting with /'),
+      })
+      .optional(),
     Footer: z.string().optional(),
     About: z.string().optional(),
     HomePageContent: z.string().optional(),
     general_setting: z.object({
       docs_link: z.string(),
     }),
-    legal: z.object({
-      user_agreement: z.string().optional(),
-      privacy_policy: z.string().optional(),
-    }),
+    legal: legalSettingsSchema,
   })
 
   const { form, handleSubmit, handleReset, isDirty, isSubmitting } =
@@ -261,7 +263,9 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                       />
                     </FormControl>
                     <FormDescription>
-                      {t('URL to your logo image (optional)')}
+                      {t(
+                        'HTTP(S) URL or site path (optional), e.g. /maple-logo.svg'
+                      )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -361,55 +365,7 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                 />
               </SettingsFormGridItem>
 
-              <FormField
-                control={form.control}
-                name='legal.user_agreement'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('User Agreement')}</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        placeholder={t(
-                          'Provide Markdown, HTML, or an external URL for the user agreement'
-                        )}
-                        rows={6}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(
-                        'Leave empty to disable the agreement requirement. Supports Markdown, HTML, or a full URL to redirect users.'
-                      )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name='legal.privacy_policy'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Privacy Policy')}</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        placeholder={t(
-                          'Provide Markdown, HTML, or an external URL for the privacy policy'
-                        )}
-                        rows={6}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(
-                        'Leave empty to disable the privacy policy requirement. Supports Markdown, HTML, or a full URL to redirect users.'
-                      )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              <LegalDocumentsEditor />
             </SettingsFormGrid>
           </SettingsForm>
         </Form>

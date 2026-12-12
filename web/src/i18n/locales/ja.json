@@ -9341,6 +9341,23 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "Terms of Service": "利用規約",
+    "Acceptable Use Policy": "利用方針",
+    "Refund Policy": "返金ポリシー",
+    "Disclaimer": "免責事項",
+    "Data Processing Statement": "データ処理について",
+    "Business Statement": "サービスについて",
+    "Supported Regions": "対応地域",
+    "Legal documents": "規約とポリシー",
+    "Use built-in legal documents": "組み込みの規約とポリシーを使用",
+    "Publishes eight documents in Chinese and English. Custom content takes priority; the existing terms confirmation remains in use.": "中国語と英語の8文書を公開します。独自の内容が優先され、既存の規約確認を継続します。",
+    "View published document": "公開中の文書を見る",
+    "Custom content": "独自の内容",
+    "Supports Markdown, HTML, or an HTTP(S) link. Leave empty to use the built-in document when enabled; otherwise this document is hidden. Custom content is shared across languages.": "Markdown、HTML、HTTP(S)リンクに対応します。空欄では有効な組み込み文書を使用し、無効なら非表示になります。独自の内容は全言語共通です。",
+    "Use {{site_name}} and {{site_domain}} for the current site branding.": "{{site_name}} と {{site_domain}} で現在のサイト名とドメインを表示できます。",
+    "Document not available": "この文書は利用できません",
+    "Choose another document or contact support.": "別の文書を選ぶか、サポートにお問い合わせください。",
+    "Failed to load document": "文書を読み込めませんでした"
   }
 }

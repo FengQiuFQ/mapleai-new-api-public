@@ -1000,7 +1000,9 @@ test('a community plugin names its author and what it can reach, and says what i
   ).toBeVisible()
   expect(screen.getByText('The requests and replies it handles')).toBeVisible()
   expect(
-    screen.getByText(/random gateway ID to the plugin marketplace/)
+    screen.getByText(
+      /plugin key, its version and a random gateway ID to the plugin marketplace/
+    )
   ).toBeVisible()
   expect(
     screen.queryByText(/Plugins can access channel credentials/)

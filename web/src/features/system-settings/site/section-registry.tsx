@@ -50,6 +50,14 @@ const SITE_SECTIONS = [
           legal: {
             user_agreement: settings['legal.user_agreement'],
             privacy_policy: settings['legal.privacy_policy'],
+            default_documents_enabled:
+              settings['legal.default_documents_enabled'],
+            acceptable_use_policy: settings['legal.acceptable_use_policy'],
+            refund_policy: settings['legal.refund_policy'],
+            disclaimer: settings['legal.disclaimer'],
+            data_processing: settings['legal.data_processing'],
+            business_statement: settings['legal.business_statement'],
+            supported_regions: settings['legal.supported_regions'],
           },
         }}
       />
