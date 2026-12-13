@@ -129,7 +129,7 @@ func TestUsageLogOutboxDatabaseMatrix(t *testing.T) {
 				var data []QuotaData
 				require.NoError(t, mainDB.Find(&data).Error)
 				require.Len(t, data, 1)
-				require.Equal(t, QuotaData{Id: data[0].Id, UserID: 1, Username: "alice", ModelName: "aggregate-model", CreatedAt: 3600,
+				require.Equal(t, QuotaData{DashboardUsageDetails: DashboardUsageDetails{PromptTokens: 11, CompletionTokens: 3, DetailsVersion: 1}, Id: data[0].Id, UserID: 1, Username: "alice", ModelName: "aggregate-model", CreatedAt: 3600,
 					UseGroup: "vip", TokenID: 7, ChannelID: 8, NodeName: "origin-node", Count: 1, Quota: 25, TokenUsed: 14, CacheReadTokens: 5, CacheCreationTokens: 7}, data[0])
 				conflict := *restored
 				changedData := *conflict.quotaData

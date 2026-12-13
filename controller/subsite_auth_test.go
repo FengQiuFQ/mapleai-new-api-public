@@ -372,7 +372,7 @@ func TestSubsiteRegistrationDefaultTokenUsesCreatedUserIdentity(t *testing.T) {
 	for _, tenantID := range []int{0, 7} {
 		t.Run(stringInt(tenantID), func(t *testing.T) {
 			setupSecurityEnrollmentTest(t)
-			require.NoError(t, model.DB.AutoMigrate(&model.Token{}, &model.TeamToken{}, &model.SubsiteSecurityConfig{}))
+			require.NoError(t, model.DB.AutoMigrate(&model.Token{}, &model.TokenSecret{}, &model.TeamToken{}, &model.SubsiteSecurityConfig{}))
 			previousRegister, previousPassword, previousVerification := common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled
 			previousToken, previousQuota := constant.GenerateDefaultToken, common.QuotaForNewUser
 			common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = true, true, false

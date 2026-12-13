@@ -6,13 +6,53 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/samber/hot"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-var ErrTokenCopyUnavailable = errors.New("Enter your saved API key to restore direct copying")
+var ErrTokenCopyUnavailable = errors.New("This older key has no saved copy. Copying becomes available after its next API request.")
+
+type tokenCopyCacheKey struct {
+	database *gorm.DB
+	id       int
+	version  int64
+	digest   string
+}
+
+// Cache only successful persistence, never credentials. Authentication and
+// ownership checks always use the authoritative token row, independently.
+var savedTokenCopies = hot.NewHotCache[tokenCopyCacheKey, bool](hot.LRU, 4096).WithTTL(5 * time.Minute).Build()
+
+func preserveAuthenticatedTokenCopy(token *Token, raw string) error {
+	if token.TeamID != 0 || token.KeyHash == "" {
+		return nil
+	}
+	key := tokenCopyCacheKey{database: DB, id: token.Id, version: token.CredentialVersion, digest: token.KeyHash}
+	if saved, _ := savedTokenCopies.MustGet(key); saved {
+		return nil
+	}
+	var count int64
+	if err := DB.Model(&TokenSecret{}).Where("token_id = ? AND user_id = ? AND subsite_id = ? AND credential_version = ? AND auth_factor = ?", token.Id, token.UserId, token.SubsiteID, token.CredentialVersion, "session").Count(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
+		if err := DB.Transaction(func(tx *gorm.DB) error {
+			var current Token
+			if err := lockForUpdate(tx).Where("id = ? AND user_id = ? AND subsite_id = ? AND team_id = 0 AND credential_version = ? AND key_hash = ?", token.Id, token.UserId, token.SubsiteID, token.CredentialVersion, token.KeyHash).First(&current).Error; err != nil {
+				return err
+			}
+			return saveTokenCopy(tx, &current, raw)
+		}); err != nil {
+			return err
+		}
+	}
+	savedTokenCopies.Set(key, true)
+	return nil
+}
 
 func tokenCopyContext(token *Token) string {
 	return fmt.Sprintf("token-copy:v1:%d:%d:%d:%d", token.SubsiteID, token.UserId, token.Id, token.CredentialVersion)
@@ -74,7 +114,7 @@ func ReadTokenCopy(ctx context.Context, identity AuthSessionIdentity, tokenID in
 			raw = token.Key
 		} else if tx.Migrator().HasTable(&AppClientToken{}) {
 			var binding AppClientToken
-			err = tx.Where(map[string]any{"token_id": token.Id, "user_id": token.UserId, "subsite_id": token.SubsiteID, "credential_version": token.CredentialVersion, "group": token.Group}).First(&binding).Error
+			err = tx.Where(map[string]any{"token_id": token.Id, "user_id": token.UserId, "subsite_id": token.SubsiteID, "credential_version": token.CredentialVersion}).First(&binding).Error
 			if err == nil && strings.HasPrefix(binding.SecretBox, common.AuthDataSealedPrefix) {
 				raw, err = common.OpenAuthData(binding.sealContext(), binding.SecretBox)
 				if err != nil {

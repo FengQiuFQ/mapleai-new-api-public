@@ -55,6 +55,31 @@ func TestTokenCopyDatabaseMatrix(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, token.CredentialVersion, current.CredentialVersion)
 			})
+			t.Run("older hash-only credentials become directly copyable after normal authentication", func(t *testing.T) {
+				raw := "old-authenticated-fixture-" + dialect
+				older := Token{UserId: identity.UserID, SubsiteID: identity.SubsiteID, Name: "historical"}
+				require.NoError(t, PrepareTokenCredential(&older, raw))
+				require.NoError(t, db.Create(&older).Error)
+				_, _, err := ReadTokenCopy(ctx, identity, older.Id, older.CredentialVersion, "")
+				require.ErrorIs(t, err, ErrTokenCopyUnavailable)
+				_, err = GetTokenByKey(raw, false)
+				require.NoError(t, err)
+				value, _, err := ReadTokenCopy(ctx, identity, older.Id, older.CredentialVersion, "")
+				require.NoError(t, err)
+				require.Equal(t, raw, value)
+				var current Token
+				require.NoError(t, db.First(&current, older.Id).Error)
+				require.Equal(t, older.KeyHash, current.KeyHash)
+				require.Equal(t, older.CredentialVersion, current.CredentialVersion)
+			})
+			t.Run("the legacy issuance entry point also preserves an encrypted copy", func(t *testing.T) {
+				raw := "insert-fixture-" + dialect
+				issued := Token{UserId: identity.UserID, SubsiteID: identity.SubsiteID, Name: "issued", Key: raw}
+				require.NoError(t, issued.Insert())
+				value, _, err := ReadTokenCopy(ctx, identity, issued.Id, issued.CredentialVersion, "")
+				require.NoError(t, err)
+				require.Equal(t, raw, value)
+			})
 			t.Run("ownership tenant and credential version stay enforced", func(t *testing.T) {
 				other := identity
 				other.SubsiteID++
@@ -80,6 +105,11 @@ func TestTokenCopyDatabaseMatrix(t *testing.T) {
 				var current AppClientToken
 				require.NoError(t, db.First(&current, "token_id = ?", token.Id).Error)
 				require.Equal(t, binding.SecretBox, current.SecretBox)
+				require.NoError(t, db.Model(token).Update("group", "renamed-route").Error)
+				require.NoError(t, db.Where("token_id = ?", token.Id).Delete(&TokenSecret{}).Error)
+				value, _, err = ReadTokenCopy(ctx, identity, token.Id, 1, "")
+				require.NoError(t, err)
+				require.Equal(t, raw, value, "metadata changes do not discard the original credential")
 			})
 			t.Run("tampered or unencrypted saved data is never returned", func(t *testing.T) {
 				require.NoError(t, db.Model(&TokenSecret{}).Where("token_id = ?", token.Id).Update("envelope", raw).Error)

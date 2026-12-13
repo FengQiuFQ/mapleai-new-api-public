@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { webcrypto } from 'node:crypto'
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
 import { beforeEach, afterEach, describe, test, expect, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -188,11 +189,10 @@ describe('direct personal key actions', () => {
     await waitFor(() => expect(write).toHaveBeenCalledWith(RAW))
     expect(calls).toEqual(['/api/token/7/key', '/api/token/7/key'])
   })
-  test('historical hash-only keys restore the same value once, then finish the pending copy', async () => {
-    vi.mocked(api.post).mockImplementation(async (path, data) => {
+  test('an older missing copy reports its state without asking the user to supply the key', async () => {
+    const error = vi.spyOn(toast, 'error')
+    vi.mocked(api.post).mockImplementation(async (path) => {
       calls.push(path)
-      const supplied = data as { key?: string }
-      if (supplied.key) return { data: { success: true, data: { key: RAW } } }
       return {
         data: {
           success: false,
@@ -203,23 +203,25 @@ describe('direct personal key actions', () => {
     })
     mount()
     fireEvent.click(screen.getByRole('button', { name: 'Copy API key' }))
-    const input = await screen.findByLabelText('Saved API key')
-    expect(screen.queryByText('Rotate key')).not.toBeInTheDocument()
-    fireEvent.change(input, { target: { value: RAW } })
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(write).toHaveBeenCalledWith(RAW))
+    await waitFor(() => expect(error).toHaveBeenCalled())
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(calls).toEqual(['/api/token/7/key', '/api/token/7/key'])
+    expect(screen.queryByLabelText('Saved API key')).not.toBeInTheDocument()
+    expect(write).not.toHaveBeenCalled()
+    expect(calls).toEqual(['/api/token/7/key'])
   })
-  test('cancelling restore does not create, rotate or copy anything', async () => {
-    vi.mocked(api.post).mockResolvedValue({
-      data: { success: false, code: 'TOKEN_KEY_RESTORE_REQUIRED' },
-    })
+  test('copy retries automatically recovered credentials without a restoration dialog', async () => {
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({
+        data: { success: false, code: 'TOKEN_KEY_COPY_UNAVAILABLE' },
+      })
+      .mockResolvedValueOnce({ data: { success: true, data: { key: RAW } } })
     mount()
     fireEvent.click(screen.getByRole('button', { name: 'Copy API key' }))
-    await screen.findByLabelText('Saved API key')
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(write).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Copy API key' })).toBeEnabled()
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Copy API key' }))
+    await waitFor(() => expect(write).toHaveBeenCalledWith(RAW))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
   test.each(['account', 'session', 'tenant'])(

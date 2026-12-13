@@ -48,7 +48,7 @@ func tokenAdmissionFixture(t *testing.T, dialect string) *gorm.DB {
 	common.SetMainDatabaseType(common.DatabaseType(dialect))
 	DB = db
 	t.Cleanup(func() { DB = previous; common.SetMainDatabaseType(previousType); require.NoError(t, sqlDB.Close()) })
-	entities := append([]any{&Token{}}, TokenAdmissionMigrationModels()...)
+	entities := append([]any{&Token{}, &TokenSecret{}}, TokenAdmissionMigrationModels()...)
 	for _, entity := range entities {
 		require.False(t, db.Migrator().HasTable(entity), "disposable empty table required")
 		require.NoError(t, db.AutoMigrate(entity))

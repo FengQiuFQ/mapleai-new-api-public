@@ -356,6 +356,9 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 	if err = DB.Where(clause.Or(clause.IN{Column: "key_hash", Values: []any{TokenCredentialDigest(key), tokenScopedCredentialDigest(key, true)}}, clause.And(clause.Or(clause.Eq{Column: "key_hash", Value: nil}, clause.Eq{Column: "key_hash", Value: ""}), clause.Eq{Column: "key", Value: key}))).First(token).Error; err != nil {
 		return nil, err
 	}
+	if copyErr := preserveAuthenticatedTokenCopy(token, key); copyErr != nil {
+		common.SysError("failed to preserve encrypted API key copy")
+	}
 	token.Key = key
 	if common.RedisEnabled {
 		// 用数据库快照初始化或修复元数据，Lua 保留正在使用的额度计数。
@@ -368,10 +371,19 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 }
 
 func (token *Token) Insert() error {
-	if err := PrepareTokenCredential(token, token.Key); err != nil {
+	raw := token.Key
+	if err := PrepareTokenCredential(token, raw); err != nil {
 		return err
 	}
-	return DB.Create(token).Error
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(token).Error; err != nil {
+			return err
+		}
+		if token.TeamID != 0 {
+			return nil
+		}
+		return saveTokenCopy(tx, token, raw)
+	})
 }
 
 // Update Make sure your token's fields is completed, because this will update non-zero values

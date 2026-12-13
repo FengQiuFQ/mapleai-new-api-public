@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Actual": "Actual",
+    "This older key has no saved copy. Copying becomes available after its next API request.": "This older key has no saved copy. Copying becomes available after its next API request.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

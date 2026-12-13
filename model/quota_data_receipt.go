@@ -42,7 +42,8 @@ func applyUsageQuotaDataTx(tx *gorm.DB, receipt *UsageLogOutbox, log *Log) error
 		return nil
 	}
 	row := QuotaData{
-		UserID: data.UserID, Username: data.Username, ModelName: data.ModelName,
+		DashboardUsageDetails: dashboardUsageDetails(log),
+		UserID:                data.UserID, Username: data.Username, ModelName: data.ModelName,
 		CreatedAt: data.CreatedAt - data.CreatedAt%3600,
 		UseGroup:  data.UseGroup, TokenID: data.TokenID, ChannelID: data.ChannelID, NodeName: data.NodeName,
 		Count: 1, Quota: data.Quota, TokenUsed: data.TokenUsed,

@@ -457,6 +457,7 @@ func PublishPreparedConsumeLog(c *gin.Context, userId int, params RecordConsumeL
 			cacheCreationTokens, _ = other.public["cache_write_tokens"].(int)
 		}
 		LogQuotaData(QuotaDataLogParams{
+			Details:             dashboardUsageDetails(log),
 			UserID:              userId,
 			Username:            log.Username,
 			ModelName:           params.ModelName,

@@ -359,6 +359,9 @@ func ClaimLegacyTokenCredential(userID, subsiteID, tokenID int, version int64, a
 		if err := PrepareTokenCredential(token, raw); err != nil {
 			return err
 		}
+		if err := saveTokenCopy(tx, token, raw); err != nil {
+			return err
+		}
 		return tx.Model(token).Updates(map[string]any{"key": token.Key, "key_hash": token.KeyHash, "key_prefix": token.KeyPrefix, "key_suffix": token.KeySuffix, "credential_version": token.CredentialVersion}).Error
 	})
 	if err != nil {

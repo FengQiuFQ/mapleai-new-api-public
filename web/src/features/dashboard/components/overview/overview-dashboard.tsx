@@ -187,8 +187,21 @@ export function OverviewDashboard() {
     (key) => key.status === API_KEY_STATUS.ENABLED
   ).length
   const compact = (value: number) => formatCompactNumber(value, locale)
-  const cacheHint = (totals: { cacheRead: number; cacheWrite: number }) =>
-    `${t('Cache read')} ${compact(totals.cacheRead)} · ${t('Cache write')} ${compact(totals.cacheWrite)}`
+  const tokenHint = (totals: ReturnType<typeof summarizeUsage>) => (
+    <>
+      <span>
+        {t('Input')} {compact(totals.input)}
+      </span>
+      <span>
+        {t('Output')} {compact(totals.output)}
+      </span>
+      <span>
+        {t('Cache')} {compact(totals.cacheRead + totals.cacheWrite)}
+      </span>
+    </>
+  )
+  const standardCost = (totals: ReturnType<typeof summarizeUsage>) =>
+    totals.standardKnown ? formatQuotaWithCurrency(totals.standardQuota) : '—'
 
   const stats: DashboardStat[] = [
     {
@@ -196,14 +209,30 @@ export function OverviewDashboard() {
       icon: Wallet,
       label: t('Balance'),
       value: formatQuotaWithCurrency(user?.quota ?? 0),
-      hint: `${t('Total spent')} ${formatQuotaWithCurrency(user?.used_quota ?? 0)}`,
+      hint: usageLoading ? null : (
+        <>
+          <span>
+            {rangeLabel} / {t('Actual')}{' '}
+            <span className='text-foreground'>
+              {formatQuotaWithCurrency(period.quota)}
+            </span>
+          </span>
+          <span>
+            {t('Standard')} {standardCost(period)}
+          </span>
+        </>
+      ),
     },
     {
       id: 'spent-today',
       icon: CircleDollarSign,
       label: t('Spent today'),
       value: formatQuotaWithCurrency(today.quota),
-      hint: `${rangeLabel} ${formatQuotaWithCurrency(period.quota)}`,
+      hint: (
+        <span>
+          {t('Standard')} {standardCost(today)}
+        </span>
+      ),
       loading: usageLoading,
     },
     {
@@ -211,7 +240,7 @@ export function OverviewDashboard() {
       icon: Coins,
       label: t('Tokens today'),
       value: compact(today.tokens),
-      hint: cacheHint(today),
+      hint: tokenHint(today),
       loading: usageLoading,
     },
     {
@@ -227,7 +256,7 @@ export function OverviewDashboard() {
       icon: Layers,
       label: t('Tokens in period'),
       value: compact(period.tokens),
-      hint: cacheHint(period),
+      hint: tokenHint(period),
       loading: usageLoading,
     },
     {
@@ -361,7 +390,7 @@ export function OverviewDashboard() {
       </SectionPageLayout.Toolbar>
       <SectionPageLayout.Content>
         <div className='flex w-full flex-col gap-5'>
-          {user && (
+          {user && keysQuery.isSuccess && (
             <DashboardSetupGuide
               key={`${user.subsite_id ?? 0}:${user.id}`}
               user={user}
