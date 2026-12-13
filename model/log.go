@@ -548,6 +548,7 @@ func PublishPreparedTaskBillingLog(params RecordTaskBillingLogParams, log *Log) 
 			nodeName = common.NodeName
 		}
 		LogQuotaData(QuotaDataLogParams{
+			Details:   dashboardUsageDetails(log),
 			UserID:    params.UserId,
 			Username:  log.Username,
 			ModelName: params.ModelName,

@@ -19,7 +19,7 @@ const (
 var (
 	ErrSubsiteForbidden        = errors.New("Subsite access denied")
 	ErrSubsiteInactive         = errors.New("Subsite is not active")
-	ErrSubsiteConflict         = errors.New("Subsite changed. Reload before saving.")
+	ErrSubsiteConflict         = common.NewMessage("Subsite changed. Reload before saving.")
 	ErrSubsiteInvalid          = errors.New("Invalid subsite settings")
 	ErrSubsiteDomainUnverified = errors.New("Subsite domain is not verified")
 )

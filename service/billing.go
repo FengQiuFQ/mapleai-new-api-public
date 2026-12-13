@@ -132,6 +132,7 @@ func SettleCancelledRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) 
 		return nil
 	}
 	other := model.NewLogOther()
+	other.SetPublic("group_ratio", info.PriceData.GroupRatioInfo.GroupRatio)
 	appendRequestPath(c, info, other)
 	AppendRelayLogAdminInfo(c, info, other)
 	appendBillingInfo(info, other)

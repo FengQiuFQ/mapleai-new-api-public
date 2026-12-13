@@ -105,6 +105,35 @@ func TestDashboardUsageDetailsDatabaseMatrix(t *testing.T) {
 			require.Equal(t, legacySchema.Quota, preserved.Quota)
 			require.Zero(t, preserved.StandardCount, "unknown historical pricing is not invented")
 			require.Zero(t, preserved.TokenSplitCount, "unknown historical splits are not measured zero")
+			// Retention may delete the aggregate while its receipt remains.
+			require.NoError(t, db.Delete(&QuotaData{}, legacy.Id).Error)
+			require.NoError(t, MigrateDashboardUsageDetails(db))
+			var remaining int64
+			require.NoError(t, db.Model(&QuotaData{}).Where("id = ?", legacy.Id).Count(&remaining).Error)
+			require.Zero(t, remaining, "migration must not recreate deleted history")
+		})
+	}
+}
+
+func TestDashboardTaskBillingDetailsDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := tokenCreateVerificationFixture(t, dialect)
+			require.NoError(t, db.AutoMigrate(&QuotaData{}))
+			previousExport, previousCache := common.DataExportEnabled, CacheQuotaData
+			common.DataExportEnabled, CacheQuotaData = true, make(map[string]*QuotaData)
+			t.Cleanup(func() { common.DataExportEnabled, CacheQuotaData = previousExport, previousCache })
+			log := &Log{UserId: 7, Type: LogTypeConsume, CreatedAt: 3661, Quota: 30, Other: `{"group_ratio":0.15}`}
+			PublishPreparedTaskBillingLog(RecordTaskBillingLogParams{UserId: 7, LogType: LogTypeConsume, Quota: 30}, log)
+			SaveQuotaDataCache()
+			rows, err := GetQuotaDataByUserId(7, 0, 7200)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, float64(200), rows[0].StandardQuota)
+			require.Equal(t, 1, rows[0].StandardCount)
+			require.Equal(t, 1, rows[0].TokenSplitCount)
+			require.Zero(t, rows[0].PromptTokens)
+			require.Zero(t, rows[0].CompletionTokens)
 		})
 	}
 }
