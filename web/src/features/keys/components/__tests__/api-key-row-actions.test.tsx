@@ -229,3 +229,38 @@ it('directly imports a usable model into CC Switch without a security dialog', a
     expect.objectContaining({ singleUseAuthorization: true })
   )
 })
+
+it('imports an auto-group key using the highest available GPT version instead of a review-only model', async () => {
+  const build = vi
+    .spyOn(agents, 'buildCcSwitchImportUrl')
+    .mockReturnValue('#cc-test')
+  const user = userEvent.setup()
+  const { get } = await renderKeysPage({ keys: [buildKey({ group: 'auto' })] })
+  const originalGet = get.getMockImplementation()
+  if (!originalGet) throw new Error('Keys page gateway fixture is missing')
+  get.mockImplementation(async (...args) => {
+    if (args[0] === '/api/token/7?view=models') {
+      return {
+        data: {
+          success: true,
+          data: [
+            'codex-auto-review',
+            'gpt-6.1-sol',
+            'gpt-6.2-sol',
+            'gpt-6.3-astra',
+          ],
+        },
+      }
+    }
+    return originalGet(...args)
+  })
+  await screen.findByText('production')
+  await user.click(screen.getByRole('button', { name: 'Import to CC Switch' }))
+  await waitFor(() =>
+    expect(build).toHaveBeenCalledWith(
+      'codex',
+      expect.objectContaining({ model: 'gpt-6.3-astra' })
+    )
+  )
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

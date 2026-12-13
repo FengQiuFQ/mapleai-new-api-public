@@ -25,6 +25,8 @@ For commercial licensing, please contact support@quantumnous.com
  * the component that renders it.
  */
 
+import { pickDefaultTextModel } from '@/lib/default-model'
+
 import {
   bashString,
   bashSingleString,
@@ -457,20 +459,16 @@ export function findConnectAgent(id: string): ConnectAgent | undefined {
 }
 
 /**
- * Picks the model to preselect for an agent: the first available model that
- * belongs to one of the agent's native families, else the first available one.
+ * Prefer the agent's native families, then select the highest available GPT version.
  */
 export function pickDefaultModel(
   agent: Pick<ConnectAgent, 'modelFamilies'>,
   available: readonly string[]
 ): string {
-  for (const family of agent.modelFamilies) {
-    const match = available.find((model) =>
-      model.toLowerCase().includes(family)
-    )
-    if (match) return match
-  }
-  return available[0] ?? ''
+  const nativeModels = available.filter((model) =>
+    agent.modelFamilies.some((family) => model.toLowerCase().includes(family))
+  )
+  return pickDefaultTextModel(nativeModels) || pickDefaultTextModel(available)
 }
 
 /**

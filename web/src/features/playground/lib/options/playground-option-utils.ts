@@ -16,19 +16,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { isReviewOnlyModel, pickDefaultTextModel } from '@/lib/default-model'
+
 import type { GroupOption, ModelOption } from '../../types'
 
 export function getModelFallback(
   models: ModelOption[],
   currentModel: string
 ): string | null {
-  const hasCurrentModel = models.some((model) => model.value === currentModel)
+  const hasCurrentModel =
+    !isReviewOnlyModel(currentModel) &&
+    models.some((model) => model.value === currentModel)
 
   if (hasCurrentModel || models.length === 0) {
     return null
   }
 
-  return models[0].value
+  return pickDefaultTextModel(models.map((model) => model.value)) || null
 }
 
 export function shouldClearModelForGroup(
@@ -39,7 +43,10 @@ export function shouldClearModelForGroup(
     return false
   }
 
-  return !models.some((model) => model.value === currentModel)
+  return (
+    isReviewOnlyModel(currentModel) ||
+    !models.some((model) => model.value === currentModel)
+  )
 }
 
 export function getGroupFallback(
