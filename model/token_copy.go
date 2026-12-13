@@ -35,6 +35,9 @@ func preserveAuthenticatedTokenCopy(token *Token, raw string) error {
 	if saved, _ := savedTokenCopies.MustGet(key); saved {
 		return nil
 	}
+	// The retired console seal is intentionally replaced with an owner-session
+	// copy only after the original credential is presented and matched. Keeping
+	// that obsolete factor as the sole copy would reintroduce the removed unlock.
 	var count int64
 	if err := DB.Model(&TokenSecret{}).Where("token_id = ? AND user_id = ? AND subsite_id = ? AND credential_version = ? AND auth_factor = ?", token.Id, token.UserId, token.SubsiteID, token.CredentialVersion, "session").Count(&count).Error; err != nil {
 		return err

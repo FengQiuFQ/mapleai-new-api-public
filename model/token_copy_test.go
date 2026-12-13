@@ -80,6 +80,27 @@ func TestTokenCopyDatabaseMatrix(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, raw, value)
 			})
+			t.Run("a retired console seal migrates only with the original credential without rotation", func(t *testing.T) {
+				legacy := Token{UserId: identity.UserID, SubsiteID: identity.SubsiteID, Name: "retired-seal"}
+				raw := "retired-seal-fixture-" + dialect
+				require.NoError(t, PrepareTokenCredential(&legacy, raw))
+				require.NoError(t, db.Create(&legacy).Error)
+				require.NoError(t, db.Create(&TokenSecret{TokenID: legacy.Id, UserID: identity.UserID, SubsiteID: identity.SubsiteID, CredentialVersion: legacy.CredentialVersion, AuthFactor: "password", Envelope: "opaque-retired-seal"}).Error)
+				_, err := GetTokenByKey("wrong-"+raw, false)
+				require.Error(t, err)
+				var secret TokenSecret
+				require.NoError(t, db.First(&secret, "token_id = ?", legacy.Id).Error)
+				require.Equal(t, "password", secret.AuthFactor)
+				_, err = GetTokenByKey(raw, false)
+				require.NoError(t, err)
+				value, _, err := ReadTokenCopy(ctx, identity, legacy.Id, legacy.CredentialVersion, "")
+				require.NoError(t, err)
+				require.Equal(t, raw, value)
+				var current Token
+				require.NoError(t, db.First(&current, legacy.Id).Error)
+				require.Equal(t, legacy.KeyHash, current.KeyHash)
+				require.Equal(t, legacy.CredentialVersion, current.CredentialVersion)
+			})
 			t.Run("ownership tenant and credential version stay enforced", func(t *testing.T) {
 				other := identity
 				other.SubsiteID++

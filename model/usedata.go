@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"gorm.io/gorm"
 )
 
 // QuotaData 柱状图数据
@@ -95,6 +94,7 @@ func logQuotaDataCache(quotaData *QuotaData) {
 		cachedQuotaData.StandardCount += quotaData.StandardCount
 		cachedQuotaData.PromptTokens += quotaData.PromptTokens
 		cachedQuotaData.CompletionTokens += quotaData.CompletionTokens
+		cachedQuotaData.TokenSplitCount += quotaData.TokenSplitCount
 		quotaData = cachedQuotaData
 	}
 	CacheQuotaData[key] = quotaData
@@ -129,54 +129,23 @@ func SaveQuotaDataCache() {
 	CacheQuotaDataLock.Lock()
 	defer CacheQuotaDataLock.Unlock()
 	size := len(CacheQuotaData)
-	// 如果缓存中有数据，就保存到数据库中
-	// 1. 先查询数据库中是否有数据
-	// 2. 如果有数据，就更新数据
-	// 3. 如果没有数据，就插入数据
-	for _, quotaData := range CacheQuotaData {
-		quotaDataDB := &QuotaData{}
-		DB.Table("quota_data").
-			Where("user_id = ? and username = ? and model_name = ? and created_at = ? and use_group = ? and token_id = ? and channel_id = ? and node_name = ?",
-				quotaData.UserID, quotaData.Username, quotaData.ModelName, quotaData.CreatedAt, quotaData.UseGroup, quotaData.TokenID, quotaData.ChannelID, quotaData.NodeName).
-			First(quotaDataDB)
-		if quotaDataDB.Id > 0 {
-			//quotaDataDB.Count += quotaData.Count
-			//quotaDataDB.Quota += quotaData.Quota
-			//DB.Table("quota_data").Save(quotaDataDB)
-			increaseQuotaData(quotaData)
-		} else {
-			DB.Table("quota_data").Create(quotaData)
+	// Receipt-owned rows are immutable. Append one cached delta instead of
+	// updating every receipt with the same hourly dimensions.
+	for key, quotaData := range CacheQuotaData {
+		if err := DB.Create(quotaData).Error; err != nil {
+			common.SysLog(common.LogText("increaseQuotaData error: %s", err))
+			continue
 		}
+		delete(CacheQuotaData, key)
 	}
-	CacheQuotaData = make(map[string]*QuotaData)
-	common.SysLog(common.LogText("saved dashboard data, %d records", size))
-}
-
-func increaseQuotaData(quotaData *QuotaData) {
-	err := DB.Table("quota_data").
-		Where("user_id = ? and username = ? and model_name = ? and created_at = ? and use_group = ? and token_id = ? and channel_id = ? and node_name = ?",
-			quotaData.UserID, quotaData.Username, quotaData.ModelName, quotaData.CreatedAt, quotaData.UseGroup, quotaData.TokenID, quotaData.ChannelID, quotaData.NodeName).
-		Updates(map[string]any{
-			"standard_quota":        gorm.Expr("standard_quota + ?", quotaData.StandardQuota),
-			"standard_count":        gorm.Expr("standard_count + ?", quotaData.StandardCount),
-			"prompt_tokens":         gorm.Expr("prompt_tokens + ?", quotaData.PromptTokens),
-			"completion_tokens":     gorm.Expr("completion_tokens + ?", quotaData.CompletionTokens),
-			"count":                 gorm.Expr("count + ?", quotaData.Count),
-			"quota":                 gorm.Expr("quota + ?", quotaData.Quota),
-			"token_used":            gorm.Expr("token_used + ?", quotaData.TokenUsed),
-			"cache_read_tokens":     gorm.Expr("cache_read_tokens + ?", quotaData.CacheReadTokens),
-			"cache_creation_tokens": gorm.Expr("cache_creation_tokens + ?", quotaData.CacheCreationTokens),
-		}).Error
-	if err != nil {
-		common.SysLog(common.LogText("increaseQuotaData error: %s", err))
-	}
+	common.SysLog(common.LogText("saved dashboard data, %d records", size-len(CacheQuotaData)))
 }
 
 func GetQuotaDataByUsername(username string, startTime int64, endTime int64) (quotaData []*QuotaData, err error) {
 	var quotaDatas []*QuotaData
 	// 从quota_data表中查询数据
 	err = DB.Table("quota_data").
-		Select("user_id, username, model_name, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens, sum(standard_quota) as standard_quota, sum(standard_count) as standard_count, sum(prompt_tokens) as prompt_tokens, sum(completion_tokens) as completion_tokens").
+		Select("user_id, username, model_name, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens, sum(standard_quota) as standard_quota, sum(standard_count) as standard_count, sum(prompt_tokens) as prompt_tokens, sum(completion_tokens) as completion_tokens, sum(token_split_count) as token_split_count").
 		Where("username = ? and created_at >= ? and created_at <= ?", username, startTime, endTime).
 		Group("user_id, username, model_name, created_at").
 		Find(&quotaDatas).Error
@@ -187,7 +156,7 @@ func GetQuotaDataByUserId(userId int, startTime int64, endTime int64) (quotaData
 	var quotaDatas []*QuotaData
 	// 从quota_data表中查询数据
 	err = DB.Table("quota_data").
-		Select("user_id, username, model_name, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens, sum(standard_quota) as standard_quota, sum(standard_count) as standard_count, sum(prompt_tokens) as prompt_tokens, sum(completion_tokens) as completion_tokens").
+		Select("user_id, username, model_name, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens, sum(standard_quota) as standard_quota, sum(standard_count) as standard_count, sum(prompt_tokens) as prompt_tokens, sum(completion_tokens) as completion_tokens, sum(token_split_count) as token_split_count").
 		Where("user_id = ? and created_at >= ? and created_at <= ?", userId, startTime, endTime).
 		Group("user_id, username, model_name, created_at").
 		Find(&quotaDatas).Error
@@ -197,7 +166,7 @@ func GetQuotaDataByUserId(userId int, startTime int64, endTime int64) (quotaData
 func GetQuotaDataGroupByUser(startTime int64, endTime int64) (quotaData []*QuotaData, err error) {
 	var quotaDatas []*QuotaData
 	err = DB.Table("quota_data").
-		Select("username, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens, sum(standard_quota) as standard_quota, sum(standard_count) as standard_count, sum(prompt_tokens) as prompt_tokens, sum(completion_tokens) as completion_tokens").
+		Select("username, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens, sum(standard_quota) as standard_quota, sum(standard_count) as standard_count, sum(prompt_tokens) as prompt_tokens, sum(completion_tokens) as completion_tokens, sum(token_split_count) as token_split_count").
 		Where("created_at >= ? and created_at <= ?", startTime, endTime).
 		Group("username, created_at").
 		Find(&quotaDatas).Error
@@ -212,6 +181,6 @@ func GetAllQuotaDates(startTime int64, endTime int64, username string) (quotaDat
 	// 从quota_data表中查询数据
 	// only select model_name, sum(count) as count, sum(quota) as quota, model_name, created_at from quota_data group by model_name, created_at;
 	//err = DB.Table("quota_data").Where("created_at >= ? and created_at <= ?", startTime, endTime).Find(&quotaDatas).Error
-	err = DB.Table("quota_data").Select("model_name, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens, sum(standard_quota) as standard_quota, sum(standard_count) as standard_count, sum(prompt_tokens) as prompt_tokens, sum(completion_tokens) as completion_tokens, created_at").Where("created_at >= ? and created_at <= ?", startTime, endTime).Group("model_name, created_at").Find(&quotaDatas).Error
+	err = DB.Table("quota_data").Select("model_name, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens, sum(standard_quota) as standard_quota, sum(standard_count) as standard_count, sum(prompt_tokens) as prompt_tokens, sum(completion_tokens) as completion_tokens, sum(token_split_count) as token_split_count, created_at").Where("created_at >= ? and created_at <= ?", startTime, endTime).Group("model_name, created_at").Find(&quotaDatas).Error
 	return quotaDatas, err
 }

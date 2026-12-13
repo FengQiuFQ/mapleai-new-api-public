@@ -12,13 +12,14 @@ type DashboardUsageDetails struct {
 	StandardCount    int     `json:"standard_count" gorm:"default:0"`
 	PromptTokens     int64   `json:"prompt_tokens" gorm:"default:0"`
 	CompletionTokens int64   `json:"completion_tokens" gorm:"default:0"`
+	TokenSplitCount  int     `json:"token_split_count" gorm:"default:0"`
 	DetailsVersion   int     `json:"-" gorm:"default:0"`
 }
 
 // Standard is the actual charge normalized by the request's frozen rate. Never
 // use current group prices to rewrite history or invent missing measurements.
 func dashboardUsageDetails(log *Log) DashboardUsageDetails {
-	data := DashboardUsageDetails{PromptTokens: int64(max(0, log.PromptTokens)), CompletionTokens: int64(max(0, log.CompletionTokens)), DetailsVersion: 1}
+	data := DashboardUsageDetails{PromptTokens: int64(max(0, log.PromptTokens)), CompletionTokens: int64(max(0, log.CompletionTokens)), TokenSplitCount: 1, DetailsVersion: 1}
 	var other struct {
 		Rate     *float64 `json:"group_ratio"`
 		Standard *float64 `json:"standard_quota"`

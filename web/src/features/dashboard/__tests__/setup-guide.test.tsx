@@ -34,6 +34,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Wallet } from 'lucide-react'
 import {
   afterAll,
   afterEach,
@@ -49,6 +50,7 @@ import { actorScope } from '@/hooks/use-actor-scope'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { DashboardStatGrid } from '../components/home/stat-grid'
 import { OverviewDashboard } from '../components/overview/overview-dashboard'
 
 vi.mock('@visactor/react-vchart', () => ({ VChart: () => null }))
@@ -165,6 +167,28 @@ afterEach(() => {
 })
 
 describe('dashboard setup guide', () => {
+  it('wraps multi-part and long secondary hints, and hides them while loading', () => {
+    const stats = [
+      {
+        id: 'hint',
+        icon: Wallet,
+        label: 'Tokens',
+        value: '24',
+        hint: (
+          <>
+            <span>Input 17</span>
+            <span>{'Long hint '.repeat(30)}</span>
+          </>
+        ),
+      },
+    ]
+    const { rerender } = render(<DashboardStatGrid stats={stats} />)
+    const hint = screen.getByText('Input 17').parentElement
+    expect(hint).toHaveClass('flex-wrap', 'wrap-anywhere')
+    expect(hint).not.toHaveClass('truncate', 'whitespace-nowrap')
+    rerender(<DashboardStatGrid stats={[{ ...stats[0], loading: true }]} />)
+    expect(screen.queryByText('Input 17')).not.toBeInTheDocument()
+  })
   it('shows actual and standard spending with input output and cache in the existing grid', async () => {
     const get = vi.mocked(api.get).getMockImplementation()
     if (!get) {
@@ -181,6 +205,7 @@ describe('dashboard setup guide', () => {
                 quota: 500000,
                 standard_quota: 2000000,
                 standard_count: 2,
+                token_split_count: 2,
                 count: 2,
                 token_used: 24,
                 prompt_tokens: 17,

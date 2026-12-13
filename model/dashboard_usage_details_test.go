@@ -27,6 +27,7 @@ func TestDashboardUsageDetails(t *testing.T) {
 			require.Equal(t, tc.standard, data.StandardQuota)
 			require.EqualValues(t, 11, data.PromptTokens)
 			require.EqualValues(t, 3, data.CompletionTokens)
+			require.Equal(t, 1, data.TokenSplitCount)
 		})
 	}
 }
@@ -85,10 +86,25 @@ func TestDashboardUsageDetailsDatabaseMatrix(t *testing.T) {
 			require.Equal(t, float64(400), rows[0].StandardQuota)
 			require.Equal(t, 2, rows[0].StandardCount)
 			require.EqualValues(t, 22, rows[0].PromptTokens)
+			// Receipt rows share a bucket, but one cache flush must add its
+			// delta only once, without altering either immutable receipt row.
+			LogQuotaData(QuotaDataLogParams{UserID: 7, CreatedAt: 3661, TokenUsed: 14, Details: dashboardUsageDetails(&Log{PromptTokens: 11, CompletionTokens: 3, Other: `{}`})})
+			SaveQuotaDataCache()
+			SaveQuotaDataCache()
+			rows, err = GetQuotaDataByUserId(7, 0, 7200)
+			require.NoError(t, err)
+			require.EqualValues(t, 33, rows[0].PromptTokens)
+			require.EqualValues(t, 9, rows[0].CompletionTokens)
+			require.Equal(t, 3, rows[0].Count)
+			require.Equal(t, 3, rows[0].TokenSplitCount)
+			require.Equal(t, float64(400), rows[0].StandardQuota)
+			require.NoError(t, db.First(&updated, legacy.Id).Error)
+			require.Equal(t, 1, updated.Count, "cached usage must not mutate a receipt-owned row")
 			var preserved QuotaData
 			require.NoError(t, db.First(&preserved, legacySchema.Id).Error)
 			require.Equal(t, legacySchema.Quota, preserved.Quota)
 			require.Zero(t, preserved.StandardCount, "unknown historical pricing is not invented")
+			require.Zero(t, preserved.TokenSplitCount, "unknown historical splits are not measured zero")
 		})
 	}
 }

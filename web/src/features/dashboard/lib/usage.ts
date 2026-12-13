@@ -55,6 +55,7 @@ export type UsageTotals = {
   quota: number
   standardQuota: number
   standardKnown: boolean
+  splitKnown: boolean
   input: number
   output: number
   tokens: number
@@ -72,11 +73,13 @@ export function summarizeUsage(
   const stats = calculateDashboardStats(rows)
   let standardQuota = 0
   let standardCount = 0
+  let splitCount = 0
   let input = 0
   let output = 0
   for (const row of rows) {
     standardQuota += Math.max(0, Number(row.standard_quota) || 0)
     standardCount += Math.max(0, Number(row.standard_count) || 0)
+    splitCount += Math.max(0, Number(row.token_split_count) || 0)
     input += Math.max(0, Number(row.prompt_tokens) || 0)
     output += Math.max(0, Number(row.completion_tokens) || 0)
   }
@@ -84,6 +87,7 @@ export function summarizeUsage(
     quota: stats.totalQuota,
     standardQuota,
     standardKnown: standardCount === stats.totalCount,
+    splitKnown: splitCount === stats.totalCount,
     input,
     output,
     tokens: stats.totalTokens,

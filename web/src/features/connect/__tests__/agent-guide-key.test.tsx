@@ -323,7 +323,7 @@ test('copies Codex config without a credential, then requests it only for auth.j
   expect(fetch).not.toHaveBeenCalled()
 })
 
-test('cancelled credential actions do not copy placeholders or start an import', async () => {
+test('unavailable credentials do not open a restore dialog, copy placeholders or start an import', async () => {
   vi.mocked(api.post).mockResolvedValue({
     data: { success: false, code: 'TOKEN_KEY_RESTORE_REQUIRED' },
   })
@@ -338,9 +338,9 @@ test('cancelled credential actions do not copy placeholders or start an import',
     screen.getByRole('button', { name: 'Import to CC Switch' }),
   ]) {
     await user.click(action)
-    await screen.findByLabelText('Saved API key')
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(action).toBeEnabled())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByLabelText('Saved API key')).toBeNull()
   }
   expect(copy).not.toHaveBeenCalled()
   expect(buildLink).not.toHaveBeenCalled()

@@ -19,9 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { webcrypto } from 'node:crypto'
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import i18n from 'i18next'
 import { toast } from 'sonner'
 import { beforeEach, afterEach, describe, test, expect, vi } from 'vitest'
 
+import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -208,6 +210,31 @@ describe('direct personal key actions', () => {
     expect(screen.queryByLabelText('Saved API key')).not.toBeInTheDocument()
     expect(write).not.toHaveBeenCalled()
     expect(calls).toEqual(['/api/token/7/key'])
+  })
+  test('a missing copy is explained in the selected language without a restore prompt', async () => {
+    const error = vi.spyOn(toast, 'error')
+    const language = i18n.language
+    try {
+      i18n.addResourceBundle('zh', 'translation', zh)
+      await i18n.changeLanguage('zh')
+      vi.mocked(api.post).mockResolvedValue({
+        data: { success: false, code: 'TOKEN_KEY_COPY_UNAVAILABLE' },
+      })
+      mount()
+      fireEvent.click(
+        screen.getByRole('button', { name: i18n.t('Copy API key') })
+      )
+      await waitFor(() =>
+        expect(error).toHaveBeenCalledWith(
+          i18n.t(
+            'This older key has no saved copy. Copying becomes available after its next API request.'
+          )
+        )
+      )
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage(language)
+    }
   })
   test('copy retries automatically recovered credentials without a restoration dialog', async () => {
     vi.mocked(api.post)

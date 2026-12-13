@@ -190,10 +190,10 @@ export function OverviewDashboard() {
   const tokenHint = (totals: ReturnType<typeof summarizeUsage>) => (
     <>
       <span>
-        {t('Input')} {compact(totals.input)}
+        {t('Input')} {totals.splitKnown ? compact(totals.input) : '—'}
       </span>
       <span>
-        {t('Output')} {compact(totals.output)}
+        {t('Output')} {totals.splitKnown ? compact(totals.output) : '—'}
       </span>
       <span>
         {t('Cache')} {compact(totals.cacheRead + totals.cacheWrite)}

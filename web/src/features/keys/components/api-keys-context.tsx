@@ -154,8 +154,9 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
             response.code === 'TOKEN_KEY_RESTORE_REQUIRED'
           ) {
             handleServerError({
-              message:
-                'This older key has no saved copy. Copying becomes available after its next API request.',
+              message: t(
+                'This older key has no saved copy. Copying becomes available after its next API request.'
+              ),
             })
             return null
           }
@@ -183,7 +184,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       requests.current.set(id, { controller, promise })
       return promise
     },
-    [remember]
+    [remember, t]
   )
 
   const resolveRealKeysBatch = useCallback(
