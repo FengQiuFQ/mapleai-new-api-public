@@ -266,7 +266,7 @@ func TestEpayRoutingMD5CallbackSecretsAreIsolatedAndIdempotent(t *testing.T) {
 					require.NoError(t, order.Insert(&plan))
 					handler = SubscriptionEpayNotify
 				}
-				for _, invalid := range []string{"other-secret", "other-merchant", "wrong-amount", "wrong-method", "duplicate-query", "duplicate-post", "query-post-conflict"} {
+				for _, invalid := range []string{"other-secret", "other-merchant", "wrong-amount", "duplicate-query", "duplicate-post", "query-post-conflict"} {
 					t.Run(invalid, func(t *testing.T) {
 						callbackPID, callbackSecret := pid, secret
 						fields := map[string]string{"out_trade_no": tradeNo, "trade_no": "provider-" + invalid, "trade_status": epay.StatusTradeSuccess, "type": "wxpay", "money": "2.00"}
@@ -277,8 +277,6 @@ func TestEpayRoutingMD5CallbackSecretsAreIsolatedAndIdempotent(t *testing.T) {
 							callbackPID = "different-merchant"
 						case "wrong-amount":
 							fields["money"] = "3.00"
-						case "wrong-method":
-							fields["type"] = "alipay"
 						}
 						platform, err := epay.NewClient(&epay.Config{PartnerID: callbackPID, Key: callbackSecret, SignType: epay.SignTypeMD5}, "https://fixture.example")
 						require.NoError(t, err)
@@ -308,7 +306,9 @@ func TestEpayRoutingMD5CallbackSecretsAreIsolatedAndIdempotent(t *testing.T) {
 				}
 				platform, err := epay.NewClient(&epay.Config{PartnerID: pid, Key: secret, SignType: epay.SignTypeMD5}, "https://fixture.example")
 				require.NoError(t, err)
-				fields, err := platform.SignParams(map[string]string{"out_trade_no": tradeNo, "trade_no": "provider-valid", "trade_status": epay.StatusTradeSuccess, "type": "wxpay", "money": "2"})
+				// The authenticated cashier may switch the chosen payment method.
+				// Preserve the existing rule: its signed final type is authoritative.
+				fields, err := platform.SignParams(map[string]string{"out_trade_no": tradeNo, "trade_no": "provider-valid", "trade_status": epay.StatusTradeSuccess, "type": "alipay", "money": "2"})
 				require.NoError(t, err)
 				values := url.Values{}
 				for key, value := range fields {
@@ -331,6 +331,9 @@ func TestEpayRoutingMD5CallbackSecretsAreIsolatedAndIdempotent(t *testing.T) {
 				require.NoError(t, db.First(&user, user.Id).Error)
 				if kind == "topup" {
 					assert.Equal(t, 2*int(common.QuotaPerUnit), user.Quota)
+					var stored model.TopUp
+					require.NoError(t, db.Where("trade_no = ?", tradeNo).Take(&stored).Error)
+					assert.Equal(t, "alipay", stored.PaymentMethod)
 				} else {
 					assert.Zero(t, user.Quota)
 					var count int64

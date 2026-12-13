@@ -31,9 +31,6 @@ func acceptVerifiedEpayPayment(c *gin.Context, receipt *epay.VerifyRes) error {
 	if err != nil || !amount.Equal(expected) || order.ExpectedPaymentCurrency != "" && order.ExpectedPaymentCurrency != "CNY" {
 		return model.ErrPaymentReceiptMismatch
 	}
-	if order.PaymentMethod != "" && receipt.Type != order.PaymentMethod {
-		return model.ErrPaymentMethodMismatch
-	}
 	paymentID := receipt.TradeNo
 	if order.EpayGateway == "secondary" {
 		paymentID = "secondary:" + paymentID
