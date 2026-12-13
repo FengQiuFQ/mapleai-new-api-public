@@ -3,6 +3,8 @@ package controller
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/Calcium-Ion/go-epay/epay"
@@ -26,30 +28,40 @@ func reconcileEpayCallback(c *gin.Context, client *epay.Client, params map[strin
 // The unverified order number only selects a saved merchant. Its signature,
 // amount and status still have to pass the existing settlement checks.
 func epayGatewayForOrder(ctx context.Context, orderID string) (string, error) {
+	order, err := epayCallbackOrder(ctx, orderID)
+	return order.EpayGateway, err
+}
+
+func epayCallbackOrder(ctx context.Context, orderID string) (model.EpayReconciliationOrder, error) {
+	var order model.EpayReconciliationOrder
 	if orderID == "" || len(orderID) > 255 || model.DB == nil {
-		return "", model.ErrTopUpNotFound
+		return order, model.ErrTopUpNotFound
 	}
-	var topup model.TopUp
-	err := model.DB.WithContext(ctx).Select("epay_gateway").Where("trade_no = ? AND (payment_provider = ? OR payment_provider = '')", orderID, model.PaymentProviderEpay).Take(&topup).Error
+	// A completed subscription also has a top-up ledger row. Its original
+	// subscription is authoritative, including for old ledger rows without a gateway.
+	err := model.DB.WithContext(ctx).Model(&model.SubscriptionOrder{}).Where("trade_no = ? AND payment_provider = ?", orderID, model.PaymentProviderEpay).Take(&order).Error
 	if err == nil {
-		return topup.EpayGateway, nil
+		return order, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", err
+		return order, err
 	}
-	var subscription model.SubscriptionOrder
-	err = model.DB.WithContext(ctx).Select("epay_gateway").Where("trade_no = ? AND payment_provider = ?", orderID, model.PaymentProviderEpay).Take(&subscription).Error
-	return subscription.EpayGateway, err
+	err = model.DB.WithContext(ctx).Model(&model.TopUp{}).Where("trade_no = ? AND (payment_provider = ? OR payment_provider = '')", orderID, model.PaymentProviderEpay).Take(&order).Error
+	return order, err
 }
 
 // A non-success notification has no state transition. Verify it using a
 // configured merchant without requiring a payment row or touching settlement.
 func epayClientForCallback(ctx context.Context, params map[string]string) *epay.Client {
 	if params["trade_status"] == epay.StatusTradeSuccess {
-		return epayClientForOrder(ctx, params["out_trade_no"])
+		gateway, err := epayGatewayForOrder(ctx, params["out_trade_no"])
+		if err != nil {
+			return nil
+		}
+		return operation_setting.NewEpayCallbackClient(gateway, params["sign_type"])
 	}
 	for _, gateway := range []string{"primary", "secondary"} {
-		client := operation_setting.NewEpayGatewayClient(gateway)
+		client := operation_setting.NewEpayCallbackClient(gateway, params["sign_type"])
 		if !epayCallbackPartnerMatches(client, params) {
 			continue
 		}
@@ -59,6 +71,33 @@ func epayClientForCallback(ctx context.Context, params map[string]string) *epay.
 		}
 	}
 	return nil
+}
+
+// Reject ambiguous signed input, including a parameter repeated across a POST
+// body and its query string. No unsigned alternate value reaches settlement.
+func epayCallbackParams(c *gin.Context) (map[string]string, error) {
+	var values url.Values
+	var err error
+	if c.Request.Method == http.MethodPost {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+		err = c.Request.ParseForm()
+		values = c.Request.Form
+	} else if c.Request.Method == http.MethodGet {
+		values, err = url.ParseQuery(c.Request.URL.RawQuery)
+	} else {
+		return nil, model.ErrPaymentEventReceipt
+	}
+	if err != nil {
+		return nil, err
+	}
+	params := make(map[string]string, len(values))
+	for key, list := range values {
+		if len(list) != 1 {
+			return nil, model.ErrPaymentEventReceipt
+		}
+		params[key] = list[0]
+	}
+	return params, nil
 }
 
 func epayClientForOrder(ctx context.Context, orderID string) *epay.Client {

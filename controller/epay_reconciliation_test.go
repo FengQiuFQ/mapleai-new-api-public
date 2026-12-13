@@ -330,8 +330,10 @@ func TestEpayReconciliationLimitsConcurrentQueriesAndReleasesCancelledLeases(t *
 			t.Fatal("queries did not enter transport before deadline")
 		}
 	}
-	paid, err := service.ReconcileEpayOrder(ctx, "topup", "concurrent-4")
-	require.NoError(t, err)
+	waiting, stopWaiting := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer stopWaiting()
+	paid, err := service.ReconcileEpayOrder(waiting, "topup", "concurrent-4")
+	assert.ErrorIs(t, err, context.DeadlineExceeded, "capacity waits are cancellable instead of silently skipping an order")
 	assert.False(t, paid)
 	var unclaimed model.TopUp
 	require.NoError(t, db.Where("trade_no = ?", "concurrent-4").Take(&unclaimed).Error)
@@ -350,6 +352,51 @@ func TestEpayReconciliationLimitsConcurrentQueriesAndReleasesCancelledLeases(t *
 	require.NoError(t, db.Where("trade_no LIKE ?", "concurrent-%").Find(&orders).Error)
 	for _, order := range orders {
 		assert.Zero(t, order.EpayCheckLeaseUntil, "cancellation releases its own durable lease")
+		assert.Equal(t, common.TopUpStatusPending, order.Status)
+	}
+}
+
+func TestEpayReconciliationBatchQueuesEverySelectedOrder(t *testing.T) {
+	db := setupEpayQRDatabaseTest(t)
+	configureEpayQRTest(t, "https://fixture.example", nil)
+	if service.GetHttpClient() == nil {
+		service.InitHttpClient()
+	}
+	client := service.GetHttpClient()
+	previousTransport := client.Transport
+	t.Cleanup(func() { client.Transport = previousTransport })
+	var active, peak, calls atomic.Int32
+	client.Transport = emailHTTPTransport(func(request *http.Request) (*http.Response, error) {
+		now := active.Add(1)
+		defer active.Add(-1)
+		for old := peak.Load(); now > old && !peak.CompareAndSwap(old, now); old = peak.Load() {
+		}
+		calls.Add(1)
+		select {
+		case <-time.After(30 * time.Millisecond):
+		case <-request.Context().Done():
+			return nil, request.Context().Err()
+		}
+		fields := map[string]string{"code": "1", "status": "0", "pid": "fixture-merchant", "out_trade_no": request.URL.Query().Get("out_trade_no"), "type": "alipay"}
+		body, err := common.Marshal(fields)
+		require.NoError(t, err)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body))), Header: http.Header{}}, nil
+	})
+	for index := range 20 {
+		order := model.TopUp{TradeNo: fmt.Sprintf("queued-%02d", index), PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "alipay", EpayGateway: "primary", Status: common.TopUpStatusPending, CreateTime: time.Now().Unix(), ExpectedPaymentAmount: "2.00", ExpectedPaymentCurrency: "CNY", EpayReconciliationState: model.EpayReconciliationState{EpayReconcileEnabled: true}}
+		require.NoError(t, db.Create(&order).Error)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, service.RunEpayReconciliationPass(ctx))
+	assert.EqualValues(t, 20, calls.Load(), "every selected order must be queried in this pass")
+	assert.LessOrEqual(t, peak.Load(), int32(4), "provider concurrency stays bounded")
+	var orders []model.TopUp
+	require.NoError(t, db.Where("trade_no LIKE ?", "queued-%").Find(&orders).Error)
+	require.Len(t, orders, 20)
+	for _, order := range orders {
+		assert.Positive(t, order.EpayNextCheckAt, order.TradeNo)
+		assert.Zero(t, order.EpayCheckLeaseUntil, order.TradeNo)
 		assert.Equal(t, common.TopUpStatusPending, order.Status)
 	}
 }

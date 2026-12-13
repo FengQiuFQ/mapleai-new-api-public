@@ -147,7 +147,35 @@ func NewEpayGatewayClient(gateway string) *epay.Client {
 	return client
 }
 
+// An explicitly configured callback secret accepts the cashier's legacy MD5
+// notifications without changing RSA creation, queries, or merchant binding.
+func NewEpayCallbackClient(gateway, signType string) *epay.Client {
+	client := NewEpayGatewayClient(gateway)
+	if client == nil || !strings.EqualFold(client.Config.SignType, epay.SignTypeRSA) || !strings.EqualFold(signType, epay.SignTypeMD5) {
+		return client
+	}
+	common.OptionMapRWMutex.RLock()
+	secret := paymentSetting.EpayCallbackMD5Secret
+	if gateway == "secondary" {
+		secret = paymentSetting.EpaySecondaryCallbackMD5Secret
+	}
+	common.OptionMapRWMutex.RUnlock()
+	if secret == "" {
+		return client
+	}
+	cfg := *client.Config
+	cfg.SignType, cfg.Key = epay.SignTypeMD5, secret
+	callback, err := epay.NewClient(&cfg, client.BaseUrl.String())
+	if err != nil {
+		return nil
+	}
+	return callback
+}
+
 func ValidateEpayRoutingOption(key, value string) error {
+	if key == EpayCallbackMD5SecretOptionKey || key == EpaySecondaryCallbackMD5SecretOptionKey {
+		return ValidateEpaySignOption(key, value)
+	}
 	const prefix = "payment_setting.epay_secondary_"
 	if key != EpayRoutingOptionKey && !strings.HasPrefix(key, prefix) {
 		return nil

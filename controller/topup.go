@@ -20,7 +20,6 @@ import (
 
 	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/gin-gonic/gin"
-	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -159,9 +158,6 @@ func GetEpayClient() *epay.Client {
 func epayCallbackPartnerMatches(client *epay.Client, params map[string]string) bool {
 	if client == nil || client.Config == nil {
 		return false
-	}
-	if !strings.EqualFold(client.Config.SignType, epay.SignTypeRSA) {
-		return true
 	}
 	expectedPID := client.Config.PartnerID
 	if strings.TrimSpace(expectedPID) == "" {
@@ -472,26 +468,10 @@ func EpayNotify(c *gin.Context) {
 		return
 	}
 
-	var params map[string]string
-
-	if c.Request.Method == "POST" {
-		// POST 请求：从 POST body 解析参数
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-		if err := c.Request.ParseForm(); err != nil {
-			logger.LogError(c.Request.Context(), common.LogText("Epay webhook failed to parse POST form path=%q client_ip=%s error=%q", c.Request.URL.Path, c.ClientIP(), err.Error()))
-			_, _ = c.Writer.Write([]byte("fail"))
-			return
-		}
-		params = lo.Reduce(lo.Keys(c.Request.PostForm), func(r map[string]string, t string, i int) map[string]string {
-			r[t] = c.Request.PostForm.Get(t)
-			return r
-		}, map[string]string{})
-	} else {
-		// GET 请求：从 URL Query 解析参数
-		params = lo.Reduce(lo.Keys(c.Request.URL.Query()), func(r map[string]string, t string, i int) map[string]string {
-			r[t] = c.Request.URL.Query().Get(t)
-			return r
-		}, map[string]string{})
+	params, parseErr := epayCallbackParams(c)
+	if parseErr != nil {
+		_, _ = c.Writer.Write([]byte("fail"))
+		return
 	}
 	logger.LogInfo(c.Request.Context(), common.LogText("Epay webhook received request path=%q client_ip=%s method=%s parameter_count=%d signature_present=%t", c.Request.URL.Path, c.ClientIP(), c.Request.Method, len(params), params["sign"] != ""))
 
