@@ -663,9 +663,14 @@ func TokenAuth() func(c *gin.Context) {
 
 		userGroup := userCache.Group
 		tokenGroup := token.Group
+		if _, managed := model.CurrentPricingGroups().Access[userGroup]; managed && tokenGroup == "" && userCache.SubsiteID == 0 {
+			// An account policy is not a relay route. Unbound keys inherit the
+			// current permitted routes without rewriting their credentials.
+			userGroup = "auto"
+		}
 		if tokenGroup != "" {
 			// check common.UserUsableGroups[userGroup]
-			if tokenGroup == "auto" && !service.GroupInUserUsableGroups(userGroup, tokenGroup) || tokenGroup != "auto" && !service.IsRequestSelectableGroup(c, userGroup, tokenGroup) {
+			if tokenGroup == "auto" && userCache.SubsiteID == 0 && !service.GroupInUserUsableGroups(userGroup, tokenGroup) || tokenGroup != "auto" && !service.IsRequestSelectableGroup(c, userCache.Group, tokenGroup) {
 				abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupForbidden, map[string]any{"Group": tokenGroup}))
 				return
 			}

@@ -9385,6 +9385,11 @@
     "Use my saved API key instead": "保存済みの API キーを使用",
     "You can copy your keys again from the API keys page.": "API キーページからいつでも再度コピーできます。",
     "Enter your saved API key to restore direct copying": "直接コピーを復元するには、保存済みの API キーを入力してください",
-    "Sign in again to copy API keys": "API キーをコピーするには再度ログインしてください"
+    "Sign in again to copy API keys": "API キーをコピーするには再度ログインしてください",
+    "Choose accessible channels and models, then set their multipliers. Blank rates inherit channel pricing.": "利用できるチャネルとモデルを選び、倍率を設定します。空欄はチャネルの料金を継承します。",
+    "Allow access": "アクセスを許可",
+    "All models in allowed channels": "許可したチャネルのすべてのモデル",
+    "Select allowed models": "許可するモデルを選択",
+    "This user group is used by a subscription plan.": "このユーザーグループはサブスクリプションプランで使用されています。"
   }
 }

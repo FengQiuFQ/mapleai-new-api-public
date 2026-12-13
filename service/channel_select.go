@@ -310,6 +310,9 @@ type ChannelSelectError struct {
 // filters. The group the channel was chosen from is returned for auto-group
 // callers. The caller still applies SetupContextForSelectedChannel.
 func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam) (*model.Channel, string, *ChannelSelectError) {
+	if err := AuthorizeUserGroupRequest(c, retry.TokenGroup, modelName); err != nil {
+		return nil, "", err
+	}
 	appendSubsiteOwnershipFilter(c)
 	constraints := GetChannelConstraints(c)
 	if pin, found, overridden := constraints.ResolvedPin(); found {
@@ -332,6 +335,24 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 				Params:     map[string]any{"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup), "Model": modelName},
 				FilterKind: kind, Channel: channel,
 			}
+		}
+		userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+		if _, managed := model.CurrentPricingGroups().Access[userGroup]; managed && c.GetInt("user_subsite_id") == 0 {
+			selectedGroup := retry.TokenGroup
+			if selectedGroup == "auto" {
+				selectedGroup = ""
+				for _, route := range GetRequestAutoGroups(c, userGroup) {
+					if model.IsChannelEnabledForGroupModel(route, modelName, channel.Id) {
+						selectedGroup = route
+						common.SetContextKey(c, constant.ContextKeyAutoGroup, route)
+						break
+					}
+				}
+			}
+			if selectedGroup == "" || !model.IsChannelEnabledForGroupModel(selectedGroup, modelName, channel.Id) {
+				return nil, "", &ChannelSelectError{StatusCode: http.StatusForbidden, Code: types.ErrorCodeAccessDenied, MessageID: i18n.MsgDistributorGroupAccessDenied}
+			}
+			return channel, selectedGroup, nil
 		}
 		if c.Request == nil {
 			return channel, "", nil
@@ -449,6 +470,22 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		return nil, selectGroup, err
 	}
 	return channel, selectGroup, nil
+}
+
+// AuthorizeUserGroupRequest is also used before reusing a preselected task
+// channel. Pins, retry/affinity and WebSocket turns must not bypass the policy.
+func AuthorizeUserGroupRequest(c *gin.Context, route, name string) *ChannelSelectError {
+	if c.GetInt("user_subsite_id") != 0 || (c.Request != nil && SubsiteTenantID(c.Request.Context()) != 0) {
+		return nil
+	}
+	group := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+	if _, managed := model.CurrentPricingGroups().Access[group]; !managed {
+		return nil
+	}
+	if !UserGroupAllowsModel(group, name) || (route != "auto" && !IsUserSelectableGroup(group, route)) {
+		return &ChannelSelectError{StatusCode: http.StatusForbidden, Code: types.ErrorCodeAccessDenied, MessageID: i18n.MsgDistributorGroupAccessDenied}
+	}
+	return nil
 }
 
 // Origin-task pins report a fixed code so task polling can tell a retired

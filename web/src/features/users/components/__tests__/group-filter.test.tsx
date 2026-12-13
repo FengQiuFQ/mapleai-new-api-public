@@ -54,12 +54,17 @@ afterEach(() => {
 
 async function renderUsers(initialEntry = '/users/') {
   const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
-    if (url === '/api/group/') {
-      return { data: { success: true, data: ['default', 'premium'] } }
+    if (url === '/api/group/?type=user') {
+      return { data: { success: true, data: ['default', 'premium', 'VIP'] } }
     }
     if (url === '/api/user/pricing-groups') {
       return {
-        data: { success: true, data: { groups: { VIP: { premium: 0.22 } } } },
+        data: {
+          success: true,
+          data: {
+            groups: { default: {}, premium: {}, VIP: { premium: 0.22 } },
+          },
+        },
       }
     }
     return {
@@ -120,24 +125,24 @@ async function renderUsers(initialEntry = '/users/') {
 // filter chip is the one that opens a dialog.
 function getGroupFilterTrigger() {
   const trigger = screen
-    .getAllByRole('button', { name: /^Routing group/ })
+    .getAllByRole('button', { name: /^User Group/ })
     .find((button) => button.getAttribute('aria-haspopup') === 'dialog')
   expect(trigger).toBeDefined()
   return trigger as HTMLElement
 }
 
-it('filters customer pricing groups without changing the routing filter', async () => {
+it('filters the unified account group', async () => {
   const { get } = await renderUsers()
-  await userEvent.click(screen.getByRole('button', { name: /^User Group/ }))
+  await userEvent.click(getGroupFilterTrigger())
   await userEvent.click(await screen.findByRole('option', { name: /^VIP/ }))
   await waitFor(() =>
     expect(get).toHaveBeenCalledWith(
-      '/api/user/search?keyword=&group=&pricing_group=VIP&p=1&page_size=20'
+      '/api/user/search?keyword=&group=VIP&p=1&page_size=20'
     )
   )
 })
 
-it('searches only the selected routing group and lists all users again after the filter is cleared', async () => {
+it('searches only the selected user group and lists all users again after the filter is cleared', async () => {
   const user = userEvent.setup()
   const { get, router } = await renderUsers()
   expect(get).toHaveBeenCalledWith('/api/user/', {

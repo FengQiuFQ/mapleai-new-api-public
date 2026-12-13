@@ -58,6 +58,9 @@ func GetPricing(c *gin.Context) {
 	if c.Request != nil {
 		siteID = service.SubsiteTenantID(c.Request.Context())
 	}
+	if siteID > 0 {
+		usableGroup = model.LegacyUserUsableGroups(userGroup)
+	}
 	for group := range usableGroup {
 		if !service.IsGroupPubliclyVisibleForTenant(siteID, group) {
 			delete(usableGroup, group)
@@ -70,6 +73,15 @@ func GetPricing(c *gin.Context) {
 		}
 	}
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	if siteID == 0 {
+		filtered := make([]model.Pricing, 0, len(pricing))
+		for _, row := range pricing {
+			if service.UserGroupAllowsModel(userGroup, row.ModelName) {
+				filtered = append(filtered, row)
+			}
+		}
+		pricing = filtered
+	}
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {

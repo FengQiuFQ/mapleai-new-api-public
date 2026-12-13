@@ -9,6 +9,9 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	taskdto "github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -17,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestPricingGroupExpressionsRespectViewerGroups(t *testing.T) {
@@ -128,6 +132,7 @@ func TestPersonalRatesDatabaseMatrix(t *testing.T) {
 				t.Skip("set " + dialect.env + " to run this database")
 			}
 			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, model.LoadOptionsFromDatabase())
 			configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
 			old := ratio_setting.GroupGroupRatio2JSONString()
 			t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(old)) })
@@ -234,15 +239,15 @@ func TestPersonalRatesDatabaseMatrix(t *testing.T) {
 			require.NoError(t, model.LoadOptionsFromDatabase())
 			stored, err = model.GetUserById(41, false)
 			require.NoError(t, err)
-			require.Equal(t, "vip", stored.Group)
-			require.EqualValues(t, 4, stored.AuthVersion)
+			require.Equal(t, "客户组", stored.Group)
+			require.EqualValues(t, 5, stored.AuthVersion)
 			require.False(t, service.IsUserSelectableGroup(stored.Group, "客户组"))
-			require.Equal(t, 0.11, service.ResolveAccountGroupRatio(41, 0, "vip", "default").GroupRatio)
-			require.Equal(t, 0.19, service.ResolveAccountGroupRatio(41, 0, "vip", "vip").GroupRatio)
+			require.Equal(t, 0.11, service.ResolveAccountGroupRatio(41, 0, "客户组", "default").GroupRatio)
+			require.Equal(t, 0.19, service.ResolveAccountGroupRatio(41, 0, "客户组", "vip").GroupRatio)
 			require.Equal(t, 0.12, service.ResolveAccountGroupRatio(41, 3, "vip", "default").GroupRatio)
 			require.Equal(t, 0.12, service.ResolveAccountGroupRatio(44, 0, "vip", "default").GroupRatio)
 			pricingResponse := adminUserRequest(http.MethodGet, "/api/pricing", "", "", service.AuthIdentity{UserID: 41}, common.RoleCommonUser, nil, func(c *gin.Context) {
-				common.SetContextKey(c, constant.ContextKeyUserGroup, "vip")
+				common.SetContextKey(c, constant.ContextKeyUserGroup, "客户组")
 				GetPricing(c)
 			})
 			var prices struct {
@@ -263,13 +268,18 @@ func TestPersonalRatesDatabaseMatrix(t *testing.T) {
 			for _, group := range []string{"large", "default"} {
 				page, count, err := model.SearchUsersByPricingGroup("", "", group, large, nil, nil, 0, 1)
 				require.NoError(t, err)
-				require.EqualValues(t, 1, count)
-				require.Len(t, page, 1)
-				require.Equal(t, group == "large", page[0].Id == 41)
+				if group == "large" {
+					require.Zero(t, count)
+					require.Empty(t, page)
+				} else {
+					require.EqualValues(t, 1, count)
+					require.Len(t, page, 1)
+					require.Equal(t, 43, page[0].Id)
+				}
 			}
 			require.Contains(t, change("delete", catalog(), `[]`).Body.String(), `"success":false`)
 			require.Contains(t, change("update", catalog(), `[{"group":"vip","ratio":0.17}]`).Body.String(), `"success":true`)
-			require.Equal(t, 0.17, service.ResolveAccountGroupRatio(41, 0, "vip", "vip").GroupRatio)
+			require.Equal(t, 0.17, service.ResolveAccountGroupRatio(41, 0, "客户组", "vip").GroupRatio)
 			w := adminUserRequest(http.MethodGet, "/api/user/self/groups", "", "", service.AuthIdentity{UserID: 41}, common.RoleCommonUser, nil, GetUserGroups)
 			require.Contains(t, w.Body.String(), `"original_ratio":0.24`)
 			require.Contains(t, w.Body.String(), `"ratio":0.17`)
@@ -361,6 +371,218 @@ func TestPricingHidesCatalogGroupsWithoutChangingExistingKeyAccess(t *testing.T)
 			}
 			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &keyGroups))
 			assert.NotContains(t, keyGroups.Data, "vip")
+		})
+	}
+}
+
+func TestUnifiedUserGroupsAccessAndRates(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env)
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, model.LoadOptionsFromDatabase())
+			configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+			withSelfUseModeEnabled(t)
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":0.15,"vip":0.24}`))
+			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"allowed-model":1,"blocked-model":1}`))
+			require.NoError(t, db.Create(&[]model.User{
+				{Id: 41, Username: "policy-owner", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "policy41"},
+				{Id: 42, Username: "policy-peer", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "policy42"},
+				{Id: 43, Username: "legacy-first", Role: common.RoleCommonUser, Group: "default", AffCode: "policy43"},
+				{Id: 44, Username: "legacy-second", Role: common.RoleCommonUser, Group: "vip", AffCode: "policy44"},
+				{Id: 45, Username: "legacy-policy", Role: common.RoleCommonUser, Group: "old-policy", AffCode: "policy45"},
+			}).Error)
+			require.NoError(t, db.Create(&[]model.Channel{
+				{Id: 71, Name: "first", Group: "default", Models: "allowed-model,blocked-model", Status: common.ChannelStatusEnabled},
+				{Id: 72, Name: "second", Group: "vip", Models: "allowed-model,blocked-model", Status: common.ChannelStatusEnabled},
+			}).Error)
+			require.NoError(t, db.Create(&[]model.Ability{
+				{ChannelId: 71, Group: "default", Model: "allowed-model", Enabled: true}, {ChannelId: 71, Group: "default", Model: "blocked-model", Enabled: true},
+				{ChannelId: 72, Group: "vip", Model: "allowed-model", Enabled: true}, {ChannelId: 72, Group: "vip", Model: "blocked-model", Enabled: true},
+			}).Error)
+			model.InvalidatePricingCache()
+			t.Cleanup(model.InvalidatePricingCache)
+			admin := service.AuthIdentity{UserID: 9}
+			change := func(action string, access model.UserGroupAccess) *httptest.ResponseRecorder {
+				t.Helper()
+				snapshot := model.CurrentPricingGroups()
+				encoded, err := common.Marshal(gin.H{"name": "Partner", "action": action,
+					"revision": priceRevision(snapshot.Groups, snapshot.Access), "access": access,
+					"rates": []personalRate{{Group: "default", Ratio: 0.13}, {Group: "vip", Ratio: 0.22}}})
+				require.NoError(t, err)
+				return adminUserRequest(http.MethodPut, "/api/user/pricing-groups", string(encoded), "", admin, common.RoleAdminUser, nil, UpdateUserPricingGroup)
+			}
+			w := change("create", model.UserGroupAccess{Routes: []string{"vip"}, Models: []string{"allowed-model"}})
+			require.Equal(t, 200, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"success":true`)
+			owner, err := model.GetUserById(41, false)
+			require.NoError(t, err)
+			encoded, err := common.Marshal(gin.H{"id": 41, "personal_pricing": gin.H{
+				"revision": personalRateRevision(owner, ratio_setting.AccountRates(41), model.CurrentPricingGroups()), "membership": "Partner", "rates": []personalRate{},
+			}})
+			require.NoError(t, err)
+			w = adminUserRequest(http.MethodPut, "/api/user/", string(encoded), "", admin, common.RoleAdminUser, nil, UpdateUser)
+			require.Equal(t, 200, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"success":true`)
+			owner, err = model.GetUserById(41, false)
+			require.NoError(t, err)
+			require.Equal(t, "Partner", owner.Group)
+			require.Equal(t, "Partner", buildSelfUserData(owner)["group"])
+			require.EqualValues(t, 2, owner.AuthVersion)
+			require.Equal(t, 0.22, service.ResolveAccountGroupRatio(41, 0, owner.Group, "vip").GroupRatio)
+			require.NoError(t, model.UpdateOption("GroupGroupRatio", `{"Partner":{"vip":0.20}}`))
+			require.Equal(t, 0.20, service.GetUserGroupRatio(owner.Group, "vip"), "preview keeps a lower existing group rate")
+			require.Equal(t, 0.20, service.ResolveAccountGroupRatio(41, 0, owner.Group, "vip").GroupRatio)
+			require.NoError(t, model.UpdateOption("GroupGroupRatio", `{}`))
+			require.Equal(t, 0.24, service.ResolveAccountGroupRatio(42, 0, "default", "vip").GroupRatio)
+			require.Equal(t, 0.24, service.ResolveAccountGroupRatio(41, 9, "default", "vip").GroupRatio)
+			require.True(t, knownUserGroup("old-policy"))
+			require.False(t, service.IsUserSelectableGroup(owner.Group, "default"))
+			require.False(t, service.IsUserSelectableGroup(owner.Group, "Partner"))
+			require.True(t, service.IsUserSelectableGroup(owner.Group, "vip"))
+			require.Equal(t, []string{"vip"}, service.GetUserAutoGroup(owner.Group))
+			token := &model.Token{UserId: 41, Key: "fixture-unified-group-key", Name: "preserved", Group: "vip", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
+			secret := token.Key
+			require.NoError(t, token.Insert())
+			for _, group := range []string{"vip", ""} {
+				preview := *token
+				preview.Group = group
+				response := httptest.NewRecorder()
+				view, _ := gin.CreateTestContext(response)
+				view.Request = httptest.NewRequest(http.MethodGet, "/api/token/preview/models", nil)
+				view.Set("id", 41)
+				previewTokenModels(view, &preview)
+				require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+				require.Contains(t, response.Body.String(), "allowed-model")
+				require.NotContains(t, response.Body.String(), "blocked-model")
+				require.NotContains(t, response.Body.String(), secret)
+			}
+			request := func(id int, group string) *gin.Context {
+				t.Helper()
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+				c.Set("id", id)
+				common.SetContextKey(c, constant.ContextKeyUserGroup, group)
+				return c
+			}
+			c := request(41, owner.Group)
+			for _, handler := range []gin.HandlerFunc{GetUserModels, GetPricing, GetAppClientModels} {
+				response := httptest.NewRecorder()
+				view, _ := gin.CreateTestContext(response)
+				view.Request = httptest.NewRequest(http.MethodGet, "/api/models", nil)
+				view.Set("id", 41)
+				common.SetContextKey(view, constant.ContextKeyUserGroup, owner.Group)
+				handler(view)
+				require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+				require.Contains(t, response.Body.String(), "allowed-model")
+				require.NotContains(t, response.Body.String(), "blocked-model")
+			}
+			appView := httptest.NewRecorder()
+			view, _ := gin.CreateTestContext(appView)
+			view.Request = httptest.NewRequest(http.MethodGet, "/api/app/models", nil)
+			view.Set("id", 41)
+			GetAppClientModels(view)
+			var appModels struct {
+				Data []appClientModel `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(appView.Body.Bytes(), &appModels))
+			require.Len(t, appModels.Data, 1)
+			require.Equal(t, 0.22, appModels.Data[0].GroupRatios["vip"], "app catalog uses the authenticated account's effective price")
+			require.Nil(t, service.AuthorizeUserGroupRequest(c, "vip", "allowed-model"))
+			require.NotNil(t, service.AuthorizeUserGroupRequest(c, "vip", "blocked-model"))
+			require.NotNil(t, service.AuthorizeUserGroupRequest(c, "default", "allowed-model"))
+			selected, route, selectionErr := service.SelectChannelForRequest(c, "allowed-model", &service.RetryParam{Ctx: c, ModelName: "allowed-model", TokenGroup: "vip", Retry: common.GetPointer(0)})
+			require.Nil(t, selectionErr)
+			require.Equal(t, 72, selected.Id)
+			require.Equal(t, "vip", route)
+			service.GetChannelConstraints(c).AddPin(taskdto.ChannelPin{ChannelId: 71, Source: taskdto.PinSourceToken, Rank: taskdto.PinRankToken, RetryMode: taskdto.PinRetrySingleAttempt})
+			selected, _, selectionErr = service.SelectChannelForRequest(c, "allowed-model", &service.RetryParam{Ctx: c, ModelName: "allowed-model", TokenGroup: "vip", Retry: common.GetPointer(0)})
+			require.Nil(t, selected)
+			require.NotNil(t, selectionErr)
+			require.Equal(t, http.StatusForbidden, selectionErr.StatusCode)
+
+			r := gin.New()
+			r.Use(middleware.TokenAuth())
+			r.GET("/v1/models", func(c *gin.Context) { ListModels(c, 0) })
+			list := func(status int) *httptest.ResponseRecorder {
+				t.Helper()
+				req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+				req.Header.Set("Authorization", "Bearer sk-"+secret)
+				result := httptest.NewRecorder()
+				r.ServeHTTP(result, req)
+				require.Equal(t, status, result.Code, result.Body.String())
+				return result
+			}
+			result := list(200)
+			require.Contains(t, result.Body.String(), "allowed-model")
+			require.NotContains(t, result.Body.String(), "blocked-model")
+			w = change("update", model.UserGroupAccess{Routes: []string{"vip"}, Models: []string{}})
+			require.Contains(t, w.Body.String(), `"success":true`)
+			require.NotContains(t, list(200).Body.String(), "allowed-model")
+			w = change("update", model.UserGroupAccess{Routes: []string{}, Models: nil})
+			require.Contains(t, w.Body.String(), `"success":true`)
+			list(403)
+			w = change("update", model.UserGroupAccess{Routes: []string{"vip"}, Models: nil})
+			require.Contains(t, w.Body.String(), `"success":true`)
+			require.Contains(t, list(200).Body.String(), "blocked-model")
+			var persisted model.Token
+			require.NoError(t, db.First(&persisted, token.Id).Error)
+			require.Equal(t, token.Key, persisted.Key)
+			require.Equal(t, "vip", persisted.Group)
+			unbound := &model.Token{UserId: 41, Key: "fixture-unbound-group-key", Name: "inherited", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
+			secret = unbound.Key
+			require.NoError(t, unbound.Insert())
+			require.Contains(t, list(200).Body.String(), "allowed-model", "unbound keys inherit allowed routes, not the policy name")
+			require.NoError(t, model.LoadOptionsFromDatabase())
+			require.NoError(t, model.LoadOptionsFromDatabase())
+			require.Contains(t, list(200).Body.String(), "allowed-model")
+			members, total, err := model.SearchUsersByPricingGroup("", "", "Partner", nil, nil, nil, 0, 10)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, total)
+			require.Equal(t, 41, members[0].Id)
+			require.NoError(t, model.UpdateUserPricing(func(_ *gorm.DB, policy *model.UserPricingGroups, _ map[string]map[string]float64) error {
+				policy.Groups["LegacyClub"] = map[string]float64{"vip": 0.18}
+				policy.Members[42] = "LegacyClub"
+				return nil
+			}))
+			require.NoError(t, model.LoadOptionsFromDatabase())
+			require.NoError(t, model.LoadOptionsFromDatabase())
+			migrated, err := model.GetUserById(42, false)
+			require.NoError(t, err)
+			require.Equal(t, "LegacyClub", migrated.Group)
+			require.EqualValues(t, 1, migrated.AuthVersion)
+			require.Equal(t, 0.18, service.ResolveAccountGroupRatio(42, 0, migrated.Group, "vip").GroupRatio)
+			require.ElementsMatch(t, []string{"default", "vip"}, service.GetUserAutoGroup(migrated.Group))
+			require.NotContains(t, model.CurrentPricingGroups().Members, 42)
+			require.NoError(t, model.UpdateUserPricing(func(_ *gorm.DB, policy *model.UserPricingGroups, _ map[string]map[string]float64) error {
+				policy.Groups["MixedClub"] = map[string]float64{"vip": 0.17}
+				policy.Members[43], policy.Members[44] = "MixedClub", "MixedClub"
+				return nil
+			}))
+			require.NoError(t, model.LoadOptionsFromDatabase())
+			require.NotContains(t, model.CurrentPricingGroups().Access, "MixedClub", "different legacy permissions require an explicit policy, not a union")
+			first, err := model.GetUserById(43, false)
+			require.NoError(t, err)
+			second, err := model.GetUserById(44, false)
+			require.NoError(t, err)
+			require.Equal(t, "default", first.Group)
+			require.Equal(t, "vip", second.Group)
+			require.Equal(t, 0.17, service.ResolveAccountGroupRatio(43, 0, first.Group, "vip").GroupRatio)
+			require.NoError(t, model.UpdateUserPricing(func(_ *gorm.DB, policy *model.UserPricingGroups, _ map[string]map[string]float64) error {
+				policy.Groups["Scheduled"] = map[string]float64{}
+				policy.Access["Scheduled"] = model.UserGroupAccess{Routes: []string{"vip"}}
+				return nil
+			}))
+			require.NoError(t, db.Create(&model.UserSubscription{UserId: 41, Status: "active", PrevUserGroup: "Scheduled"}).Error)
+			snapshot := model.CurrentPricingGroups()
+			encoded, err = common.Marshal(gin.H{"name": "Scheduled", "action": "delete", "revision": priceRevision(snapshot.Groups, snapshot.Access)})
+			require.NoError(t, err)
+			w = adminUserRequest(http.MethodPut, "/api/user/pricing-groups", string(encoded), "", admin, common.RoleAdminUser, nil, UpdateUserPricingGroup)
+			require.Contains(t, w.Body.String(), "This user group is used by a subscription plan.")
+			require.Contains(t, model.CurrentPricingGroups().Groups, "Scheduled")
 		})
 	}
 }

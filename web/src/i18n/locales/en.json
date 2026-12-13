@@ -9385,6 +9385,11 @@
     "Use my saved API key instead": "Use my saved API key instead",
     "You can copy your keys again from the API keys page.": "You can copy your keys again from the API keys page.",
     "Enter your saved API key to restore direct copying": "Enter your saved API key to restore direct copying",
-    "Sign in again to copy API keys": "Sign in again to copy API keys"
+    "Sign in again to copy API keys": "Sign in again to copy API keys",
+    "Choose accessible channels and models, then set their multipliers. Blank rates inherit channel pricing.": "Choose accessible channels and models, then set their multipliers. Blank rates inherit channel pricing.",
+    "Allow access": "Allow access",
+    "All models in allowed channels": "All models in allowed channels",
+    "Select allowed models": "Select allowed models",
+    "This user group is used by a subscription plan.": "This user group is used by a subscription plan."
   }
 }

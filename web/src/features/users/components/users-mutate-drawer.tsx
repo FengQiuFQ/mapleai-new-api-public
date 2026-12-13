@@ -86,7 +86,7 @@ import {
   createUser,
   updateUser,
   getUser,
-  getGroups,
+  getUserGroupNames,
   getPermissionCatalog,
 } from '../api'
 import { BINDING_FIELDS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
@@ -130,8 +130,8 @@ export function UsersMutateDrawer({
 
   // Fetch groups
   const { data: groupsData } = useQuery({
-    queryKey: ['groups'],
-    queryFn: async () => requireServerSuccess(await getGroups()),
+    queryKey: ['admin-user-group-names', currentUser?.subsite_id ?? 0],
+    queryFn: async () => requireServerSuccess(await getUserGroupNames()),
     staleTime: 5 * 60 * 1000,
   })
 
@@ -213,19 +213,7 @@ export function UsersMutateDrawer({
       )
     }
   }
-  const membership = form.watch('pricing_group') ?? ''
-  const source = previewing ? preview.data : pricing
-  const memberRates = source?.price_groups?.[membership]
-  const activePricing =
-    source && memberRates
-      ? {
-          ...source,
-          groups: source.groups.map((g) => {
-            const rate = memberRates[g.group]
-            return rate > 0 ? { ...g, ratio: Math.min(g.ratio, rate) } : g
-          }),
-        }
-      : source
+  const activePricing = previewing ? preview.data : pricing
 
   const { meta: currencyMeta } = getCurrencyDisplay()
   const currencyLabel = getCurrencyLabel()
@@ -288,11 +276,11 @@ export function UsersMutateDrawer({
           seen.add(group)
           changed ||= edited
         }
-        if (changed || membership !== pricing.membership) {
+        if (changed || selectedGroup !== loaded.user.group) {
           payload.personal_pricing = {
             revision: pricing.revision,
             rates,
-            membership,
+            membership: selectedGroup,
           }
           const original = transformUserToFormDefaults(loaded.user)
           ratesOnly =
@@ -553,50 +541,28 @@ export function UsersMutateDrawer({
                 <SideDrawerSection>
                   <h3 className='text-sm font-medium'>{t('Group & Quota')}</h3>
 
-                  {pricing && (
-                    <FormField
-                      control={form.control}
-                      name='pricing_group'
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t('User Group')}</FormLabel>
-                          <FormControl>
-                            <Combobox
-                              options={[
-                                { value: '', label: t('Default group') },
-                                ...Object.keys(pricing.price_groups)
-                                  .sort()
-                                  .map((name) => ({
-                                    label: name,
-                                    value: name,
-                                  })),
-                              ]}
-                              value={field.value}
-                              onValueChange={(value) => {
-                                field.onChange(value)
-                                form.clearErrors('personal_rates')
-                              }}
-                              disabled={isSubmitting}
-                              className='w-full'
-                            />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-                  )}
-
                   <FormField
                     control={form.control}
                     name='group'
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>{t('Routing group')}</FormLabel>
+                        <FormLabel>{t('User Group')}</FormLabel>
                         <FormControl>
                           <Combobox
-                            options={groups.map((group) => ({
-                              value: group,
-                              label: group,
-                            }))}
+                            options={[
+                              ...new Set([
+                                ...groups,
+                                ...(selectedGroup ? [selectedGroup] : []),
+                              ]),
+                            ]
+                              .sort()
+                              .map((group) => ({
+                                value: group,
+                                label:
+                                  group === 'default'
+                                    ? t('Default group')
+                                    : group,
+                              }))}
                             onValueChange={field.onChange}
                             value={field.value}
                             className='w-full'

@@ -186,14 +186,14 @@ func AdminCreateSubscriptionPlan(c *gin.Context) {
 	}
 	req.Plan.UpgradeGroup = strings.TrimSpace(req.Plan.UpgradeGroup)
 	if req.Plan.UpgradeGroup != "" {
-		if _, ok := ratio_setting.GetGroupRatioCopy()[req.Plan.UpgradeGroup]; !ok {
+		if !knownUserGroup(req.Plan.UpgradeGroup) {
 			common.ApiErrorT(c, "Upgrade group does not exist")
 			return
 		}
 	}
 	req.Plan.DowngradeGroup = strings.TrimSpace(req.Plan.DowngradeGroup)
 	if req.Plan.DowngradeGroup != "" {
-		if _, ok := ratio_setting.GetGroupRatioCopy()[req.Plan.DowngradeGroup]; !ok {
+		if !knownUserGroup(req.Plan.DowngradeGroup) {
 			common.ApiErrorT(c, "Downgrade group does not exist")
 			return
 		}
@@ -270,14 +270,14 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 	}
 	req.Plan.UpgradeGroup = strings.TrimSpace(req.Plan.UpgradeGroup)
 	if req.Plan.UpgradeGroup != "" {
-		if _, ok := ratio_setting.GetGroupRatioCopy()[req.Plan.UpgradeGroup]; !ok {
+		if !knownUserGroup(req.Plan.UpgradeGroup) {
 			common.ApiErrorT(c, "Upgrade group does not exist")
 			return
 		}
 	}
 	req.Plan.DowngradeGroup = strings.TrimSpace(req.Plan.DowngradeGroup)
 	if req.Plan.DowngradeGroup != "" {
-		if _, ok := ratio_setting.GetGroupRatioCopy()[req.Plan.DowngradeGroup]; !ok {
+		if !knownUserGroup(req.Plan.DowngradeGroup) {
 			common.ApiErrorT(c, "Downgrade group does not exist")
 			return
 		}

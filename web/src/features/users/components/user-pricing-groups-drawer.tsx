@@ -11,6 +11,7 @@ import {
   sideDrawerFooterClassName,
 } from '@/components/drawer-layout'
 import { GroupMultiplierBadge } from '@/components/group-badge'
+import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
@@ -23,10 +24,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Switch } from '@/components/ui/switch'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { getUserPricingGroups, saveUserPricingGroup } from '../api'
-import type { PricingGroups } from '../types'
+import type { PricingGroups, UserGroupAccess } from '../types'
 import { useUsers } from './users-provider'
 
 export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
@@ -38,6 +40,7 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState<string>()
   const [name, setName] = useState('')
   const [draft, setDraft] = useState<Record<string, string>>({})
+  const [accessDraft, setAccessDraft] = useState<UserGroupAccess>()
   const [data, setData] = useState<PricingGroups>()
   const query = useQuery({
     queryKey: ['admin-pricing-groups'],
@@ -60,11 +63,26 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
   const newName = name.trim()
   const count =
     data && Object.hasOwn(data.counts, current) ? data.counts[current] : 0
+  const policy = accessDraft ??
+    data?.access?.[current] ?? {
+      routes: current ? (data?.channels.map((row) => row.group) ?? []) : [],
+      models: null,
+    }
+  const modelOptions = [
+    ...new Set(
+      data?.channels
+        .filter((row) => policy.routes.includes(row.group))
+        .flatMap((row) => row.models ?? []) ?? []
+    ),
+  ]
+    .sort()
+    .map((value) => ({ value, label: value }))
   const switchGroup = (group: string) => {
     setSelected(group)
     setName('')
     setDeleting(false)
     setDraft({})
+    setAccessDraft(undefined)
   }
   const save = async (catalog: PricingGroups) => {
     const rates = { ...original }
@@ -103,8 +121,10 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
         name: current || newName,
         revision: catalog.revision,
         rates: deleting ? [] : rows,
+        access: policy,
       })
       client.setQueryData(['admin-pricing-groups'], updated)
+      void client.invalidateQueries({ queryKey: ['admin-user-group-names'] })
       setData(updated)
       switchGroup(
         deleting
@@ -132,7 +152,7 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
           <SheetTitle>{t('User Group')}</SheetTitle>
           <SheetDescription>
             {t(
-              'Blank rates inherit channel pricing. The lowest applicable rate applies.'
+              'Choose accessible channels and models, then set their multipliers. Blank rates inherit channel pricing.'
             )}
           </SheetDescription>
         </SheetHeader>
@@ -152,7 +172,10 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                     className='min-w-0 flex-1'
                     value={current}
                     disabled={
-                      saving || Object.keys(draft).length > 0 || !!newName
+                      saving ||
+                      Object.keys(draft).length > 0 ||
+                      !!accessDraft ||
+                      !!newName
                     }
                     placeholder={t('Select a group')}
                     onValueChange={(value) => switchGroup(value ?? '')}
@@ -161,7 +184,10 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                   <Button
                     variant='outline'
                     disabled={
-                      !current || saving || Object.keys(draft).length > 0
+                      !current ||
+                      saving ||
+                      Object.keys(draft).length > 0 ||
+                      !!accessDraft
                     }
                     onClick={() => switchGroup('')}
                   >
@@ -203,6 +229,7 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                     ? draft[group]
                     : String(saved ?? '')
                   const ratio = Number(value)
+                  const allowed = policy.routes.includes(group)
                   const invalid =
                     !!value &&
                     ratio !== saved &&
@@ -212,8 +239,30 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                   return (
                     <div
                       key={group}
-                      className='grid grid-cols-[minmax(0,1fr)_6rem] items-center gap-3 py-3'
+                      className='grid grid-cols-[auto_minmax(0,1fr)_6rem] items-center gap-3 py-3'
                     >
+                      <Switch
+                        checked={allowed}
+                        aria-label={`${t('Allow access')}: ${channel.label || group}`}
+                        disabled={saving || deleting}
+                        onCheckedChange={(checked) => {
+                          const routes = checked
+                            ? [...policy.routes, group]
+                            : policy.routes.filter((route) => route !== group)
+                          const available = new Set(
+                            data.channels
+                              .filter((row) => routes.includes(row.group))
+                              .flatMap((row) => row.models ?? [])
+                          )
+                          setAccessDraft({
+                            routes,
+                            models:
+                              policy.models?.filter((model) =>
+                                available.has(model)
+                              ) ?? null,
+                          })
+                        }}
+                      />
                       <div className='min-w-0 space-y-1.5'>
                         <div className='text-sm font-medium break-words'>
                           {channel.label || group}
@@ -225,14 +274,16 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                             {group}
                           </p>
                         )}
-                        <GroupMultiplierBadge
-                          ratio={
-                            ratio > 0 && !invalid
-                              ? Math.min(ratio, channel.base)
-                              : channel.base
-                          }
-                          originalRatio={channel.base}
-                        />
+                        {allowed && (
+                          <GroupMultiplierBadge
+                            ratio={
+                              ratio > 0 && !invalid
+                                ? Math.min(ratio, channel.base)
+                                : channel.base
+                            }
+                            originalRatio={channel.base}
+                          />
+                        )}
                       </div>
                       <Input
                         type='number'
@@ -244,6 +295,7 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                         disabled={
                           saving ||
                           deleting ||
+                          !allowed ||
                           (channel.base <= 0 && saved == null)
                         }
                         value={value}
@@ -297,6 +349,39 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
                   )
                 })}
               </div>
+              <div className='space-y-3 border-t pt-4'>
+                <div className='flex items-center justify-between gap-3'>
+                  <Label htmlFor='user-group-all-models'>
+                    {t('All models in allowed channels')}
+                  </Label>
+                  <Switch
+                    id='user-group-all-models'
+                    checked={policy.models === null}
+                    disabled={saving || deleting}
+                    onCheckedChange={(all) =>
+                      setAccessDraft({ ...policy, models: all ? null : [] })
+                    }
+                  />
+                </div>
+                {policy.models !== null && (
+                  <div className='space-y-2'>
+                    <Label htmlFor='user-group-models'>
+                      {t('Select allowed models')}
+                    </Label>
+                    <MultiSelect
+                      id='user-group-models'
+                      options={modelOptions}
+                      selected={policy.models}
+                      onChange={(models) =>
+                        setAccessDraft({ ...policy, models })
+                      }
+                      placeholder={t('Select allowed models')}
+                      disabled={saving || deleting}
+                      maxVisibleChips={5}
+                    />
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
@@ -305,7 +390,7 @@ export function UserPricingGroupsDrawer({ onClose }: { onClose: () => void }) {
             <Button
               variant='ghost'
               className='text-destructive me-auto'
-              disabled={saving || count > 0}
+              disabled={saving || count > 0 || current === 'default'}
               title={
                 count
                   ? t('Move all users out of this group before deleting it.')

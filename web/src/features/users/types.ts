@@ -70,7 +70,13 @@ export type PersonalPricing = {
   revision: string
   membership: string
   price_groups: Record<string, Record<string, number>>
-  groups: { group: string; label: string; base: number; ratio: number }[]
+  groups: {
+    group: string
+    label: string
+    base: number
+    ratio: number
+    models?: string[]
+  }[]
   rates: Record<string, number>
 }
 
@@ -85,6 +91,12 @@ export type PricingGroups = {
   groups: PersonalPricing['price_groups']
   counts: Record<string, number>
   channels: PersonalPricing['groups']
+  access?: Record<string, UserGroupAccess>
+}
+
+export type UserGroupAccess = {
+  routes: string[]
+  models: string[] | null
 }
 
 export const userListSchema = z.array(userSchema)

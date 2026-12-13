@@ -30,14 +30,13 @@ import {
 } from '@/components/data-table'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { ROLE } from '@/lib/roles'
 import {
   createServerError,
   requireServerSuccess,
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { getGroups, getUsers, searchUsers, getUserPricingGroups } from '../api'
+import { getUserGroupNames, getUsers, searchUsers } from '../api'
 import {
   USER_STATUS,
   getUserStatusOptions,
@@ -66,10 +65,8 @@ function isDisabledUserRow(user: User) {
 
 export function UsersTable() {
   const { t } = useTranslation()
-  const pricingAdmin = useAuthStore(
-    (state) =>
-      (state.auth.user?.role ?? 0) >= ROLE.ADMIN &&
-      (state.auth.user?.subsite_id ?? 0) === 0
+  const userSubsiteId = useAuthStore(
+    (state) => state.auth.user?.subsite_id ?? 0
   )
   const columns = useUsersColumns()
   const { refreshTrigger } = useUsers()
@@ -114,17 +111,9 @@ export function UsersTable() {
       | string[]
       | undefined
   )?.[0]
-  const { data: pricing } = useQuery({
-    queryKey: ['admin-pricing-groups'],
-    queryFn: getUserPricingGroups,
-    enabled: pricingAdmin,
-    staleTime: 0,
-    retry: false,
-    gcTime: 0,
-  })
   const { data: groupsData } = useQuery({
-    queryKey: ['groups'],
-    queryFn: async () => requireServerSuccess(await getGroups()),
+    queryKey: ['admin-user-group-names', userSubsiteId],
+    queryFn: async () => requireServerSuccess(await getUserGroupNames()),
     staleTime: 5 * 60 * 1000,
   })
 
@@ -266,26 +255,11 @@ export function UsersTable() {
             options: getUserRoleOptions(t),
             singleSelect: true,
           },
-          ...(pricingAdmin
-            ? [
-                {
-                  columnId: 'pricing_group',
-                  title: t('User Group'),
-                  options: [
-                    { value: 'default', label: t('Default group') },
-                    ...Object.keys(pricing?.groups ?? {})
-                      .sort()
-                      .map((value) => ({ label: value, value })),
-                  ],
-                  singleSelect: true,
-                },
-              ]
-            : []),
           {
             columnId: 'group',
-            title: t('Routing group'),
-            options: (groupsData?.data ?? []).map((group) => ({
-              label: group,
+            title: t('User Group'),
+            options: [...(groupsData?.data ?? [])].sort().map((group) => ({
+              label: group === 'default' ? t('Default group') : group,
               value: group,
             })),
             singleSelect: true,
