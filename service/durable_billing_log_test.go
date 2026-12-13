@@ -166,7 +166,12 @@ func TestCancelledRequestBillingKeepsPreConsumedFloor(t *testing.T) {
 				}
 				info.StreamStatus.SetEndReason(tc.endReason, nil)
 			}
-			require.NoError(t, SettleAndRecordConsumeLog(c, info, tc.actual, durableUsageParams(tc.actual)))
+			if tc.actual == 0 {
+				info.PriceData.GroupRatioInfo.GroupRatio = 0.15
+				require.NoError(t, SettleCancelledRequestBilling(c, info))
+			} else {
+				require.NoError(t, SettleAndRecordConsumeLog(c, info, tc.actual, durableUsageParams(tc.actual)))
+			}
 			require.NoError(t, session.Settle(tc.want))
 			session.Refund(c)
 			assertDurableUsageMoney(t, 1000-tc.want)
@@ -183,6 +188,13 @@ func TestCancelledRequestBillingKeepsPreConsumedFloor(t *testing.T) {
 			require.NoError(t, model.LOG_DB.Find(&logs).Error)
 			require.Len(t, logs, 1)
 			require.Equal(t, tc.want, logs[0].Quota)
+			if tc.actual == 0 {
+				var other struct {
+					GroupRatio float64 `json:"group_ratio"`
+				}
+				require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &other))
+				require.Equal(t, 0.15, other.GroupRatio)
+			}
 		})
 	}
 }

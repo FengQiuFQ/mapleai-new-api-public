@@ -189,49 +189,77 @@ describe('dashboard setup guide', () => {
     rerender(<DashboardStatGrid stats={[{ ...stats[0], loading: true }]} />)
     expect(screen.queryByText('Input 17')).not.toBeInTheDocument()
   })
-  it('shows actual and standard spending with input output and cache in the existing grid', async () => {
-    const get = vi.mocked(api.get).getMockImplementation()
-    if (!get) {
-      throw new Error('Missing API fixture')
-    }
-    vi.mocked(api.get).mockImplementation(async (...args) => {
-      if (args[0] === '/api/data/self') {
-        return {
-          data: {
-            success: true,
-            data: [
-              {
-                created_at: Math.floor(Date.now() / 1000),
-                quota: 500000,
-                standard_quota: 2000000,
-                standard_count: 2,
-                token_split_count: 2,
-                count: 2,
-                token_used: 24,
-                prompt_tokens: 17,
-                completion_tokens: 7,
-                cache_read_tokens: 3,
-              },
-            ],
-          },
-        }
+  it.each([
+    {
+      known: 2,
+      standard: 2000000,
+      input: 17,
+      output: 7,
+      cost: '$4',
+      split: 'Input 17Output 7Cache 3',
+    },
+    {
+      known: 1,
+      standard: 2000000,
+      input: 17,
+      output: 7,
+      cost: '≥$4',
+      split: 'Input ≥17Output ≥7Cache 3',
+    },
+    {
+      known: 0,
+      standard: 0,
+      input: 0,
+      output: 0,
+      cost: '—',
+      split: 'Input —Output —Cache 3',
+    },
+  ])(
+    'shows actual spending and available detail totals when $known of two requests have details',
+    async (details) => {
+      const get = vi.mocked(api.get).getMockImplementation()
+      if (!get) {
+        throw new Error('Missing API fixture')
       }
-      return get(...args)
-    })
-    await renderOverview()
-    await waitFor(() =>
-      expect(screen.getByText('Balance').closest('div')).toHaveTextContent(
-        'Actual $1'
+      vi.mocked(api.get).mockImplementation(async (...args) => {
+        if (args[0] === '/api/data/self') {
+          return {
+            data: {
+              success: true,
+              data: [
+                {
+                  created_at: Math.floor(Date.now() / 1000),
+                  quota: 500000,
+                  standard_quota: details.standard,
+                  standard_count: details.known,
+                  token_split_count: details.known,
+                  count: 2,
+                  token_used: 24,
+                  prompt_tokens: details.input,
+                  completion_tokens: details.output,
+                  cache_read_tokens: 3,
+                },
+              ],
+            },
+          }
+        }
+        return get(...args)
+      })
+      await renderOverview()
+      await waitFor(() =>
+        expect(screen.getByText('Balance').closest('div')).toHaveTextContent(
+          'Actual $1'
+        )
       )
-    )
-    expect(screen.getAllByText(/Standard/)).toHaveLength(2)
-    expect(screen.getByText('Spent today').closest('div')).toHaveTextContent(
-      'Standard $4'
-    )
-    expect(screen.getByText('Tokens today').closest('div')).toHaveTextContent(
-      'Input 17Output 7Cache 3'
-    )
-  })
+      expect(screen.getAllByText(/Standard/)).toHaveLength(2)
+      expect(screen.getByText('Spent today').closest('div')).toHaveTextContent(
+        `Standard ${details.cost}`
+      )
+      expect(screen.getByText('Tokens today').closest('div')).toHaveTextContent(
+        details.split
+      )
+    }
+  )
   it('never flashes a guide while the completed account key inventory is loading', async () => {
     account(1, 0, 1000, 7)
     const get = vi.mocked(api.get).getMockImplementation()

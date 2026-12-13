@@ -187,21 +187,33 @@ export function OverviewDashboard() {
     (key) => key.status === API_KEY_STATUS.ENABLED
   ).length
   const compact = (value: number) => formatCompactNumber(value, locale)
+  const tokenCount = (value: number, complete: boolean) => {
+    if (complete) return compact(value)
+    if (value > 0) return `≥${compact(value)}`
+    return '—'
+  }
   const tokenHint = (totals: ReturnType<typeof summarizeUsage>) => (
     <>
       <span>
-        {t('Input')} {totals.splitKnown ? compact(totals.input) : '—'}
+        {t('Input')} {tokenCount(totals.input, totals.splitKnown)}
       </span>
       <span>
-        {t('Output')} {totals.splitKnown ? compact(totals.output) : '—'}
+        {t('Output')} {tokenCount(totals.output, totals.splitKnown)}
       </span>
       <span>
         {t('Cache')} {compact(totals.cacheRead + totals.cacheWrite)}
       </span>
     </>
   )
-  const standardCost = (totals: ReturnType<typeof summarizeUsage>) =>
-    totals.standardKnown ? formatQuotaWithCurrency(totals.standardQuota) : '—'
+  const standardCost = (totals: ReturnType<typeof summarizeUsage>) => {
+    if (totals.standardKnown) {
+      return formatQuotaWithCurrency(totals.standardQuota)
+    }
+    if (totals.standardQuota > 0) {
+      return `≥${formatQuotaWithCurrency(totals.standardQuota)}`
+    }
+    return '—'
+  }
 
   const stats: DashboardStat[] = [
     {

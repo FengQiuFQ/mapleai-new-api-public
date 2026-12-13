@@ -27,6 +27,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSubsiteConflictResponseIsTranslatable(t *testing.T) {
+	response := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(response)
+	subsiteResult(c, nil, fmt.Errorf("save: %w", model.ErrSubsiteConflict))
+	require.Equal(t, http.StatusConflict, response.Code)
+	var body struct {
+		MessageKey string `json:"message_key"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, "Subsite changed. Reload before saving.", body.MessageKey)
+}
+
 func TestSubsiteApplicationOpeningHTTPConsentAndTenantIsolation(t *testing.T) {
 	user, identity := setupSecurityEnrollmentTest(t)
 	logConnection, err := model.LOG_DB.DB()
