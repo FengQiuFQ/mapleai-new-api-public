@@ -27,11 +27,10 @@ import {
   Pencil,
   Power,
   PowerOff,
-  ShieldCheck,
   Terminal,
   Trash2,
 } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -56,12 +55,22 @@ import {
   type ChatPreset,
 } from '@/features/chat/lib/chat-links'
 import { sendToFluent } from '@/features/chat/lib/send-to-fluent'
+import {
+  buildCcSwitchImportUrl,
+  CONNECT_AGENTS,
+  pickDefaultModel,
+  type CcSwitchApp,
+} from '@/features/connect/lib/agents'
+import { useStatus } from '@/hooks/use-status'
 import { encodeChannelConnectionInfo } from '@/lib/channel-connection-info'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { updateApiKeyStatus } from '../api'
 import { API_KEY_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
+import { keyActorScope } from '../hooks/use-key-actor-scope'
+import { previewKeyModels, isGuideTextModel } from '../lib/key-models'
 import { apiKeySchema, type ApiKey } from '../types'
 import { useApiKeys } from './api-keys-provider'
 
@@ -98,9 +107,18 @@ export function DataTableRowActions(props: { row: Row<ApiKey> }) {
   const apiKey = apiKeySchema.parse(props.row.original)
   const apiKeys = useApiKeys()
   const { chatPresets, serverAddress } = useChatPresets()
+  const { status } = useStatus()
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [apiKey.id])
+  const [importing, setImporting] = useState(false)
   const [isTogglingStatus, setIsTogglingStatus] = useState(false)
   const isEnabled = apiKey.status === API_KEY_STATUS.ENABLED
-  const isRealKeyLoading = Boolean(apiKeys.loadingKeys[apiKey.id])
+  const isRealKeyLoading = importing || Boolean(apiKeys.loadingKeys[apiKey.id])
 
   const handleOpenChatPreset = async (preset: ChatPreset) => {
     const realKey = await apiKeys.resolveRealKey(apiKey.id)
@@ -175,9 +193,62 @@ export function DataTableRowActions(props: { row: Row<ApiKey> }) {
     }
   }
 
-  // Both dialogs need the real key, so they open only after the same reveal
-  // request the copy button makes has succeeded.
   const handleOpenWithKey = async (dialog: 'connect' | 'cc-switch') => {
+    if (dialog === 'cc-switch') {
+      if (importing) return
+      const actor = keyActorScope(useAuthStore.getState().auth)
+      setImporting(true)
+      try {
+        const [realKey, models] = await Promise.all([
+          apiKeys.resolveRealKey(apiKey.id),
+          previewKeyModels(apiKey.id),
+        ])
+        if (
+          !realKey ||
+          !alive.current ||
+          actor !== keyActorScope(useAuthStore.getState().auth)
+        ) {
+          return
+        }
+        const platform = apiKey.group_display?.platform
+        let app: CcSwitchApp = 'gemini'
+        if (platform === 'openai') app = 'codex'
+        else if (
+          platform === 'anthropic' ||
+          models.some((model) => /claude/i.test(model))
+        ) {
+          app = 'claude'
+        } else if (models.some((model) => /(?:gpt|codex)/i.test(model))) {
+          app = 'codex'
+        }
+        const agent = CONNECT_AGENTS.find((item) => item.ccSwitchApp === app)
+        const model = agent
+          ? pickDefaultModel(agent, models.filter(isGuideTextModel))
+          : ''
+        if (!model) {
+          toast.error(t('No models found'))
+          return
+        }
+        window.location.assign(
+          buildCcSwitchImportUrl(app, {
+            origin: serverAddress.replace(/\/v1\/?$/, ''),
+            apiKey: realKey,
+            model,
+            siteName: status?.system_name || 'MapleAI',
+          })
+        )
+      } catch (error) {
+        if (
+          alive.current &&
+          actor === keyActorScope(useAuthStore.getState().auth)
+        ) {
+          handleServerError(error)
+        }
+      } finally {
+        if (alive.current) setImporting(false)
+      }
+      return
+    }
     const realKey = await apiKeys.resolveRealKey(apiKey.id)
     if (!realKey) return
     apiKeys.setResolvedKey(realKey)
@@ -272,12 +343,6 @@ export function DataTableRowActions(props: { row: Row<ApiKey> }) {
           </Button>
         }
       >
-        <DropdownMenuItem onClick={() => apiKeys.manageSecret(apiKey)}>
-          {t('Key security')}
-          <DropdownMenuShortcut>
-            <ShieldCheck size={16} aria-hidden='true' />
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
         <DropdownMenuItem
           disabled={isRealKeyLoading}
           onClick={handleCopyConnectionInfo}

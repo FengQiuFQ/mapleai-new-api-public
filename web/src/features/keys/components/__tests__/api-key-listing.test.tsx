@@ -30,7 +30,6 @@ import {
 
 import {
   buildKey,
-  claimExistingKey,
   disposeKeysPages,
   renderKeysPage,
   REVEALED_KEY,
@@ -261,7 +260,7 @@ it('still measures rolling logs when hourly dashboard collection is disabled', a
 
 it('pauses bulk copy while a selected key preview is loading', async () => {
   const user = userEvent.setup()
-  const { get } = await renderKeysPage()
+  const { post } = await renderKeysPage()
   await screen.findByText('production')
   await user.click(screen.getByRole('checkbox', { name: 'Select all' }))
   const bulk = await screen.findByRole('button', { name: 'Copy selected keys' })
@@ -269,15 +268,13 @@ it('pauses bulk copy while a selected key preview is loading', async () => {
   const gate = new Promise<void>((done) => {
     release = done
   })
-  get.mockImplementationOnce(async () => {
+  post.mockImplementationOnce(async () => {
     await gate
-    return { data: { success: true, data: buildKey() } }
+    return { data: { success: true, data: { key: REVEALED_KEY } } }
   })
   await user.click(screen.getByRole('button', { name: 'Copy API key' }))
   expect(bulk).toBeDisabled()
   await act(async () => release())
-  await screen.findByRole('dialog', { name: 'Copy API key' })
-  await user.keyboard('{Escape}')
   await waitFor(() => expect(bulk).toBeEnabled())
 })
 
@@ -305,11 +302,10 @@ it.each([true, false])(
     await user.keyboard('{Escape}')
 
     await user.click(screen.getByRole('button', { name: 'Copy API key' }))
-    await claimExistingKey(user)
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith(
         '/api/token/7/key',
-        '{}',
+        {},
         expect.objectContaining({ singleUseAuthorization: true })
       )
     )
@@ -317,15 +313,7 @@ it.each([true, false])(
       await waitFor(() =>
         expect(copy).toHaveBeenCalledWith(`sk-${REVEALED_KEY}`)
       )
-      const preview = within(
-        await screen.findByRole('dialog', { name: 'Copy API key' })
-      )
-      expect(
-        preview.getByRole('textbox', { name: 'Full API Key' })
-      ).toHaveValue(`sk-${REVEALED_KEY}`)
-      expect(
-        preview.queryByRole('button', { name: 'Rotate key' })
-      ).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).toBeNull()
     } else {
       await screen.findByText('Verification required')
       expect(copy).not.toHaveBeenCalled()
@@ -338,7 +326,7 @@ it.each([true, false])(
 )
 
 it.each([false, true])(
-  'copy on a hash-only row offers an explicit replacement without copying a mask (mobile=%s)',
+  'a historical hash-only key offers restoration without changing its value (mobile=%s)',
   async (mobile) => {
     const user = userEvent.setup()
     const { post } = await renderKeysPage({
@@ -348,21 +336,19 @@ it.each([false, true])(
       ],
     })
     const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    post.mockResolvedValueOnce({
+      data: { success: false, code: 'TOKEN_KEY_RESTORE_REQUIRED' },
+    })
     await user.click(
       await screen.findByRole('button', { name: 'Copy API key' })
     )
     const dialog = within(
-      await screen.findByRole('dialog', { name: 'Copy API key' })
+      await screen.findByRole('dialog', { name: 'Restore existing API key' })
     )
-    expect(dialog.queryByRole('textbox')).not.toBeInTheDocument()
-    await user.click(dialog.getByRole('button', { name: 'Rotate key' }))
-    expect(
-      await screen.findByText(
-        'The old key stops working and its encrypted copy is deleted. Save the new key immediately.'
-      )
-    ).toBeVisible()
+    expect(dialog.getByLabelText('Saved API key')).toBeVisible()
+    expect(dialog.queryByRole('button', { name: 'Rotate key' })).toBeNull()
     expect(copy).not.toHaveBeenCalled()
-    expect(post).not.toHaveBeenCalled()
+    expect(post).toHaveBeenCalledTimes(1)
   }
 )
 
@@ -374,17 +360,16 @@ it('keeps the key masked until it is opened, then reveals it through the key req
   expect(screen.queryByDisplayValue(`sk-${REVEALED_KEY}`)).toBeNull()
 
   await user.click(screen.getByRole('button', { name: 'sk-demo********1234' }))
-  await claimExistingKey(user)
 
   await waitFor(() =>
     expect(post).toHaveBeenCalledWith(
       '/api/token/7/key',
-      '{}',
+      {},
       expect.objectContaining({ singleUseAuthorization: true })
     )
   )
   expect(await screen.findByDisplayValue(`sk-${REVEALED_KEY}`)).toBeVisible()
-  expect(post).toHaveBeenCalledTimes(3)
+  expect(post).toHaveBeenCalledTimes(1)
 })
 
 it('shows every fact of a key as a card instead of a table on phones', async () => {

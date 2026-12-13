@@ -15,6 +15,7 @@ import (
 )
 
 func TestTokenSecretHTTPExactProofAndOneTimeLifecycle(t *testing.T) {
+	require.NoError(t, common.ConfigureAuthDataKey("1919191919191919191919191919191919191919191919191919191919191919"))
 	user, identity := setupSecurityEnrollmentTest(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.Token{}, &model.TeamToken{}, &model.TokenSecret{}, &model.TokenCreateVerificationPreference{}))
 	raw := "legacy-http-secret-random-fixture"
@@ -23,8 +24,8 @@ func TestTokenSecretHTTPExactProofAndOneTimeLifecycle(t *testing.T) {
 	require.NoError(t, model.MigrateTokenCredentials(model.DB))
 	base := "/api/token/" + strconv.Itoa(token.Id)
 	response := securityEnrollmentRequest(http.MethodPost, base+"/key", "{}", "", identity, withAccessTokenID(GetTokenKey, token.Id))
-	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
-	require.NotContains(t, response.Body.String(), raw)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), raw)
 	operation := service.TokenSecretOperation(token.Id, 1, "claim", []byte(`{}`))
 	proof := issueSecurityEnrollmentProof(t, identity, operation, service.VerificationMethodPassword)
 	response = securityEnrollmentRequest(http.MethodPost, base+"/key", "{}", proof, identity, withAccessTokenID(GetTokenKey, token.Id))

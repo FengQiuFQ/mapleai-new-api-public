@@ -53,7 +53,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { SecureVerificationDialog } from '@/features/auth/secure-verification/components/secure-verification-dialog'
 import { RelatedPolicyLink } from '@/features/system-settings/request-policies/related-policy-link'
 import { useStatus } from '@/hooks/use-status'
 import { getUserModels, getUserGroups } from '@/lib/api'
@@ -97,7 +96,6 @@ import {
   ApiKeyGroupCombobox,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
-import { ApiKeyVerificationSetting } from './api-key-verification-setting'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
 import { KeyProviderPicker } from './key-provider-picker'
@@ -777,7 +775,6 @@ export function ApiKeysMutateDialog(props: ApiKeysMutateDialogProps) {
             </CollapsibleTrigger>
             <CollapsibleContent className='maple-disclosure-motion pt-4'>
               <div className='flex flex-col gap-5'>
-                {!isUpdate && <ApiKeyVerificationSetting />}
                 <div className='flex flex-col gap-3'>
                   <FormField
                     control={form.control}
@@ -1004,7 +1001,6 @@ export function ApiKeysMutateDialog(props: ApiKeysMutateDialogProps) {
           </Collapsible>
         </form>
       </Form>
-      <SecureVerificationDialog {...operation.dialogProps} />
     </Dialog>
   )
 }

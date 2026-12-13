@@ -72,6 +72,9 @@ func IssueTokenWithReceipt(tx *gorm.DB, token *Token, requestID, digest, raw str
 	if err := tx.Create(token).Error; err != nil {
 		return nil, false, err
 	}
+	if err := saveTokenCopy(tx, token, raw); err != nil {
+		return nil, false, err
+	}
 	if requestID != "" {
 		receipt.UserID, receipt.SubsiteID, receipt.TokenID, receipt.GrantDigest, receipt.CreatedTime = token.UserId, token.SubsiteID, token.Id, digest, common.GetTimestamp()
 		if err := tx.Create(&receipt).Error; err != nil {

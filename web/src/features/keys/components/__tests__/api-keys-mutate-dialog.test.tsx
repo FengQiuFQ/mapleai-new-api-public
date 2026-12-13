@@ -282,7 +282,7 @@ afterEach(() => {
 })
 
 describe('API key dialog Auto group integration', () => {
-  test('recovers an unknown creation with the same body after a failed prepare', async () => {
+  test('recovers an unknown creation with the same body without an extra verification step', async () => {
     installApiFixtures([])
     const fixture = apiClient.post
     const bodies: string[] = []
@@ -316,19 +316,13 @@ describe('API key dialog Auto group integration', () => {
       ).toBeEnabled()
     )
     fireEvent.click(screen.getByRole('button', { name: 'Resume creation' }))
-    await waitFor(() => expect(prepareCalls).toBe(2))
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Resume creation' })
-      ).toBeEnabled()
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Resume creation' }))
     await waitFor(() => expect(bodies).toHaveLength(2))
+    expect(prepareCalls).toBe(0)
     expect(bodies[1]).toBe(bodies[0])
     expect(JSON.parse(bodies[0]).request_id).toMatch(/^[0-9a-f-]{36}$/)
     expect(
       await screen.findByText(
-        'Creation was recovered. Rotate this key to receive a new secret.'
+        'You can copy your keys again from the API keys page.'
       )
     ).toBeVisible()
     expect(screen.queryByDisplayValue('sk-masked********1234')).toBeNull()

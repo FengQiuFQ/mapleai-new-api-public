@@ -107,6 +107,9 @@ func openTokenControllerTestDB(t *testing.T) *gorm.DB {
 
 func migrateTokenControllerTestDB(t *testing.T, db *gorm.DB) {
 	t.Helper()
+	if err := common.ConfigureAuthDataKey("1919191919191919191919191919191919191919191919191919191919191919"); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := db.AutoMigrate(&model.Token{}, &model.TeamToken{}, &model.TokenSecret{}); err != nil {
 		t.Fatalf("failed to migrate token table: %v", err)
@@ -734,6 +737,7 @@ func TestAPITokenAuditDatabaseMatrix(t *testing.T) {
 				})
 				common.RedisEnabled, common.IsMasterNode = false, true
 				common.SessionSecret = "api-token-audit-test-secret"
+				require.NoError(t, common.ConfigureAuthDataKey(strings.Repeat("19", 32)))
 				t.Setenv("LOG_SQL_DSN", "")
 				db, _ := newAuditTestDatabase(t, database.name, dsn)
 				model.DB = db
@@ -823,8 +827,8 @@ func verifyAPITokenAudit(t *testing.T) {
 		{name: "delete", method: "DELETE", path: "/$id", action: "token.delete", success: true, params: `{"id":$id,"name":"owned"}`},
 		{name: "foreign delete", method: "DELETE", path: "/$other", action: "token.delete", params: `{"id":$other}`},
 		{name: "missing delete", method: "DELETE", path: "/999999", action: "token.delete", params: `{"id":999999}`},
-		{name: "key view requires proof", method: "POST", path: "/$id/key", action: "token.key_view", status: http.StatusForbidden, code: "SECURITY_PROOF_REQUIRED", params: `{"id":$id}`},
-		{name: "PAT key view requires browser verification", method: "POST", path: "/$id/key", action: "token.key_view", status: http.StatusForbidden, code: "SECURITY_PROOF_INVALID", params: `{"id":$id}`, usePAT: true},
+		{name: "key view succeeds with owner session", method: "POST", path: "/$id/key", action: "token.key_view", success: true, params: `{"id":$id,"name":"owned"}`},
+		{name: "PAT key view requires owner session", method: "POST", path: "/$id/key", action: "token.key_view", status: http.StatusForbidden, params: `{"id":$id}`, usePAT: true},
 		{name: "foreign key view", method: "POST", path: "/$other/key", action: "token.key_view", params: `{"id":$other}`},
 		{name: "rate limited key view", method: "POST", path: "/$id/key", action: "token.key_view", params: `{"id":$id}`, rateLimit: true},
 		{name: "batch delete partial and duplicate", method: "POST", path: "/batch", body: `{"ids":[$id,$id,$other,999999]}`, action: "token.delete_batch", success: true, params: `{"requested_ids":[$id,$id,$other,999999],"total":4,"count":1}`},
@@ -843,6 +847,9 @@ func verifyAPITokenAudit(t *testing.T) {
 				owned.ExpiredTime = 1
 			}
 			foreign := &model.Token{UserId: other.Id, Name: "private-foreign-name", Key: fmt.Sprintf("foreign-key-secret-%d", index)}
+			// Existing readable keys already have their digest after the production migration.
+			owned.KeyHash = model.TokenCredentialDigest(owned.Key)
+			foreign.KeyHash = model.TokenCredentialDigest(foreign.Key)
 			require.NoError(t, model.DB.Create(owned).Error)
 			require.NoError(t, model.DB.Create(foreign).Error)
 			replace := strings.NewReplacer("$id", strconv.Itoa(owned.Id), "$other", strconv.Itoa(foreign.Id))
@@ -910,6 +917,8 @@ func verifyAPITokenAudit(t *testing.T) {
 				assert.Equal(t, tc.success, decoded.Success)
 				if tc.code != "" {
 					assert.Equal(t, tc.code, decoded.Code)
+				}
+				if !tc.success {
 					assert.NotContains(t, response.Body.String(), owned.Key)
 					assert.NotContains(t, response.Body.String(), foreign.Key)
 				}

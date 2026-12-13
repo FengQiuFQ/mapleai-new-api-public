@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -297,6 +298,11 @@ func GetTokenAutoGroups(c *gin.Context) {
 
 func GetTokenKey(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
+	identity, ok := middleware.GetSessionAuthIdentity(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "message": "Sign in again to copy API keys"})
+		return
+	}
 	id, err := strconv.Atoi(c.Param("id"))
 	userId := c.GetInt("id")
 	if err != nil {
@@ -308,11 +314,29 @@ func GetTokenKey(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	authorization := requireTokenSecretProof(c, token, "claim", []byte(`{}`))
-	if authorization == nil {
+	var request struct {
+		Key string `json:"key"`
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 8192))
+	if err != nil || len(bytes.TrimSpace(body)) > 0 && common.DecodeJsonBody(bytes.NewReader(body), &request) != nil {
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	raw, err := model.ClaimLegacyTokenCredential(userId, token.SubsiteID, id, token.CredentialVersion, authorization)
+	var raw string
+	var envelope *model.TokenSecretEnvelope
+	if strings.TrimSpace(c.GetHeader("X-Security-Proof")) != "" {
+		authorization := requireTokenSecretProof(c, token, "claim", []byte(`{}`))
+		if authorization == nil {
+			return
+		}
+		raw, err = model.ClaimLegacyTokenCredential(userId, token.SubsiteID, id, token.CredentialVersion, authorization)
+	} else {
+		raw, envelope, err = model.ReadTokenCopy(c.Request.Context(), identity, id, token.CredentialVersion, request.Key)
+	}
+	if errors.Is(err, model.ErrTokenCopyUnavailable) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "code": "TOKEN_KEY_RESTORE_REQUIRED", "message": err.Error(), "data": gin.H{"envelope": envelope}})
+		return
+	}
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -474,7 +498,7 @@ func AddToken(c *gin.Context) {
 	if !validateSubsiteTokenGroups(c, &token) {
 		return
 	}
-	authorization, ok := RequireTokenCreateVerification(c, body)
+	authorization, ok := requireConsoleTokenCreate(c, body)
 	if !ok {
 		return
 	}

@@ -354,6 +354,17 @@ describe('API key secret operation lifecycle', () => {
       })
 
       expect(mocks.prepare).not.toHaveBeenCalled()
+      if (action === 'create') {
+        expect(mocks.prepareIssuance).not.toHaveBeenCalled()
+        expect(mocks.verify).not.toHaveBeenCalled()
+        expect(mocks.issue).toHaveBeenCalledWith(
+          expectedBody,
+          undefined,
+          expect.any(AbortSignal)
+        )
+        expect(view.result.current.busy).toBe(false)
+        return
+      }
       expect(mocks.prepareIssuance).toHaveBeenCalledWith(
         action,
         action === 'rotate' ? 7 : 0,
@@ -394,6 +405,8 @@ describe('API key secret operation lifecycle', () => {
         state: TokenVerificationState
       }>()
       mocks.prepareIssuance.mockReturnValue(prepared.promise)
+      const issued = deferred<{ id: number; key: string }>()
+      if (action === 'create') mocks.issue.mockReturnValue(issued.promise)
       const view = renderHook(useKeySecretOperation)
       let pending!: Promise<unknown>
       act(() => {
@@ -411,13 +424,19 @@ describe('API key secret operation lifecycle', () => {
           operation,
           state: { ...issuanceState, required: false },
         })
+        issued.resolve({ id: 1, key: 'fixture-created-key' })
         expect(await pending).toBeNull()
       })
 
       expect(mocks.verify).not.toHaveBeenCalled()
-      expect(mocks.issue).not.toHaveBeenCalled()
+      if (action === 'create') expect(mocks.issue).toHaveBeenCalledTimes(1)
+      else expect(mocks.issue).not.toHaveBeenCalled()
       expect(mocks.perform).not.toHaveBeenCalled()
-      expect(mocks.prepareIssuance.mock.calls[0]?.[3].aborted).toBe(true)
+      const signal =
+        action === 'create'
+          ? mocks.issue.mock.calls[0]?.[2]
+          : mocks.prepareIssuance.mock.calls[0]?.[3]
+      expect(signal.aborted).toBe(true)
     }
   )
 

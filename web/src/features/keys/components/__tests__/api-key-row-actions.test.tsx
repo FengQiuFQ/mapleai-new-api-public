@@ -21,9 +21,10 @@ import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import * as agents from '@/features/connect/lib/agents'
+
 import {
   buildKey,
-  claimExistingKey,
   disposeKeysPages,
   renderKeysPage,
   REVEALED_KEY,
@@ -175,17 +176,16 @@ it('opens the client setup for a key only after its reveal request succeeds', as
   expect(post).not.toHaveBeenCalled()
 
   await user.click(screen.getByRole('button', { name: 'Use key' }))
-  await claimExistingKey(user)
 
   const dialog = await screen.findByRole('dialog', { name: /Use key/ })
   expect(post).toHaveBeenCalledWith(
     '/api/token/7/key',
-    '{}',
+    {},
     expect.objectContaining({
-      headers: expect.objectContaining({ 'X-Security-Proof': 'fixture-proof' }),
+      singleUseAuthorization: true,
     })
   )
-  expect(post).toHaveBeenCalledTimes(3)
+  expect(post).toHaveBeenCalledTimes(1)
   expect(within(dialog).getByText('production')).toBeVisible()
   expect(dialog).not.toHaveTextContent(REVEALED_KEY)
 })
@@ -199,26 +199,33 @@ it('does not open the client setup when the reveal request is refused', async ()
   })
 
   await user.click(screen.getByRole('button', { name: 'Use key' }))
-  await user.click(
-    await screen.findByRole('button', { name: 'Claim existing key once' })
-  )
 
   expect(await screen.findByText('Verification required')).toBeVisible()
   expect(screen.queryByRole('dialog', { name: /Use key/ })).toBeNull()
 })
 
-it('opens the CC Switch import behind the same reveal request', async () => {
+it('directly imports a usable model into CC Switch without a security dialog', async () => {
+  const build = vi
+    .spyOn(agents, 'buildCcSwitchImportUrl')
+    .mockReturnValue('#cc-test')
   const user = userEvent.setup()
   const { post } = await renderKeysPage()
   await screen.findByText('production')
 
   await user.click(screen.getByRole('button', { name: 'Import to CC Switch' }))
-  await claimExistingKey(user)
-
-  expect(await screen.findByRole('dialog', { name: /CC Switch/ })).toBeVisible()
+  await waitFor(() =>
+    expect(build).toHaveBeenCalledWith(
+      'claude',
+      expect.objectContaining({
+        apiKey: `sk-${REVEALED_KEY}`,
+        model: 'claude-sonnet-4-6',
+      })
+    )
+  )
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(post).toHaveBeenCalledWith(
     '/api/token/7/key',
-    '{}',
+    {},
     expect.objectContaining({ singleUseAuthorization: true })
   )
 })

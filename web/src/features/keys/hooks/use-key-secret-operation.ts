@@ -130,20 +130,20 @@ export function useKeySecretOperation() {
   async function create(
     payload: ApiKeyFormData
   ): Promise<{ data: ApiKey } | null> {
+    if (!mounted.current || current.current) return null
+    const attempt = new AbortController()
+    current.current = attempt
+    setBusy(true)
     let body = JSON.stringify(payload)
     try {
-      return await execute(
-        async (signal) => {
-          const prepared = await prepareTokenIssuance('create', 0, body, signal)
-          return {
-            operation: prepared.operation,
-            required: prepared.state.required,
-          }
-        },
-        (proof, signal) => issueApiKey(body, proof, signal)
-      )
+      const data = await issueApiKey(body, undefined, attempt.signal)
+      return mounted.current && current.current === attempt ? { data } : null
     } finally {
       body = ''
+      if (current.current === attempt) {
+        current.current = null
+        if (mounted.current) setBusy(false)
+      }
     }
   }
   function changePreference(

@@ -202,7 +202,7 @@ func TokenSecretMetadata(tokens []*Token) error {
 		if token == nil {
 			continue
 		}
-		if row, ok := presence[token.Id]; ok && row.CredentialVersion == token.CredentialVersion {
+		if row, ok := presence[token.Id]; ok && row.CredentialVersion == token.CredentialVersion && row.AuthFactor != "session" {
 			token.HasSealedSecret, token.SealAuthFactor = true, row.AuthFactor
 		}
 	}
@@ -237,6 +237,9 @@ func ReadTokenSecret(userID, subsiteID, tokenID int, version int64, authorizatio
 			return err
 		}
 		if row.AuthFactor != authorization.Method {
+			if row.AuthFactor == "session" {
+				return ErrTokenSecretMissing
+			}
 			return ErrTokenSecretFactor
 		}
 		if err := common.Unmarshal([]byte(row.Envelope), &envelope); err != nil {
@@ -267,7 +270,7 @@ func SaveTokenSecret(userID, subsiteID, tokenID int, version int64, envelope Tok
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if err == nil && previous.AuthFactor != authorization.Method {
+		if err == nil && previous.AuthFactor != "session" && previous.AuthFactor != authorization.Method {
 			return ErrTokenSecretFactor
 		}
 		now := common.GetTimestamp()
@@ -334,6 +337,9 @@ func rotateTokenCredentialTx(tx *gorm.DB, token *Token, raw string) (*Token, err
 		return nil, err
 	}
 	if err := tx.Where("token_id = ?", token.Id).Delete(&TokenSecret{}).Error; err != nil {
+		return nil, err
+	}
+	if err := saveTokenCopy(tx, token, raw); err != nil {
 		return nil, err
 	}
 	return token, nil
