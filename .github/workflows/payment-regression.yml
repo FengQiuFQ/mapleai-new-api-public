@@ -8,6 +8,14 @@ on:
       - 'controller/epay*'
       - 'controller/topup.go'
       - 'controller/subscription_payment_epay.go'
+      - 'controller/payment_event_receipts.go'
+      - 'controller/payment_webhook_availability.go'
+      - 'service/epay_reconciliation.go'
+      - 'model/epay_reconciliation.go'
+      - 'model/topup.go'
+      - 'model/subscription.go'
+      - 'setting/operation_setting/payment_routing.go'
+      - 'setting/operation_setting/payment_setting.go'
       - '.github/workflows/payment-regression.yml'
   workflow_dispatch:
 
@@ -64,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           for dialect in sqlite mysql postgres; do
-            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run 'TestEpayQR|TestEpayNativeQR' ./controller > "payment-${dialect}.jsonl"; then
+            if ! TEST_SECURITY_DIALECT="$dialect" go test -json -count=2 -timeout=8m -run 'TestEpayQR|TestEpayNativeQR|TestEpayRouting|TestEpayReconciliation|TestTopUpAmount' ./controller > "payment-${dialect}.jsonl"; then
               cat "payment-${dialect}.jsonl"
               exit 1
             fi
@@ -87,6 +95,12 @@ jobs:
                   'TestEpayQRRedirectIsLocalUntilExplicitPendingOrderPost/subscription',
                   'TestEpayQRUnusableReplyKeepsOnePendingOrderWithoutRedirectOrRetry',
                   'TestEpayQRSubscriptionSQLiteMigrationSurvivesSecondStartup',
+                  'TestEpayRoutingBoundOrderSurvivesModeChange',
+                  'TestEpayRoutingMigrationPreservesLegacyOrders',
+                  'TestEpayRoutingMD5CallbackSecretsAreIsolatedAndIdempotent',
+                  'TestEpayRoutingMD5CallbackDoesNotCreditManuallyCompletedOrder',
+                  'TestEpayReconciliationBatchQueuesEverySelectedOrder',
+                  'TestEpayReconciliationLimitsConcurrentQueriesAndReleasesCancelledLeases',
               ]
               assert all(counts[test] == 2 for test in required), (name, counts)
               print(f'{name}: {len(passed)} passing test events, repeat=2, no failures or skips')

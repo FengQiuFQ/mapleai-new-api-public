@@ -19,14 +19,16 @@ type PaymentSetting struct {
 	ComplianceConfirmedIP  string `json:"compliance_confirmed_ip"`
 
 	// 易支付签名方式：MD5 使用 EpayKey；RSA 使用商户私钥签名请求、平台公钥验证回调。
-	EpaySignType            string      `json:"epay_sign_type"`
-	EpayMerchantPrivateKey  string      `json:"epay_merchant_private_key"`
-	EpayPlatformPublicKey   string      `json:"epay_platform_public_key"`
-	EpayRouting             EpayRouting `json:"epay_routing"`
-	EpaySecondaryAddress    string      `json:"epay_secondary_address"`
-	EpaySecondaryID         string      `json:"epay_secondary_id"`
-	EpaySecondaryPrivateKey string      `json:"epay_secondary_private_key"`
-	EpaySecondaryPublicKey  string      `json:"epay_secondary_public_key"`
+	EpaySignType                   string      `json:"epay_sign_type"`
+	EpayMerchantPrivateKey         string      `json:"epay_merchant_private_key"`
+	EpayPlatformPublicKey          string      `json:"epay_platform_public_key"`
+	EpayCallbackMD5Secret          string      `json:"epay_callback_md5_secret"`
+	EpayRouting                    EpayRouting `json:"epay_routing"`
+	EpaySecondaryAddress           string      `json:"epay_secondary_address"`
+	EpaySecondaryID                string      `json:"epay_secondary_id"`
+	EpaySecondaryPrivateKey        string      `json:"epay_secondary_private_key"`
+	EpaySecondaryPublicKey         string      `json:"epay_secondary_public_key"`
+	EpaySecondaryCallbackMD5Secret string      `json:"epay_secondary_callback_md5_secret"`
 }
 
 const CurrentComplianceTermsVersion = "v1"
@@ -37,9 +39,11 @@ const (
 	EpaySignTypeMD5 = "MD5"
 	EpaySignTypeRSA = "RSA"
 
-	EpaySignTypeOptionKey           = "payment_setting.epay_sign_type"
-	EpayMerchantPrivateKeyOptionKey = "payment_setting.epay_merchant_private_key"
-	EpayPlatformPublicKeyOptionKey  = "payment_setting.epay_platform_public_key"
+	EpaySignTypeOptionKey                   = "payment_setting.epay_sign_type"
+	EpayMerchantPrivateKeyOptionKey         = "payment_setting.epay_merchant_private_key"
+	EpayPlatformPublicKeyOptionKey          = "payment_setting.epay_platform_public_key"
+	EpayCallbackMD5SecretOptionKey          = "payment_setting.epay_callback_md5_secret"
+	EpaySecondaryCallbackMD5SecretOptionKey = "payment_setting.epay_secondary_callback_md5_secret"
 )
 
 // 默认配置
@@ -69,6 +73,12 @@ func IsPaymentComplianceConfirmed() bool {
 // the saved ones. While RSA is active, both keys must parse; under MD5 only a
 // newly entered key is checked.
 func ValidateEpaySignOption(key, value string) error {
+	if key == EpayCallbackMD5SecretOptionKey || key == EpaySecondaryCallbackMD5SecretOptionKey {
+		if len(value) > 256 || strings.TrimSpace(value) != value {
+			return common.NewMessage("Invalid payment routing settings")
+		}
+		return nil
+	}
 	if key != EpaySignTypeOptionKey && key != EpayMerchantPrivateKeyOptionKey && key != EpayPlatformPublicKeyOptionKey {
 		return nil
 	}

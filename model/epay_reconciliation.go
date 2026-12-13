@@ -22,6 +22,7 @@ type EpayReconciliationState struct {
 type EpayReconciliationOrder struct {
 	Id                      int
 	TradeNo                 string
+	Money                   float64
 	PaymentMethod           string
 	PaymentProvider         string
 	EpayGateway             string

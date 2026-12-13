@@ -14,6 +14,7 @@ import (
 
 	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/shopspring/decimal"
@@ -38,8 +39,8 @@ func ReconcileEpayOrder(ctx context.Context, kind, tradeNo string) (bool, error)
 	select {
 	case epayQuerySlots <- struct{}{}:
 		defer func() { <-epayQuerySlots }()
-	default:
-		return false, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
 	}
 	now := time.Now().Unix()
 	claimed, err := model.ClaimEpayReconciliation(ctx, order, now)
@@ -185,17 +186,34 @@ func RunEpayReconciliationPass(ctx context.Context) error {
 	}
 	var group sync.WaitGroup
 	var failed atomic.Bool
+	jobs := make(chan model.EpayReconciliationOrder, len(rows))
 	for _, row := range rows {
-		if ctx.Err() != nil {
-			break
-		}
+		jobs <- row
+	}
+	close(jobs)
+	for range min(cap(epayQuerySlots), len(rows)) {
 		group.Go(func() {
-			if _, err := ReconcileEpayOrder(ctx, row.Kind, row.TradeNo); err != nil {
-				failed.Store(true)
+			for row := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				if _, err := ReconcileEpayOrder(ctx, row.Kind, row.TradeNo); err != nil {
+					failed.Store(true)
+					reason := "query_or_signature"
+					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+						reason = "cancelled_or_timed_out"
+					} else if errors.Is(err, model.ErrPaymentReceiptMismatch) {
+						reason = "receipt_mismatch"
+					}
+					logger.LogWarn(ctx, common.LogText("Epay reconciliation failed kind=%s order_id=%d reason=%s", row.Kind, row.Id, reason))
+				}
 			}
 		})
 	}
 	group.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if failed.Load() {
 		return errEpayQuery
 	}

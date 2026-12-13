@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -234,4 +235,178 @@ func TestEpayRoutingMigrationPreservesLegacyOrders(t *testing.T) {
 	assert.Equal(t, legacySubscription.Status, gotSubscription.Status)
 	legacySubscription.Id = 0
 	assert.Error(t, db.Create(&legacySubscription).Error, "subscription order number uniqueness survives migration")
+}
+
+func TestEpayRoutingMD5CallbackSecretsAreIsolatedAndIdempotent(t *testing.T) {
+	for _, gateway := range []string{"primary", "secondary"} {
+		for _, kind := range []string{"topup", "subscription"} {
+			t.Run(gateway+"/"+kind, func(t *testing.T) {
+				db := setupEpayQRDatabaseTest(t)
+				configureEpayQRTest(t, "https://primary.example", nil)
+				private, public := newEpayRSAKeyPairForTest(t)
+				settings := operation_setting.GetPaymentSetting()
+				settings.EpaySignType, settings.EpayMerchantPrivateKey, settings.EpayPlatformPublicKey = epay.SignTypeRSA, private, public
+				settings.EpaySecondaryAddress, settings.EpaySecondaryID = "https://secondary.example", "secondary-merchant"
+				settings.EpaySecondaryPrivateKey, settings.EpaySecondaryPublicKey = private, public
+				require.NoError(t, common.UnmarshalJsonStr(`{"epay_callback_md5_secret":"primary-callback-fixture","epay_secondary_callback_md5_secret":"secondary-callback-fixture"}`, settings))
+				pid, secret, otherSecret := "fixture-merchant", "primary-callback-fixture", "secondary-callback-fixture"
+				if gateway == "secondary" {
+					pid, secret, otherSecret = "secondary-merchant", otherSecret, secret
+				}
+				user := model.User{Username: "md5-callback-owner", Group: "default", Status: common.UserStatusEnabled}
+				require.NoError(t, db.Create(&user).Error)
+				tradeNo := "md5-" + gateway + "-" + kind
+				handler := gin.HandlerFunc(EpayNotify)
+				if kind == "topup" {
+					require.NoError(t, db.Create(&model.TopUp{UserId: user.Id, Amount: 2, Money: 2, TradeNo: tradeNo, PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "wxpay", EpayGateway: gateway, Status: common.TopUpStatusPending, ExpectedPaymentAmount: "2", ExpectedPaymentCurrency: "CNY"}).Error)
+				} else {
+					plan := model.SubscriptionPlan{Title: "MD5 fixture plan", PriceAmount: 2, Currency: "CNY", DurationUnit: model.SubscriptionDurationDay, DurationValue: 1, TotalAmount: 1000, QuotaResetPeriod: model.SubscriptionResetNever, Enabled: true}
+					require.NoError(t, db.Create(&plan).Error)
+					order := model.SubscriptionOrder{UserId: user.Id, PlanId: plan.Id, Money: 2, TradeNo: tradeNo, PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "wxpay", EpayGateway: gateway, Status: common.TopUpStatusPending, ExpectedPaymentAmount: "2", ExpectedPaymentCurrency: "CNY"}
+					require.NoError(t, order.Insert(&plan))
+					handler = SubscriptionEpayNotify
+				}
+				for _, invalid := range []string{"other-secret", "other-merchant", "wrong-amount", "duplicate-query", "duplicate-post", "query-post-conflict"} {
+					t.Run(invalid, func(t *testing.T) {
+						callbackPID, callbackSecret := pid, secret
+						fields := map[string]string{"out_trade_no": tradeNo, "trade_no": "provider-" + invalid, "trade_status": epay.StatusTradeSuccess, "type": "wxpay", "money": "2.00"}
+						switch invalid {
+						case "other-secret":
+							callbackSecret = otherSecret
+						case "other-merchant":
+							callbackPID = "different-merchant"
+						case "wrong-amount":
+							fields["money"] = "3.00"
+						}
+						platform, err := epay.NewClient(&epay.Config{PartnerID: callbackPID, Key: callbackSecret, SignType: epay.SignTypeMD5}, "https://fixture.example")
+						require.NoError(t, err)
+						fields, err = platform.SignParams(fields)
+						require.NoError(t, err)
+						values := url.Values{}
+						for key, value := range fields {
+							values.Set(key, value)
+						}
+						method, target, body := http.MethodGet, "/notify?"+values.Encode(), ""
+						if invalid == "duplicate-query" {
+							target += "&money=2.00"
+						} else if invalid == "duplicate-post" || invalid == "query-post-conflict" {
+							method, target, body = http.MethodPost, "/notify", values.Encode()
+							if invalid == "duplicate-post" {
+								body += "&money=2.00"
+							} else {
+								target += "?money=2.00"
+							}
+						}
+						response := epayQRRequest(t, 0, 0, 0, method, target, body, func(c *gin.Context) {
+							c.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+							handler(c)
+						})
+						assert.Equal(t, "fail", response.Body.String())
+					})
+				}
+				platform, err := epay.NewClient(&epay.Config{PartnerID: pid, Key: secret, SignType: epay.SignTypeMD5}, "https://fixture.example")
+				require.NoError(t, err)
+				// The authenticated cashier may switch the chosen payment method.
+				// Preserve the existing rule: its signed final type is authoritative.
+				fields, err := platform.SignParams(map[string]string{"out_trade_no": tradeNo, "trade_no": "provider-valid", "trade_status": epay.StatusTradeSuccess, "type": "alipay", "money": "2"})
+				require.NoError(t, err)
+				values := url.Values{}
+				for key, value := range fields {
+					values.Set(key, value)
+				}
+				for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodGet} {
+					target, body := "/notify?"+values.Encode(), ""
+					if method == http.MethodPost {
+						target, body = "/notify", values.Encode()
+					}
+					response := epayQRRequest(t, 0, 0, 0, method, target, body, func(c *gin.Context) {
+						c.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+						handler(c)
+					})
+					require.Equal(t, "success", response.Body.String())
+				}
+				bound := epayClientForOrder(context.Background(), tradeNo)
+				require.NotNil(t, bound)
+				assert.Equal(t, epay.SignTypeRSA, bound.Config.SignType, "creation and reconciliation retain RSA")
+				require.NoError(t, db.First(&user, user.Id).Error)
+				if kind == "topup" {
+					assert.Equal(t, 2*int(common.QuotaPerUnit), user.Quota)
+					var stored model.TopUp
+					require.NoError(t, db.Where("trade_no = ?", tradeNo).Take(&stored).Error)
+					assert.Equal(t, "alipay", stored.PaymentMethod)
+				} else {
+					assert.Zero(t, user.Quota)
+					var count int64
+					require.NoError(t, db.Model(&model.UserSubscription{}).Where("user_id = ?", user.Id).Count(&count).Error)
+					assert.EqualValues(t, 1, count)
+				}
+			})
+		}
+	}
+}
+
+func TestEpayRoutingMD5CallbackDoesNotCreditManuallyCompletedOrder(t *testing.T) {
+	db := setupEpayQRDatabaseTest(t)
+	configureEpayQRTest(t, "https://primary.example", nil)
+	private, public := newEpayRSAKeyPairForTest(t)
+	settings := operation_setting.GetPaymentSetting()
+	settings.EpaySignType, settings.EpayMerchantPrivateKey, settings.EpayPlatformPublicKey = epay.SignTypeRSA, private, public
+	require.NoError(t, common.UnmarshalJsonStr(`{"epay_callback_md5_secret":"primary-callback-fixture"}`, settings))
+	user := model.User{Username: "manual-md5-owner", Status: common.UserStatusEnabled, Quota: 5 * int(common.QuotaPerUnit)}
+	require.NoError(t, db.Create(&user).Error)
+	order := model.TopUp{UserId: user.Id, Amount: 2, Money: 2, TradeNo: "manual-md5-order", PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "wxpay", Status: common.TopUpStatusPending, ExpectedPaymentAmount: "2", ExpectedPaymentCurrency: "CNY"}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, model.ManualCompleteTopUp(order.TradeNo, "127.0.0.1"))
+	platform, err := epay.NewClient(&epay.Config{PartnerID: "fixture-merchant", Key: "primary-callback-fixture"}, "https://primary.example")
+	require.NoError(t, err)
+	fields, err := platform.SignParams(map[string]string{"out_trade_no": order.TradeNo, "trade_no": "manual-paid", "trade_status": epay.StatusTradeSuccess, "type": "wxpay", "money": "2.00"})
+	require.NoError(t, err)
+	values := url.Values{}
+	for key, value := range fields {
+		values.Set(key, value)
+	}
+	for range 2 {
+		response := epayQRRequest(t, 0, 0, 0, http.MethodGet, "/notify?"+values.Encode(), "", EpayNotify)
+		assert.Equal(t, "success", response.Body.String())
+	}
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 7*int(common.QuotaPerUnit), user.Quota, "the existing manual credit and gift are preserved")
+}
+
+func TestEpayRoutingCallbackSecretSettingsArePrivate(t *testing.T) {
+	db := setupEpayQRDatabaseTest(t)
+	configureEpayQRTest(t, "https://primary.example", nil)
+	common.OptionMapRWMutex.Lock()
+	previousOptions := maps.Clone(common.OptionMap)
+	if common.OptionMap == nil {
+		common.OptionMap = make(map[string]string)
+	}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
+	})
+	values := map[string]string{
+		operation_setting.EpayCallbackMD5SecretOptionKey:          "primary-callback-fixture",
+		operation_setting.EpaySecondaryCallbackMD5SecretOptionKey: "secondary-callback-fixture",
+	}
+	require.NoError(t, model.UpdateOptionsBulk(values))
+	for key, expected := range values {
+		var stored model.Option
+		require.NoError(t, db.Where(&model.Option{Key: key}).Take(&stored).Error)
+		assert.Equal(t, expected, stored.Value)
+		assert.NoError(t, operation_setting.ValidateEpaySignOption(key, ""))
+		assert.Error(t, operation_setting.ValidateEpaySignOption(key, " leading-space"))
+		assert.Error(t, operation_setting.ValidateEpaySignOption(key, strings.Repeat("x", 257)))
+	}
+	settings := operation_setting.GetPaymentSetting()
+	assert.Equal(t, values[operation_setting.EpayCallbackMD5SecretOptionKey], settings.EpayCallbackMD5Secret)
+	assert.Equal(t, values[operation_setting.EpaySecondaryCallbackMD5SecretOptionKey], settings.EpaySecondaryCallbackMD5Secret)
+	response := epayQRRequest(t, 0, 0, 0, http.MethodGet, "/options", "", GetOptions)
+	require.Equal(t, http.StatusOK, response.Code)
+	for key, secret := range values {
+		assert.NotContains(t, response.Body.String(), key)
+		assert.NotContains(t, response.Body.String(), secret)
+	}
 }
