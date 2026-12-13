@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -219,6 +220,9 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 			ownerGroups: service.GetRequestAutoGroups(c, userGroup),
 		}, nil
 	}
+	if _, managed := model.CurrentPricingGroups().Access[userGroup]; managed && tokenGroup == "" && c.GetInt("user_subsite_id") == 0 {
+		return modelListGroups{userGroup: userGroup, tokenGroup: tokenGroup, ownerGroups: service.GetUserAutoGroup(userGroup)}, nil
+	}
 
 	group := userGroup
 	if tokenGroup != "" {
@@ -286,7 +290,10 @@ func previewTokenModels(c *gin.Context, token *model.Token) {
 		} else {
 			routes = service.GetRequestAutoGroups(c, user.Group)
 		}
-	case "": // Inherit only the account's routing group.
+	case "":
+		if _, managed := model.CurrentPricingGroups().Access[user.Group]; managed && token.SubsiteID == 0 {
+			routes = service.GetUserAutoGroup(user.Group)
+		}
 	default:
 		if !service.IsRequestSelectableGroup(c, user.Group, token.Group) || !ratio_setting.ContainsGroupRatio(token.Group) {
 			common.ApiSuccess(c, []string{})
@@ -302,6 +309,9 @@ func previewTokenModels(c *gin.Context, token *model.Token) {
 	if err != nil {
 		common.ApiErrorT(c, "Failed to load models")
 		return
+	}
+	if token.SubsiteID == 0 {
+		names = service.FilterUserGroupModels(user.Group, names)
 	}
 	common.ApiSuccess(c, names)
 }
@@ -331,6 +341,9 @@ func ListModels(c *gin.Context, modelType int) {
 	if err != nil {
 		common.ApiErrorT(c, "Failed to load models")
 		return
+	}
+	if c.GetInt("user_subsite_id") == 0 {
+		userModelNames = service.FilterUserGroupModels(groups.userGroup, userModelNames)
 	}
 
 	ownerByModel := map[string]string{}
@@ -418,6 +431,10 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
+	if c.GetInt("user_subsite_id") == 0 && !service.UserGroupAllowsModel(common.GetContextKeyString(c, constant.ContextKeyUserGroup), modelId) {
+		c.JSON(http.StatusForbidden, gin.H{"error": types.OpenAIError{Message: i18n.T(c, i18n.MsgDistributorGroupAccessDenied), Type: "invalid_request_error", Code: "model_not_allowed"}})
+		return
+	}
 	if aiModel, ok := openAIModelsMap[modelId]; ok {
 		switch modelType {
 		case constant.ChannelTypeAnthropic:

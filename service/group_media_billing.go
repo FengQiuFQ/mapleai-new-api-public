@@ -19,7 +19,7 @@ func ResolveAccountGroupRatio(userID, siteID int, userGroup, route string) hostt
 		price.GroupRatio, price.GroupSpecialRatio, price.HasSpecialRatio = special, special, true
 	}
 	if siteID == 0 && userID > 0 {
-		if rate := model.AccountDiscount(userID, route, price.GroupRatio); rate < price.GroupRatio {
+		if rate := model.AccountDiscount(userID, userGroup, route, price.GroupRatio); rate < price.GroupRatio {
 			price.GroupRatio, price.GroupSpecialRatio, price.HasSpecialRatio = rate, rate, true
 		}
 	}

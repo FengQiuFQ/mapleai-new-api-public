@@ -19,7 +19,6 @@ import (
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/QuantumNous/new-api/constant"
 
@@ -470,7 +469,7 @@ func GetUser(c *gin.Context) {
 	response := gin.H{"success": true, "message": "", "data": user}
 	if canEditPersonalRates(c, user) {
 		group := c.DefaultQuery("routing_group", user.Group)
-		if group != user.Group && !ratio_setting.ContainsGroupRatio(group) {
+		if group != user.Group && !knownUserGroup(group) {
 			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 			return
 		}
@@ -699,6 +698,9 @@ func GetUserModels(c *gin.Context) {
 		return
 	}
 	groups := service.GetUserUsableGroups(user.Group)
+	if user.SubsiteID > 0 {
+		groups = model.LegacyUserUsableGroups(user.Group)
+	}
 	group := c.Query("group")
 	var groupsToQuery []string
 	switch {
@@ -720,6 +722,9 @@ func GetUserModels(c *gin.Context) {
 	if err != nil {
 		common.ApiErrorT(c, "Failed to load models")
 		return
+	}
+	if user.SubsiteID == 0 {
+		models = service.FilterUserGroupModels(user.Group, models)
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -772,6 +777,24 @@ func UpdateUser(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
 		return
 	}
+	if request.Pricing != nil && request.Pricing.Membership != nil && !ratesOnly {
+		target := *request.Pricing.Membership
+		if target == "" {
+			target = "default"
+		}
+		if updatedUser.Group != "" && updatedUser.Group != target {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		updatedUser.Group = target
+	}
+	if !ratesOnly && updatedUser.Group == "" {
+		updatedUser.Group = originUser.Group
+	}
+	if !ratesOnly && updatedUser.Group != originUser.Group && !knownUserGroup(updatedUser.Group) {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
 	auditParams := map[string]any{
 		"username": originUser.Username,
 		"id":       updatedUser.Id,
@@ -817,6 +840,21 @@ func UpdateUser(c *gin.Context) {
 		return
 	}
 	if ratesOnly {
+		current, err := model.GetUserById(updatedUser.Id, false)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if current.AuthVersion > originUser.AuthVersion {
+			if _, err := model.RevokeAllUserSessions(current.Id, "admin_user_update"); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			if err := model.PublishUserAuthCache(current.Id); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
 		recordManageAuditFor(c, updatedUser.Id, "user.update", auditParams)
 		common.ApiSuccess(c, nil)
 		return

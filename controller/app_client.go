@@ -171,7 +171,14 @@ func GetAppClientModels(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusForbidden, service.ErrAuthTokenInvalid)
 		return
 	}
-	group := c.DefaultQuery("group", user.Group)
+	defaultGroup := user.Group
+	if _, managed := model.CurrentPricingGroups().Access[user.Group]; managed && user.SubsiteID == 0 {
+		groups := service.GetUserAutoGroup(user.Group)
+		if len(groups) > 0 {
+			defaultGroup = groups[0]
+		}
+	}
+	group := c.DefaultQuery("group", defaultGroup)
 	groups, err := appClientGroups(c, user.Group, group)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusForbidden, err)
@@ -186,6 +193,9 @@ func GetAppClientModels(c *gin.Context) {
 	}
 	available := make(map[string]map[string]bool)
 	for _, ability := range abilities {
+		if user.SubsiteID == 0 && !service.UserGroupAllowsModel(user.Group, ability.Model) {
+			continue
+		}
 		if available[ability.Model] == nil {
 			available[ability.Model] = make(map[string]bool)
 		}
@@ -224,7 +234,7 @@ func GetAppClientModels(c *gin.Context) {
 		row := appClientModel{ID: pricing.ModelName, DisplayName: pricing.ModelName, Vendor: vendors[pricing.VendorID], Pricing: appClientModelPricing{Pricing: pricing}, GroupRatios: map[string]float64{}, RequestGroupRatios: map[string]float64{}}
 		for _, route := range pricing.EnableGroup {
 			if _, ok := allowed[route]; ok {
-				info := &relaycommon.RelayInfo{UserGroup: user.Group, UsingGroup: route, OriginModelName: pricing.ModelName, SubsiteBillingSnapshots: tenantRates}
+				info := &relaycommon.RelayInfo{UserId: user.Id, UserGroup: user.Group, PerformanceSubsiteID: user.SubsiteID, UsingGroup: route, OriginModelName: pricing.ModelName, SubsiteBillingSnapshots: tenantRates}
 				row.GroupRatios[route] = service.ResolveBillingGroupRatio(info, false).GroupRatio
 				row.RequestGroupRatios[route] = service.ResolveBillingGroupRatio(info, true).GroupRatio
 			}

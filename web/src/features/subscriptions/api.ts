@@ -260,3 +260,8 @@ export async function getGroups(): Promise<ApiResponse<string[]>> {
   const res = await api.get('/api/group')
   return res.data
 }
+
+export async function getUserGroups(): Promise<ApiResponse<string[]>> {
+  const res = await api.get('/api/group/?type=user')
+  return res.data
+}

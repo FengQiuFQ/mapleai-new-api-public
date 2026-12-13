@@ -9385,6 +9385,11 @@
     "Use my saved API key instead": "Использовать сохранённый API-ключ",
     "You can copy your keys again from the API keys page.": "Ключи можно повторно скопировать на странице API-ключей.",
     "Enter your saved API key to restore direct copying": "Введите сохранённый API-ключ для восстановления прямого копирования",
-    "Sign in again to copy API keys": "Войдите снова, чтобы скопировать API-ключи"
+    "Sign in again to copy API keys": "Войдите снова, чтобы скопировать API-ключи",
+    "Choose accessible channels and models, then set their multipliers. Blank rates inherit channel pricing.": "Выберите доступные каналы и модели, затем множители. Пустое поле наследует цену канала.",
+    "Allow access": "Разрешить доступ",
+    "All models in allowed channels": "Все модели разрешённых каналов",
+    "Select allowed models": "Выбрать разрешённые модели",
+    "This user group is used by a subscription plan.": "Эта группа пользователей используется в плане подписки."
   }
 }

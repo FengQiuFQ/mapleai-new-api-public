@@ -70,6 +70,7 @@ import {
   createPlan,
   updatePlan,
   getGroups,
+  getUserGroups,
   createWaffoPancakeSubscriptionProduct,
   listWaffoPancakeSubscriptionProductOptions,
 } from '../api'
@@ -103,6 +104,7 @@ export function SubscriptionsMutateDrawer({
   const currencyLabel = getCurrencyLabel()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [groupOptions, setGroupOptions] = useState<string[]>([])
+  const [userGroupOptions, setUserGroupOptions] = useState<string[]>([])
   const [creatingPancakeProduct, setCreatingPancakeProduct] = useState(false)
   const [pancakeProducts, setPancakeProducts] = useState<
     { id: string; name: string; status: string }[]
@@ -130,6 +132,12 @@ export function SubscriptionsMutateDrawer({
           }
         })
         .catch(() => {})
+      getUserGroups()
+        .then((res) => {
+          if (res.success) setUserGroupOptions(res.data || [])
+          else handleServerError(res)
+        })
+        .catch((error) => handleServerError(error))
       // Best-effort — empty list still lets the operator use "+ Create".
       listWaffoPancakeSubscriptionProductOptions()
         .then((res) => {
@@ -411,7 +419,7 @@ export function SubscriptionsMutateDrawer({
                         <Combobox
                           options={[
                             { value: '__none__', label: t('No Upgrade') },
-                            ...groupOptions.map((g) => ({
+                            ...userGroupOptions.map((g) => ({
                               value: g,
                               label: g,
                             })),
@@ -442,7 +450,7 @@ export function SubscriptionsMutateDrawer({
                               value: '__none__',
                               label: t('Downgrade to pre-purchase group'),
                             },
-                            ...groupOptions.map((g) => ({
+                            ...userGroupOptions.map((g) => ({
                               value: g,
                               label: g,
                             })),

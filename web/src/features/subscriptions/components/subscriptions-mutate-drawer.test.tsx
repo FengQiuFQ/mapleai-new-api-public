@@ -36,6 +36,10 @@ vi.mock('../api', () => ({
   updatePlan: vi.fn(async () => ({ success: true })),
   createPlan: vi.fn(async () => ({ success: true })),
   getGroups: vi.fn(async () => ({ success: true, data: ['research'] })),
+  getUserGroups: vi.fn(async () => ({
+    success: true,
+    data: ['default', 'Partner'],
+  })),
   createWaffoPancakeSubscriptionProduct: vi.fn(),
   listWaffoPancakeSubscriptionProductOptions: vi.fn(async () => ({
     message: 'success',

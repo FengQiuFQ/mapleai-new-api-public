@@ -28,11 +28,20 @@ const target = {
   used_quota: 0,
   request_count: 0,
 }
-const channel = { group: 'stable-route', label: 'Pro', ratio: 0.24, base: 0.24 }
+const channel = {
+  models: ['gpt-6.3-astra', 'gpt-6.2-sol'],
+  group: 'stable-route',
+  label: 'Pro',
+  ratio: 0.24,
+  base: 0.24,
+}
 const catalog = {
   revision: 'prices1',
   channels: [channel],
-  groups: { VIP: { 'stable-route': 0.22 } },
+  groups: { VIP: { 'stable-route': 0.22 }, staff: {}, default: {} },
+  access: {
+    VIP: { routes: ['stable-route'], models: null as string[] | null },
+  },
   counts: { VIP: 1 },
 }
 
@@ -49,28 +58,30 @@ function setup(
     if (url === '/api/user/pricing-groups') {
       return { data: { success: true, data: groupCatalog } }
     }
-    if (url === '/api/group/') {
-      return { data: { success: true, data: ['default', 'staff'] } }
+    if (url === '/api/group/?type=user') {
+      return { data: { success: true, data: ['default', 'staff', 'VIP'] } }
     }
     if (url === '/api/authz/catalog') {
       return { data: { success: true, data: { resources: [], roles: [] } } }
     }
+    const previewGroup = (
+      config?.params as { routing_group?: string } | undefined
+    )?.routing_group
+    let regularRatio = 0.24
+    if (previewGroup === 'staff') regularRatio = 0.18
+    if (previewGroup === 'VIP') regularRatio = 0.22
     return {
       data: {
         success: true,
         data: target,
         personal_pricing: {
           revision: 'user1',
-          membership: '',
-          price_groups: catalog.groups,
+          membership: 'default',
+          price_groups: { ...catalog.groups, default: {}, staff: {} },
           groups: [
             {
               ...channel,
-              ratio:
-                (config?.params as { routing_group?: string } | undefined)
-                  ?.routing_group === 'staff'
-                  ? 0.18
-                  : 0.24,
+              ratio: regularRatio,
             },
           ],
           rates,
@@ -101,7 +112,7 @@ afterEach(() => {
   useAuthStore.getState().auth.reset()
 })
 
-it('assigns customer pricing without changing profile, routing, or credentials', async () => {
+it('assigns one user group for access and pricing without replacing credentials', async () => {
   const put = setup()
   const user = userEvent.setup()
   await user.click(await screen.findByRole('combobox', { name: 'User Group' }))
@@ -114,6 +125,9 @@ it('assigns customer pricing without changing profile, routing, or credentials',
       '/api/user/',
       {
         id: 41,
+        username: 'account',
+        display_name: 'Existing',
+        group: 'VIP',
         personal_pricing: { revision: 'user1', membership: 'VIP', rates: [] },
       },
       {}
@@ -149,7 +163,7 @@ it('rejects a non-discount and saves only the valid route and multiplier', async
         id: 41,
         personal_pricing: {
           revision: 'user1',
-          membership: '',
+          membership: 'default',
           rates: [{ group: 'stable-route', ratio: 0.21 }],
         },
       },
@@ -162,7 +176,7 @@ it('preserves a personal draft across route preview and can remove it', async ()
   const put = setup({ 'stable-route': 0.2 })
   const user = userEvent.setup()
   expect(await screen.findByText('0.2x', { selector: 'strong' })).toBeVisible()
-  await user.click(screen.getByRole('combobox', { name: 'Routing group' }))
+  await user.click(screen.getByRole('combobox', { name: 'User Group' }))
   await user.click(await screen.findByRole('option', { name: 'staff' }))
   expect(await screen.findByText('0.18x', { selector: 'strong' })).toBeVisible()
   expect(
@@ -176,7 +190,7 @@ it('preserves a personal draft across route preview and can remove it', async ()
       expect.objectContaining({
         id: 41,
         group: 'staff',
-        personal_pricing: { revision: 'user1', membership: '', rates: [] },
+        personal_pricing: { revision: 'user1', membership: 'staff', rates: [] },
       }),
       {}
     )
@@ -192,6 +206,7 @@ it('creates a separate customer group, and protects groups with members', async 
   ).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Add user group' }))
   await user.type(screen.getByLabelText('User group name'), 'Partner')
+  await user.click(screen.getByRole('switch', { name: 'Allow access: Pro' }))
   fireEvent.change(
     screen.getByRole('spinbutton', { name: 'Discounted multiplier: Pro' }),
     { target: { value: '0.21' } }
@@ -203,6 +218,7 @@ it('creates a separate customer group, and protects groups with members', async 
       action: 'create',
       revision: 'prices1',
       rates: [{ group: 'stable-route', ratio: 0.21 }],
+      access: { routes: ['stable-route'], models: null },
     })
   )
 })
@@ -215,7 +231,7 @@ it('opens with the refreshed price revision instead of a cached draft', async ()
   const put = setup({}, true, client, {
     ...catalog,
     revision: 'prices2',
-    groups: { VIP: { 'stable-route': 0.19 } },
+    groups: { ...catalog.groups, VIP: { 'stable-route': 0.19 } },
   })
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'User Group' }))
@@ -234,7 +250,10 @@ it('opens with the refreshed price revision instead of a cached draft', async ()
 
 it('allows removal and undo but not editing a retired route', async () => {
   const vip = { ...catalog.groups.VIP, retired: 0.16 }
-  const put = setup({}, true, undefined, { ...catalog, groups: { VIP: vip } })
+  const put = setup({}, true, undefined, {
+    ...catalog,
+    groups: { ...catalog.groups, VIP: vip },
+  })
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'User Group' }))
   const remove = await screen.findByRole('button', {
@@ -272,7 +291,7 @@ it('keeps the original price revision when the list refreshes during editing', a
     client.setQueryData(['admin-pricing-groups'], {
       ...catalog,
       revision: 'prices2',
-      groups: { VIP: { 'stable-route': 0.19 } },
+      groups: { ...catalog.groups, VIP: { 'stable-route': 0.19 } },
     })
   })
   expect(input).toHaveValue(0.21)
@@ -283,6 +302,7 @@ it('keeps the original price revision when the list refreshes during editing', a
       action: 'update',
       revision: 'prices1',
       rates: [{ group: 'stable-route', ratio: 0.21 }],
+      access: { routes: ['stable-route'], models: null },
     })
   )
 })
@@ -301,4 +321,30 @@ it('does not expose main-site pricing group management to a tenant administrator
     screen.queryByRole('button', { name: 'User Group' })
   ).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Add User' })).toBeVisible()
+})
+
+it('stores explicit model access separately from inherited all-model access', async () => {
+  const put = setup({}, true)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'User Group' }))
+  await user.click(
+    await screen.findByRole('switch', {
+      name: 'All models in allowed channels',
+    })
+  )
+  await user.click(
+    screen.getByRole('combobox', { name: 'Select allowed models' })
+  )
+  await user.click(await screen.findByRole('option', { name: 'gpt-6.3-astra' }))
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/user/pricing-groups',
+      expect.objectContaining({
+        name: 'VIP',
+        access: { routes: ['stable-route'], models: ['gpt-6.3-astra'] },
+      })
+    )
+  )
 })

@@ -56,6 +56,12 @@ func Distribute() func(c *gin.Context) {
 			modelRequest.Model = resolveDeepSeekToolRoutingModel(c, modelRequest.Model)
 		}
 		_, pinned, _ := constraints.ResolvedPin()
+		if pinned || shouldSelectChannel {
+			if err := service.AuthorizeUserGroupRequest(c, common.GetContextKeyString(c, constant.ContextKeyUsingGroup), modelRequest.Model); err != nil {
+				abortWithOpenAiMessage(c, err.StatusCode, i18n.T(c, err.MessageID), err.Code)
+				return
+			}
+		}
 		if !pinned {
 			// Select a channel for the user
 			// check token model mapping

@@ -9385,6 +9385,11 @@
     "Use my saved API key instead": "使用已保存的 API 密钥",
     "You can copy your keys again from the API keys page.": "以后仍可在 API 密钥页面直接复制。",
     "Enter your saved API key to restore direct copying": "请输入已保存的 API 密钥以恢复直接复制",
-    "Sign in again to copy API keys": "请重新登录后复制 API 密钥"
+    "Sign in again to copy API keys": "请重新登录后复制 API 密钥",
+    "Choose accessible channels and models, then set their multipliers. Blank rates inherit channel pricing.": "选择允许访问的渠道与模型，并设置各渠道倍率；留空继承渠道定价。",
+    "Allow access": "允许访问",
+    "All models in allowed channels": "允许渠道内的所有模型",
+    "Select allowed models": "选择允许访问的模型",
+    "This user group is used by a subscription plan.": "该用户分组已被订阅套餐使用。"
   }
 }

@@ -484,36 +484,7 @@ func SearchUsersByPricingGroup(keyword, group, pricingGroup string, members map[
 		query = query.Where(commonGroupCol+" = ?", group)
 	}
 	if pricingGroup != "" {
-		var ids []int
-		for id, name := range members {
-			if pricingGroup == "default" || name == pricingGroup {
-				ids = append(ids, id)
-			}
-		}
-		if len(ids) == 0 {
-			if pricingGroup != "default" {
-				query = query.Where("1 = 0")
-			}
-		} else {
-			// Keep one bind parameter even for groups larger than SQLite's limit.
-			encoded, err := common.Marshal(ids)
-			if err != nil {
-				tx.Rollback()
-				return nil, 0, err
-			}
-			rows := "SELECT value FROM json_each(?)"
-			switch tx.Dialector.Name() {
-			case "postgres":
-				rows = "SELECT CAST(value AS BIGINT) FROM jsonb_array_elements_text(CAST(? AS JSONB))"
-			case "mysql":
-				rows = "SELECT uid FROM JSON_TABLE(?, '$[*]' COLUMNS(uid BIGINT PATH '$')) AS pricing_members"
-			}
-			if pricingGroup == "default" {
-				query = query.Where("id NOT IN ("+rows+")", string(encoded))
-			} else {
-				query = query.Where("id IN ("+rows+")", string(encoded))
-			}
-		}
+		query = query.Where(commonGroupCol+" = ?", pricingGroup)
 	}
 	if role != nil {
 		query = query.Where("role = ?", *role)

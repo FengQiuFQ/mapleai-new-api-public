@@ -32,6 +32,7 @@ import type {
   PersonalPricing,
   PersonalRateUpdate,
   PricingGroups,
+  UserGroupAccess,
   ManageUserAction,
   ManageUserQuotaPayload,
   ApiResponse,
@@ -125,6 +126,7 @@ export async function saveUserPricingGroup(
   change: PersonalRateUpdate & {
     action: 'create' | 'update' | 'delete'
     name: string
+    access?: UserGroupAccess
   }
 ): Promise<PricingGroups> {
   const res = await api.put('/api/user/pricing-groups', change)
@@ -243,6 +245,11 @@ export async function resetUserTwoFA(
  */
 export async function getGroups(): Promise<ApiResponse<string[]>> {
   const res = await api.get('/api/group/')
+  return res.data
+}
+
+export async function getUserGroupNames(): Promise<ApiResponse<string[]>> {
+  const res = await api.get('/api/group/?type=user')
   return res.data
 }
 

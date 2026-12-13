@@ -2,11 +2,13 @@ package model
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -18,17 +20,25 @@ const pricingGroupsKey = "UserPricingGroups"
 
 var groupOverridesMu sync.Mutex
 
-// Membership is separate from User.Group: it never selects a relay, grants
-// access to a channel, changes top-up rules or invalidates a session.
+// User.Group selects one policy; token.Group continues to select a relay route.
+// Members is read only for compatibility with the earlier pricing-only draft.
 type UserPricingGroups struct {
 	Groups  map[string]map[string]float64 `json:"groups"`
 	Members map[int]string                `json:"members"`
+	Access  map[string]UserGroupAccess    `json:"access"`
+}
+
+type UserGroupAccess struct {
+	Routes []string `json:"routes"`
+	// A nil list inherits the models of the permitted routes; an empty list
+	// explicitly grants no models.
+	Models []string `json:"models"`
 }
 
 var pricingGroups atomic.Pointer[UserPricingGroups]
 var pricingPublication sync.RWMutex
 
-// Only publication takes the write lock. Price lookups never wait for DB I/O.
+// Publication is short; hot-path reads never hold a lock during database I/O.
 func publishUserPricing(groups *UserPricingGroups, overrides *Option) error {
 	pricingPublication.Lock()
 	defer pricingPublication.Unlock()
@@ -47,11 +57,15 @@ func AccountPricing(userID int) (*UserPricingGroups, map[string]float64) {
 	return CurrentPricingGroups(), ratio_setting.AccountRates(userID)
 }
 
-func AccountDiscount(userID int, route string, regular float64) float64 {
+func AccountDiscount(userID int, userGroup, route string, regular float64) float64 {
 	pricingPublication.RLock()
 	defer pricingPublication.RUnlock()
 	groups := CurrentPricingGroups()
-	if rate := groups.Groups[groups.Members[userID]][route]; rate > 0 && rate < regular {
+	group := userGroup
+	if _, managed := groups.Access[group]; !managed {
+		group = groups.Members[userID]
+	}
+	if rate := groups.Groups[group][route]; rate > 0 && rate < regular {
 		regular = rate
 	}
 	if rate, ok := ratio_setting.GetAccountDiscount(userID, route, regular); ok {
@@ -65,33 +79,175 @@ func CurrentPricingGroups() *UserPricingGroups {
 	if snapshot := pricingGroups.Load(); snapshot != nil {
 		return snapshot
 	}
-	return &UserPricingGroups{Groups: map[string]map[string]float64{}, Members: map[int]string{}}
+	return &UserPricingGroups{Groups: map[string]map[string]float64{}, Members: map[int]string{}, Access: map[string]UserGroupAccess{}}
+}
+
+// LegacyUserUsableGroups keeps the original permission rules for accounts
+// without a managed policy and for lossless migration of pricing-only groups.
+func LegacyUserUsableGroups(userGroup string) map[string]string {
+	groups := setting.GetUserUsableGroupsCopy()
+	if userGroup == "" {
+		return groups
+	}
+	if special, ok := ratio_setting.GetGroupRatioSetting().GroupSpecialUsableGroup.Get(userGroup); ok {
+		for key, description := range special {
+			if route, remove := strings.CutPrefix(key, "-:"); remove {
+				delete(groups, route)
+			} else {
+				route := strings.TrimPrefix(key, "+:")
+				groups[route] = description
+			}
+		}
+	}
+	if _, present := groups[userGroup]; !present {
+		groups[userGroup] = "User group"
+	}
+	return groups
+}
+
+func UserGroupNames(tenantID int) ([]string, error) {
+	names := map[string]bool{"default": true}
+	if tenantID == 0 {
+		for name := range CurrentPricingGroups().Groups {
+			names[name] = true
+		}
+	}
+	var assigned []string
+	if err := DB.Model(&User{}).Where("subsite_id = ?", tenantID).Distinct("group").Pluck("group", &assigned).Error; err != nil {
+		return nil, err
+	}
+	for _, name := range assigned {
+		if name != "" && name != "auto" {
+			names[name] = true
+		}
+	}
+	result := make([]string, 0, len(names))
+	for name := range names {
+		result = append(result, name)
+	}
+	slices.Sort(result)
+	return result, nil
+}
+
+// Upgrade pricing-only memberships once, preserving both permissions and
+// prices. Mixed legacy permission groups require an explicit policy save;
+// guessing a union here could silently grant additional access.
+func migrateLegacyUserGroups(groups *UserPricingGroups, storedOverrides *Option) (*UserPricingGroups, error) {
+	if groups == nil || len(groups.Members) == 0 {
+		return groups, nil
+	}
+	var changed []int
+	var overrides map[string]map[string]float64
+	if storedOverrides != nil {
+		if err := common.UnmarshalJsonStr(storedOverrides.Value, &overrides); err != nil {
+			return nil, err
+		}
+	}
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		row, err := lockPricingOption(tx, pricingGroupsKey, `{}`)
+		if err != nil {
+			return err
+		}
+		groups, err = loadPricingGroups(row.Value)
+		if err != nil {
+			return err
+		}
+		members, err := ExistingPricingGroupMembers(tx, groups)
+		if err != nil {
+			return err
+		}
+		for name := range groups.Groups {
+			ids := make([]int, 0)
+			for id, legacy := range groups.Members {
+				if legacy == name && members[id] == name {
+					ids = append(ids, id)
+				}
+			}
+			if len(ids) == 0 {
+				continue
+			}
+			var users []User
+			for start := 0; start < len(ids); start += 500 {
+				var batch []User
+				if err := lockForUpdate(tx).Select("id", "group").Where("id IN ? AND subsite_id = ?", ids[start:min(start+500, len(ids))], 0).Find(&batch).Error; err != nil {
+					return err
+				}
+				users = append(users, batch...)
+			}
+			if len(users) == 0 {
+				continue
+			}
+			base := users[0].Group
+			if _, configured := groups.Access[name]; configured || slices.ContainsFunc(users, func(user User) bool { return user.Group != base }) {
+				continue
+			}
+			policy := UserGroupAccess{Routes: make([]string, 0)}
+			for route := range LegacyUserUsableGroups(base) {
+				if route == "auto" || !ratio_setting.ContainsGroupRatio(route) {
+					continue
+				}
+				policy.Routes = append(policy.Routes, route)
+				if special := overrides[base][route]; special > 0 {
+					if old, discounted := groups.Groups[name][route]; !discounted || special < old {
+						groups.Groups[name][route] = special
+					}
+				}
+			}
+			slices.Sort(policy.Routes)
+			groups.Access[name] = policy
+			for _, user := range users {
+				if err := tx.Model(&User{}).Where("id = ?", user.Id).Update("group", name).Error; err != nil {
+					return err
+				}
+				delete(groups.Members, user.Id)
+				changed = append(changed, user.Id)
+			}
+		}
+		if len(changed) == 0 {
+			return nil
+		}
+		encoded, err := common.Marshal(groups)
+		if err != nil {
+			return err
+		}
+		return tx.Model(&row).Update("value", string(encoded)).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range changed {
+		if err := PublishUserAuthCache(id); err != nil {
+			return nil, err
+		}
+	}
+	return groups, nil
 }
 
 // ExistingPricingGroupMembers is used by administration, not billing. Deleted
 // users must not prevent a group from being removed after its last member left.
 func ExistingPricingGroupMembers(tx *gorm.DB, snapshot *UserPricingGroups) (map[int]string, error) {
-	ids := make([]int, 0, len(snapshot.Members))
-	for id := range snapshot.Members {
-		ids = append(ids, id)
+	var users []User
+	if err := tx.Select("id", "group").Where("subsite_id = ?", 0).Find(&users).Error; err != nil {
+		return nil, err
 	}
-	members := make(map[int]string, len(ids))
-	for start := 0; start < len(ids); start += 500 {
-		var existing []int
-		if err := tx.Model(&User{}).Where("id IN ? AND subsite_id = ?", ids[start:min(start+500, len(ids))], 0).Pluck("id", &existing).Error; err != nil {
-			return nil, err
-		}
-		for _, id := range existing {
-			members[id] = snapshot.Members[id]
+	members := make(map[int]string)
+	for _, user := range users {
+		if _, managed := snapshot.Groups[user.Group]; managed {
+			members[user.Id] = user.Group
+		} else if legacy := snapshot.Members[user.Id]; legacy != "" {
+			members[user.Id] = legacy
 		}
 	}
 	return members, nil
 }
 
 func loadPricingGroups(raw string) (*UserPricingGroups, error) {
-	groups := &UserPricingGroups{Groups: map[string]map[string]float64{}, Members: map[int]string{}}
+	groups := &UserPricingGroups{Groups: map[string]map[string]float64{}, Members: map[int]string{}, Access: map[string]UserGroupAccess{}}
 	if err := common.UnmarshalJsonStr(raw, groups); err != nil || groups.Groups == nil || groups.Members == nil {
 		return nil, common.NewMessage("Invalid parameters")
+	}
+	if groups.Access == nil {
+		groups.Access = make(map[string]UserGroupAccess)
 	}
 	return groups, nil
 }

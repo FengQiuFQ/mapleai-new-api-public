@@ -243,6 +243,10 @@ func LoadOptionsFromDatabase() error {
 		}
 	}
 	applyPasskeyDomainOptions(passkeyOptions)
+	userGroups, err = migrateLegacyUserGroups(userGroups, groupOverrides)
+	if err != nil {
+		return err
+	}
 	return publishUserPricing(userGroups, groupOverrides)
 }
 
