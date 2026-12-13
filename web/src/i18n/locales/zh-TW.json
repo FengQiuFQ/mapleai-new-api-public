@@ -1,4 +1,12 @@
 {
+  "Restore existing API key": "還原原有 API 金鑰",
+  "Restore this old key once. Its value and existing connections stay unchanged.": "為這把舊金鑰還原一次副本，金鑰和現有連線保持不變。",
+  "Saved API key": "已儲存的 API 金鑰",
+  "Password for the previously saved copy": "原加密副本的密碼",
+  "Use my saved API key instead": "使用已儲存的 API 金鑰",
+  "You can copy your keys again from the API keys page.": "之後仍可在 API 金鑰頁面直接複製。",
+  "Enter your saved API key to restore direct copying": "請輸入已儲存的 API 金鑰以還原直接複製",
+  "Sign in again to copy API keys": "請重新登入後複製 API 金鑰",
   "translation": {
     "360": "360",
     "1000": "1000",

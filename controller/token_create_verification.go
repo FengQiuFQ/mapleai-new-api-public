@@ -96,6 +96,17 @@ func RequireTokenCreateVerification(c *gin.Context, rawBody []byte) (*model.Toke
 	return RequireTokenIssuanceVerification(c, "create", nil, rawBody)
 }
 
+// The web console already has a live authenticated session. App issuance keeps
+// its independent proof-bound contract in RequireTokenCreateVerification.
+func requireConsoleTokenCreate(c *gin.Context, rawBody []byte) (*model.TokenCreateAuthorization, bool) {
+	if identity, ok := middleware.GetSessionAuthIdentity(c); ok && strings.TrimSpace(c.GetHeader("X-Security-Proof")) == "" {
+		if _, machine := model.ParseAccessTokenSessionID(identity.SessionID); !machine {
+			return &model.TokenCreateAuthorization{Identity: identity, ConsoleSession: true}, true
+		}
+	}
+	return RequireTokenCreateVerification(c, rawBody)
+}
+
 // RequireTokenIssuanceVerification shares exactly the same preference policy
 // with single/batch rotation. Secret-envelope read/seal still has its own scope.
 func RequireTokenIssuanceVerification(c *gin.Context, action string, ids []int, rawBody []byte, credentialVersions ...int64) (*model.TokenCreateAuthorization, bool) {

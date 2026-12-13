@@ -107,6 +107,9 @@ func openTokenControllerTestDB(t *testing.T) *gorm.DB {
 
 func migrateTokenControllerTestDB(t *testing.T, db *gorm.DB) {
 	t.Helper()
+	if err := common.ConfigureAuthDataKey("1919191919191919191919191919191919191919191919191919191919191919"); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := db.AutoMigrate(&model.Token{}, &model.TeamToken{}, &model.TokenSecret{}); err != nil {
 		t.Fatalf("failed to migrate token table: %v", err)

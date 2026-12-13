@@ -133,6 +133,7 @@ type TokenCreateAuthorization struct {
 	PreferenceVersion int64
 	Authorization     *AuthFlowAuthorization
 	Availability      TokenCreateVerificationAvailability
+	ConsoleSession    bool `json:"-"`
 }
 
 // WithTokenCreateVerification serializes preference updates, factor mutations
@@ -145,6 +146,12 @@ func WithTokenCreateVerification(ctx context.Context, authorization *TokenCreate
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := ValidateAuthSessionWithTx(tx, authorization.Identity); err != nil {
 			return err
+		}
+		if authorization.ConsoleSession {
+			if _, machine := ParseAccessTokenSessionID(authorization.Identity.SessionID); machine {
+				return ErrUserSessionInactive
+			}
+			return fn(tx)
 		}
 		preference, err := tokenCreatePreferenceTx(tx, authorization.Identity.UserID, authorization.Identity.SubsiteID)
 		if err != nil {

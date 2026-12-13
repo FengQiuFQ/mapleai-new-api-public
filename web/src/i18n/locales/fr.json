@@ -1,4 +1,12 @@
 {
+  "Restore existing API key": "Restaurer la clé API existante",
+  "Restore this old key once. Its value and existing connections stay unchanged.": "Restaurez cette ancienne clé une fois. Sa valeur et les connexions existantes restent inchangées.",
+  "Saved API key": "Clé API sauvegardée",
+  "Password for the previously saved copy": "Mot de passe de la copie sauvegardée",
+  "Use my saved API key instead": "Utiliser ma clé API sauvegardée",
+  "You can copy your keys again from the API keys page.": "Vous pourrez recopier vos clés depuis la page des clés API.",
+  "Enter your saved API key to restore direct copying": "Saisissez votre clé API sauvegardée pour rétablir la copie directe",
+  "Sign in again to copy API keys": "Reconnectez-vous pour copier les clés API",
   "translation": {
     "360": "360",
     "1000": "1000",

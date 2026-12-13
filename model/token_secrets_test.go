@@ -17,6 +17,7 @@ import (
 )
 
 func TestTokenCredentialDatabaseMatrix(t *testing.T) {
+	require.NoError(t, common.ConfigureAuthDataKey("1919191919191919191919191919191919191919191919191919191919191919"))
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			var driver gorm.Dialector

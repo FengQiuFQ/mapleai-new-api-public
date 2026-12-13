@@ -1,4 +1,12 @@
 {
+  "Restore existing API key": "Restore existing API key",
+  "Restore this old key once. Its value and existing connections stay unchanged.": "Restore this old key once. Its value and existing connections stay unchanged.",
+  "Saved API key": "Saved API key",
+  "Password for the previously saved copy": "Password for the previously saved copy",
+  "Use my saved API key instead": "Use my saved API key instead",
+  "You can copy your keys again from the API keys page.": "You can copy your keys again from the API keys page.",
+  "Enter your saved API key to restore direct copying": "Enter your saved API key to restore direct copying",
+  "Sign in again to copy API keys": "Sign in again to copy API keys",
   "translation": {
     "360": "360",
     "1000": "1000",

@@ -1,4 +1,12 @@
 {
+  "Restore existing API key": "Восстановить существующий API-ключ",
+  "Restore this old key once. Its value and existing connections stay unchanged.": "Восстановите копию старого ключа один раз. Ключ и текущие подключения не изменятся.",
+  "Saved API key": "Сохранённый API-ключ",
+  "Password for the previously saved copy": "Пароль ранее сохранённой копии",
+  "Use my saved API key instead": "Использовать сохранённый API-ключ",
+  "You can copy your keys again from the API keys page.": "Ключи можно повторно скопировать на странице API-ключей.",
+  "Enter your saved API key to restore direct copying": "Введите сохранённый API-ключ для восстановления прямого копирования",
+  "Sign in again to copy API keys": "Войдите снова, чтобы скопировать API-ключи",
   "translation": {
     "360": "360",
     "1000": "1000",

@@ -24,7 +24,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { Toaster } from 'sonner'
@@ -52,23 +52,6 @@ await testI18n.init({
 
 /** Value the fake gateway returns from the reveal endpoint. */
 export const REVEALED_KEY = 'fake-key-for-test-only'
-
-export async function claimExistingKey(user: {
-  click: (element: Element) => Promise<void>
-  type: (element: HTMLElement, text: string) => Promise<void>
-}) {
-  await user.click(
-    await screen.findByRole('button', { name: 'Claim existing key once' })
-  )
-  const dialog = within(
-    await screen.findByRole('dialog', { name: 'Security verification' })
-  )
-  await user.type(
-    dialog.getByLabelText('Password', { selector: 'input' }),
-    'fixture-password'
-  )
-  await user.click(dialog.getByRole('button', { name: 'Verify' }))
-}
 
 export function buildKey(overrides: Partial<ApiKey> = {}): ApiKey {
   return apiKeySchema.parse({
@@ -133,6 +116,9 @@ export async function renderKeysPage(options: KeysPageOptions = {}) {
   }
 
   const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (/^\/api\/token\/\d+\?view=models$/.test(url)) {
+      return { data: { success: true, data: ['claude-sonnet-4-6'] } }
+    }
     if (url === '/api/verify/methods') {
       return {
         data: {

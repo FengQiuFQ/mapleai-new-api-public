@@ -6,7 +6,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
@@ -179,17 +178,13 @@ function renderGuide(full = false, agentId = 'codex') {
 }
 
 async function verifyClaim() {
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Claim existing key once' })
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/token/7/key',
+      {},
+      expect.any(Object)
+    )
   )
-  const dialog = within(
-    await screen.findByRole('dialog', { name: 'Security verification' })
-  )
-  fireEvent.change(
-    await dialog.findByLabelText('Password', { selector: 'input' }),
-    { target: { value: 'fixture-password' } }
-  )
-  fireEvent.click(dialog.getByRole('button', { name: 'Verify' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 
@@ -329,6 +324,9 @@ test('copies Codex config without a credential, then requests it only for auth.j
 })
 
 test('cancelled credential actions do not copy placeholders or start an import', async () => {
+  vi.mocked(api.post).mockResolvedValue({
+    data: { success: false, code: 'TOKEN_KEY_RESTORE_REQUIRED' },
+  })
   const buildLink = vi.spyOn(agents, 'buildCcSwitchImportUrl')
   const copy = vi.spyOn(clipboard, 'copyToClipboard').mockResolvedValue(true)
   const user = userEvent.setup()
@@ -340,13 +338,13 @@ test('cancelled credential actions do not copy placeholders or start an import',
     screen.getByRole('button', { name: 'Import to CC Switch' }),
   ]) {
     await user.click(action)
-    await screen.findByRole('button', { name: 'Claim existing key once' })
+    await screen.findByLabelText('Saved API key')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   }
   expect(copy).not.toHaveBeenCalled()
   expect(buildLink).not.toHaveBeenCalled()
-  expect(api.post).not.toHaveBeenCalled()
+  expect(api.post).toHaveBeenCalledTimes(2)
   expect(fetch).not.toHaveBeenCalled()
   expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
     'gpt-allowed'
@@ -357,7 +355,7 @@ test.each([
   ['codex', 'Import to CC Switch'],
   ['cherry-studio', 'Import to Cherry Studio'],
 ])(
-  'builds a %s import only after the user requests it and verifies',
+  'directly builds a %s import after the explicit click without verification',
   async (id, label) => {
     const cc = vi
       .spyOn(agents, 'buildCcSwitchImportUrl')
@@ -402,7 +400,7 @@ test('switching away and back leaves the previous key masked', async () => {
     ).toBeEnabled()
   }
   await loadedModel()
-  expect(api.post).toHaveBeenCalledTimes(3)
+  expect(api.post).toHaveBeenCalledTimes(1)
   expect(fetch).not.toHaveBeenCalled()
 })
 
@@ -421,9 +419,8 @@ test('explicit reveal retains the selected model and never uses plaintext for di
   expect(fetch).not.toHaveBeenCalled()
   expect(api.post).toHaveBeenCalledWith(
     '/api/token/7/key',
-    '{}',
+    {},
     expect.objectContaining({
-      headers: expect.objectContaining({ 'X-Security-Proof': 'fixture-proof' }),
       singleUseAuthorization: true,
     })
   )

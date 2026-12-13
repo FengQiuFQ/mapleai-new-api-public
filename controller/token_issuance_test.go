@@ -71,7 +71,7 @@ func TestTokenIssuanceHTTPPreferenceProofBindsExactGrant(t *testing.T) {
 	require.NoError(t, err)
 	body := `{"name":"verified","request_id":"verified_one","expired_time":-1,"unlimited_quota":true}`
 	response := securityEnrollmentRequest(http.MethodPost, "/api/token/", body, "", identity, AddToken)
-	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	proof := issueSecurityEnrollmentProof(t, identity, service.TokenCreateOperation("create", nil, change.State.Version, []byte(body)), service.VerificationMethodPassword)
 	response = securityEnrollmentRequest(http.MethodPost, "/api/token/", body+" ", proof, identity, AddToken)
 	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())

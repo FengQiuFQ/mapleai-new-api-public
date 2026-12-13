@@ -40,6 +40,7 @@ import type {
   TokenSecretAction,
   TokenVerificationMode,
   TokenVerificationState,
+  TokenSecretEnvelope,
 } from './types'
 
 export interface PreparedTokenSecret {
@@ -308,11 +309,34 @@ export async function updateApiKeyStatus(
 }
 
 // Fetch the real (unmasked) key for a token by ID
+export interface TokenKeyResponse {
+  success: boolean
+  code?: string
+  message?: string
+  data?: { key?: string; envelope?: TokenSecretEnvelope | null }
+}
+
 export async function fetchTokenKey(
-  id: number
-): Promise<{ success: boolean; message?: string; data?: { key: string } }> {
-  const res = await api.post(`/api/token/${id}/key`)
-  return res.data
+  id: number,
+  key?: string,
+  signal?: AbortSignal
+): Promise<TokenKeyResponse> {
+  try {
+    const res = await api.post(`/api/token/${id}/key`, key ? { key } : {}, {
+      ...authRequestOptions,
+      signal,
+      singleUseAuthorization: true,
+    })
+    return res.data
+  } catch (error) {
+    if (
+      axios.isAxiosError<TokenKeyResponse>(error) &&
+      error.response?.data?.code === 'TOKEN_KEY_RESTORE_REQUIRED'
+    ) {
+      return error.response.data
+    }
+    throw error
+  }
 }
 
 // Batch fetch real (unmasked) keys for multiple tokens

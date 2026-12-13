@@ -27,6 +27,7 @@ type tokenCreateWitness struct {
 // A separate database/schema also isolates models with explicit TableName methods.
 func tokenCreateVerificationFixture(t *testing.T, dialect string) *gorm.DB {
 	t.Helper()
+	require.NoError(t, common.ConfigureAuthDataKey("1919191919191919191919191919191919191919191919191919191919191919"))
 	var driver gorm.Dialector
 	name := fmt.Sprintf("key_create_contract_%d", time.Now().UnixNano())
 	if dialect == "sqlite" {
