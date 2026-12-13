@@ -16,10 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { isReviewOnlyModel } from '@/lib/default-model'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { getApiKeyModels, getApiKeys } from '../api'
 import type { ApiKey } from '../types'
+
+export { isGuideTextModel } from '@/lib/default-model'
 
 /** The guide must include keys past the first management page. */
 export async function getGuideApiKeys(signal?: AbortSignal): Promise<ApiKey[]> {
@@ -38,16 +41,10 @@ export async function getGuideApiKeys(signal?: AbortSignal): Promise<ApiKey[]> {
   return [...new Map(keys.map((key) => [key.id, key])).values()]
 }
 
-/** Text setup must not preselect a task, image, embedding or audio-only model. */
-export function isGuideTextModel(model: string): boolean {
-  return !/(?:embedding|rerank|whisper|tts|dall-e|(^|[-_/.])(?:image|audio|speech|transcribe|sora|veo|flux|sdxl|stable-diffusion|midjourney)(?:[-_/.]|$))/i.test(
-    model
-  )
-}
-
 function isModelId(value: unknown): value is string {
   return (
     typeof value === 'string' &&
+    !isReviewOnlyModel(value) &&
     /^@?[\p{L}\p{N}][\p{L}\p{N}\p{M}._:/+@-]*$/u.test(value) &&
     new TextEncoder().encode(value).length <= 255
   )

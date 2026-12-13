@@ -122,6 +122,43 @@ describe('toProviderId', () => {
 describe('pickDefaultModel', () => {
   const claudeCode = requireAgent('claude-code')
 
+  it('imports the highest available GPT version instead of the review-only model', () => {
+    const codex = requireAgent('codex')
+    const available = [
+      'codex-auto-review',
+      'gpt-6.1-sol',
+      'gpt-6.2-sol',
+      'gpt-6.3-astra',
+    ]
+    const chosen = pickDefaultModel(codex, available)
+    expect(chosen).toBe('gpt-6.3-astra')
+    expect(
+      new URL(
+        buildCcSwitchImportUrl('codex', { ...ctx, model: chosen })
+      ).searchParams.get('model')
+    ).toBe('gpt-6.3-astra')
+    expect(pickDefaultModel(codex, available.slice(0, -1))).toBe('gpt-6.2-sol')
+  })
+
+  it('compares numeric versions and preserves the order of equal-version models', () => {
+    expect(
+      pickDefaultModel(requireAgent('codex'), [
+        'gpt-6.3-astra',
+        'openai/gpt-6.10-sol',
+        'gpt-6.10-astra',
+      ])
+    ).toBe('openai/gpt-6.10-sol')
+  })
+
+  it('keeps other agent families and returns no choice for a review-only catalogue', () => {
+    expect(
+      pickDefaultModel(claudeCode, ['gpt-6.3-astra', 'claude-sonnet-4-6'])
+    ).toBe('claude-sonnet-4-6')
+    expect(
+      pickDefaultModel(requireAgent('codex'), ['openai/codex-auto-review'])
+    ).toBe('')
+  })
+
   it('prefers a model from the agent family when one is available', () => {
     expect(
       pickDefaultModel(claudeCode, ['gpt-x', 'Claude-Sonnet-X', 'gemini-x'])

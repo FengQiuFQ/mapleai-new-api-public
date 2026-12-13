@@ -38,6 +38,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { isReviewOnlyModel } from '@/lib/default-model'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
@@ -118,15 +119,18 @@ export function usePlaygroundOptions({
   useEffect(() => {
     if (!modelsData) return
 
-    setModels(modelsData)
-    const fallback = getModelFallback(modelsData, currentModel)
+    const selectableModels = modelsData.filter(
+      (model) => !isReviewOnlyModel(model.value)
+    )
+    setModels(selectableModels)
+    const fallback = getModelFallback(selectableModels, currentModel)
 
     if (fallback) {
       updateConfig('model', fallback)
       return
     }
 
-    if (shouldClearModelForGroup(modelsData, currentModel)) {
+    if (shouldClearModelForGroup(selectableModels, currentModel)) {
       updateConfig('model', '')
     }
   }, [modelsData, currentModel, setModels, updateConfig])

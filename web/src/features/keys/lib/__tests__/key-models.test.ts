@@ -36,7 +36,14 @@ describe('key-scoped client configuration', () => {
     const fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        data: [{ id: 'gpt-5.4' }, { id: 'gpt-5.4' }, { id: '<script>' }, null],
+        data: [
+          { id: 'gpt-5.4' },
+          { id: 'gpt-5.4' },
+          { id: '<script>' },
+          { id: 'codex-auto-review' },
+          { id: 'openai/CODEX-AUTO-REVIEW' },
+          null,
+        ],
       }),
     })
     vi.stubGlobal('fetch', fetch)
@@ -93,6 +100,8 @@ describe('key-scoped client configuration', () => {
 
   it('excludes nontext defaults from coding-agent configuration', () => {
     for (const model of [
+      'codex-auto-review',
+      'openai/CODEX-AUTO-REVIEW',
       'gpt-image-1',
       'gpt-4o-mini-tts',
       'text-embedding-3-small',
@@ -102,7 +111,12 @@ describe('key-scoped client configuration', () => {
     ]) {
       expect(isGuideTextModel(model)).toBe(false)
     }
-    for (const model of ['claude-sonnet-4-6', 'gpt-5.4', 'gemini-2.5-flash']) {
+    for (const model of [
+      'claude-sonnet-4-6',
+      'gpt-5.4',
+      'gemini-2.5-flash',
+      'codex-auto-review-preview',
+    ]) {
       expect(isGuideTextModel(model)).toBe(true)
     }
   })
