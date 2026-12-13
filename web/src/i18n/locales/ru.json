@@ -1,12 +1,4 @@
 {
-  "Restore existing API key": "Восстановить существующий API-ключ",
-  "Restore this old key once. Its value and existing connections stay unchanged.": "Восстановите копию старого ключа один раз. Ключ и текущие подключения не изменятся.",
-  "Saved API key": "Сохранённый API-ключ",
-  "Password for the previously saved copy": "Пароль ранее сохранённой копии",
-  "Use my saved API key instead": "Использовать сохранённый API-ключ",
-  "You can copy your keys again from the API keys page.": "Ключи можно повторно скопировать на странице API-ключей.",
-  "Enter your saved API key to restore direct copying": "Введите сохранённый API-ключ для восстановления прямого копирования",
-  "Sign in again to copy API keys": "Войдите снова, чтобы скопировать API-ключи",
   "translation": {
     "360": "360",
     "1000": "1000",
@@ -3550,7 +3542,7 @@
     "footer.columns.related.links.oneApi": "Один API",
     "footer.columns.related.title": "Связанные проекты",
     "footer.defaultCopyright": "Все права защищены.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
+    "footer.newapi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
     "For a stronger password": "Чтобы сделать пароль надёжнее",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Для расширенных пользовательских каналов это действует только для маршрутов /v1/responses без преобразования протокола.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Для каналов, добавленных после 10 мая 2025 г., не нужно удалять \".\" из имён моделей при развёртывании",
@@ -9385,6 +9377,14 @@
     "Use {{site_name}} and {{site_domain}} for the current site branding.": "Используйте {{site_name}} и {{site_domain}} для названия и домена текущего сайта.",
     "Document not available": "Документ недоступен",
     "Choose another document or contact support.": "Выберите другой документ или обратитесь в поддержку.",
-    "Failed to load document": "Не удалось загрузить документ"
+    "Failed to load document": "Не удалось загрузить документ",
+    "Restore existing API key": "Восстановить существующий API-ключ",
+    "Restore this old key once. Its value and existing connections stay unchanged.": "Восстановите копию старого ключа один раз. Ключ и текущие подключения не изменятся.",
+    "Saved API key": "Сохранённый API-ключ",
+    "Password for the previously saved copy": "Пароль ранее сохранённой копии",
+    "Use my saved API key instead": "Использовать сохранённый API-ключ",
+    "You can copy your keys again from the API keys page.": "Ключи можно повторно скопировать на странице API-ключей.",
+    "Enter your saved API key to restore direct copying": "Введите сохранённый API-ключ для восстановления прямого копирования",
+    "Sign in again to copy API keys": "Войдите снова, чтобы скопировать API-ключи"
   }
 }

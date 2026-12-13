@@ -1,12 +1,4 @@
 {
-  "Restore existing API key": "既存の API キーを復元",
-  "Restore this old key once. Its value and existing connections stay unchanged.": "この古いキーのコピーを一度復元します。キーと既存の接続は変わりません。",
-  "Saved API key": "保存済みの API キー",
-  "Password for the previously saved copy": "以前保存したコピーのパスワード",
-  "Use my saved API key instead": "保存済みの API キーを使用",
-  "You can copy your keys again from the API keys page.": "API キーページからいつでも再度コピーできます。",
-  "Enter your saved API key to restore direct copying": "直接コピーを復元するには、保存済みの API キーを入力してください",
-  "Sign in again to copy API keys": "API キーをコピーするには再度ログインしてください",
   "translation": {
     "360": "360",
     "1000": "1000",
@@ -3550,7 +3542,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For a stronger password": "より強いパスワードにするには",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
@@ -9385,6 +9377,14 @@
     "Use {{site_name}} and {{site_domain}} for the current site branding.": "{{site_name}} と {{site_domain}} で現在のサイト名とドメインを表示できます。",
     "Document not available": "この文書は利用できません",
     "Choose another document or contact support.": "別の文書を選ぶか、サポートにお問い合わせください。",
-    "Failed to load document": "文書を読み込めませんでした"
+    "Failed to load document": "文書を読み込めませんでした",
+    "Restore existing API key": "既存の API キーを復元",
+    "Restore this old key once. Its value and existing connections stay unchanged.": "この古いキーのコピーを一度復元します。キーと既存の接続は変わりません。",
+    "Saved API key": "保存済みの API キー",
+    "Password for the previously saved copy": "以前保存したコピーのパスワード",
+    "Use my saved API key instead": "保存済みの API キーを使用",
+    "You can copy your keys again from the API keys page.": "API キーページからいつでも再度コピーできます。",
+    "Enter your saved API key to restore direct copying": "直接コピーを復元するには、保存済みの API キーを入力してください",
+    "Sign in again to copy API keys": "API キーをコピーするには再度ログインしてください"
   }
 }

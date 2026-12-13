@@ -1,12 +1,4 @@
 {
-  "Restore existing API key": "Khôi phục khóa API hiện có",
-  "Restore this old key once. Its value and existing connections stay unchanged.": "Khôi phục bản sao khóa cũ một lần. Giá trị khóa và các kết nối hiện có không thay đổi.",
-  "Saved API key": "Khóa API đã lưu",
-  "Password for the previously saved copy": "Mật khẩu của bản sao đã lưu",
-  "Use my saved API key instead": "Dùng khóa API đã lưu",
-  "You can copy your keys again from the API keys page.": "Bạn có thể sao chép lại khóa từ trang khóa API.",
-  "Enter your saved API key to restore direct copying": "Nhập khóa API đã lưu để khôi phục sao chép trực tiếp",
-  "Sign in again to copy API keys": "Đăng nhập lại để sao chép khóa API",
   "translation": {
     "360": "360",
     "1000": "1000",
@@ -3550,7 +3542,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For a stronger password": "Để mật khẩu mạnh hơn",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
@@ -9385,6 +9377,14 @@
     "Use {{site_name}} and {{site_domain}} for the current site branding.": "Dùng {{site_name}} và {{site_domain}} để hiển thị tên và tên miền của trang hiện tại.",
     "Document not available": "Tài liệu chưa có",
     "Choose another document or contact support.": "Chọn tài liệu khác hoặc liên hệ hỗ trợ.",
-    "Failed to load document": "Không tải được tài liệu"
+    "Failed to load document": "Không tải được tài liệu",
+    "Restore existing API key": "Khôi phục khóa API hiện có",
+    "Restore this old key once. Its value and existing connections stay unchanged.": "Khôi phục bản sao khóa cũ một lần. Giá trị khóa và các kết nối hiện có không thay đổi.",
+    "Saved API key": "Khóa API đã lưu",
+    "Password for the previously saved copy": "Mật khẩu của bản sao đã lưu",
+    "Use my saved API key instead": "Dùng khóa API đã lưu",
+    "You can copy your keys again from the API keys page.": "Bạn có thể sao chép lại khóa từ trang khóa API.",
+    "Enter your saved API key to restore direct copying": "Nhập khóa API đã lưu để khôi phục sao chép trực tiếp",
+    "Sign in again to copy API keys": "Đăng nhập lại để sao chép khóa API"
   }
 }

@@ -1,12 +1,4 @@
 {
-  "Restore existing API key": "Restaurer la clé API existante",
-  "Restore this old key once. Its value and existing connections stay unchanged.": "Restaurez cette ancienne clé une fois. Sa valeur et les connexions existantes restent inchangées.",
-  "Saved API key": "Clé API sauvegardée",
-  "Password for the previously saved copy": "Mot de passe de la copie sauvegardée",
-  "Use my saved API key instead": "Utiliser ma clé API sauvegardée",
-  "You can copy your keys again from the API keys page.": "Vous pourrez recopier vos clés depuis la page des clés API.",
-  "Enter your saved API key to restore direct copying": "Saisissez votre clé API sauvegardée pour rétablir la copie directe",
-  "Sign in again to copy API keys": "Reconnectez-vous pour copier les clés API",
   "translation": {
     "360": "360",
     "1000": "1000",
@@ -3550,7 +3542,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For a stronger password": "Pour un mot de passe plus robuste",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Pour les canaux personnalisés avancés, ceci ne s’applique qu’aux routes /v1/responses sans conversion de protocole.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
@@ -9385,6 +9377,14 @@
     "Use {{site_name}} and {{site_domain}} for the current site branding.": "Utilisez {{site_name}} et {{site_domain}} pour le nom et le domaine du site.",
     "Document not available": "Document indisponible",
     "Choose another document or contact support.": "Choisissez un autre document ou contactez le support.",
-    "Failed to load document": "Échec du chargement du document"
+    "Failed to load document": "Échec du chargement du document",
+    "Restore existing API key": "Restaurer la clé API existante",
+    "Restore this old key once. Its value and existing connections stay unchanged.": "Restaurez cette ancienne clé une fois. Sa valeur et les connexions existantes restent inchangées.",
+    "Saved API key": "Clé API sauvegardée",
+    "Password for the previously saved copy": "Mot de passe de la copie sauvegardée",
+    "Use my saved API key instead": "Utiliser ma clé API sauvegardée",
+    "You can copy your keys again from the API keys page.": "Vous pourrez recopier vos clés depuis la page des clés API.",
+    "Enter your saved API key to restore direct copying": "Saisissez votre clé API sauvegardée pour rétablir la copie directe",
+    "Sign in again to copy API keys": "Reconnectez-vous pour copier les clés API"
   }
 }

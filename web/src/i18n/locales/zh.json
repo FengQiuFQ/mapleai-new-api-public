@@ -1,12 +1,4 @@
 {
-  "Restore existing API key": "恢复原有 API 密钥",
-  "Restore this old key once. Its value and existing connections stay unchanged.": "为这把旧密钥恢复一次副本，密钥和已有连接保持不变。",
-  "Saved API key": "已保存的 API 密钥",
-  "Password for the previously saved copy": "原加密副本的密码",
-  "Use my saved API key instead": "使用已保存的 API 密钥",
-  "You can copy your keys again from the API keys page.": "以后仍可在 API 密钥页面直接复制。",
-  "Enter your saved API key to restore direct copying": "请输入已保存的 API 密钥以恢复直接复制",
-  "Sign in again to copy API keys": "请重新登录后复制 API 密钥",
   "translation": {
     "360": "360",
     "1000": "1000",
@@ -3550,7 +3542,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For a stronger password": "让密码更强",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
@@ -9385,6 +9377,14 @@
     "Use {{site_name}} and {{site_domain}} for the current site branding.": "可用 {{site_name}} 和 {{site_domain}} 自动显示当前站点名称与域名。",
     "Document not available": "该文件暂未提供",
     "Choose another document or contact support.": "请选择其他文件或联系客服。",
-    "Failed to load document": "文件加载失败"
+    "Failed to load document": "文件加载失败",
+    "Restore existing API key": "恢复原有 API 密钥",
+    "Restore this old key once. Its value and existing connections stay unchanged.": "为这把旧密钥恢复一次副本，密钥和已有连接保持不变。",
+    "Saved API key": "已保存的 API 密钥",
+    "Password for the previously saved copy": "原加密副本的密码",
+    "Use my saved API key instead": "使用已保存的 API 密钥",
+    "You can copy your keys again from the API keys page.": "以后仍可在 API 密钥页面直接复制。",
+    "Enter your saved API key to restore direct copying": "请输入已保存的 API 密钥以恢复直接复制",
+    "Sign in again to copy API keys": "请重新登录后复制 API 密钥"
   }
 }
