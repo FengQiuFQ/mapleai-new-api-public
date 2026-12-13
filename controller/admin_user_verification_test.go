@@ -211,6 +211,15 @@ func TestAdminUserRoutineEditsDoNotRequireProof(t *testing.T) {
 	assert.Equal(t, "Renamed", stored.DisplayName)
 	assert.True(t, common.ValidatePasswordAndHash("managed-password", stored.Password))
 
+	response = adminUserRequest(http.MethodPut, "/api/user/", fmt.Sprintf(`{"id":%d,"username":"managed-user","display_name":"Without group"}`, target.Id), "", identity, common.RoleAdminUser, nil, UpdateUser)
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+	require.True(t, result.Success, response.Body.String())
+	unchangedGroup, err := model.GetUserById(target.Id, false)
+	require.NoError(t, err)
+	assert.Equal(t, stored.Group, unchangedGroup.Group)
+	assert.Equal(t, stored.AuthVersion, unchangedGroup.AuthVersion)
+	assert.Equal(t, "Without group", unchangedGroup.DisplayName)
+
 	response = adminUserRequest(http.MethodPost, "/api/user/", `{"username":"new-member","password":"member-password-1","role":1}`, "", identity, common.RoleAdminUser, nil, CreateUser)
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 	require.True(t, result.Success, response.Body.String())

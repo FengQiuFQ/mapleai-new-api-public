@@ -788,6 +788,9 @@ func UpdateUser(c *gin.Context) {
 		}
 		updatedUser.Group = target
 	}
+	if !ratesOnly && updatedUser.Group == "" {
+		updatedUser.Group = originUser.Group
+	}
 	if !ratesOnly && updatedUser.Group != originUser.Group && !knownUserGroup(updatedUser.Group) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
