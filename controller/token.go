@@ -334,7 +334,7 @@ func GetTokenKey(c *gin.Context) {
 		raw, envelope, err = model.ReadTokenCopy(c.Request.Context(), identity, id, token.CredentialVersion, request.Key)
 	}
 	if errors.Is(err, model.ErrTokenCopyUnavailable) {
-		c.JSON(http.StatusConflict, gin.H{"success": false, "code": "TOKEN_KEY_RESTORE_REQUIRED", "message": err.Error(), "data": gin.H{"envelope": envelope}})
+		c.JSON(http.StatusConflict, gin.H{"success": false, "code": "TOKEN_KEY_COPY_UNAVAILABLE", "message": err.Error(), "data": gin.H{"envelope": envelope}})
 		return
 	}
 	if err != nil {

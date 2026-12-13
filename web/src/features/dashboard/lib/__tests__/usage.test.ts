@@ -51,6 +51,63 @@ function row(
 }
 
 describe('summarizeUsage', () => {
+  it('distinguishes missing token splits from measured zero and incomplete history', () => {
+    const measured = row('measured', NOON, 0, {
+      prompt_tokens: 0,
+      completion_tokens: 0,
+      token_split_count: 1,
+    })
+    expect(summarizeUsage([measured])).toMatchObject({
+      splitKnown: true,
+      input: 0,
+      output: 0,
+    })
+    expect(summarizeUsage([measured, row('legacy', NOON, 8)])).toMatchObject({
+      splitKnown: false,
+      tokens: 8,
+    })
+  })
+  it('keeps actual and standard spending distinct and totals measured input and output', () => {
+    expect(
+      summarizeUsage([
+        row('alpha', NOON, 14, {
+          quota: 30,
+          standard_quota: 200,
+          standard_count: 1,
+          token_split_count: 1,
+          prompt_tokens: 11,
+          completion_tokens: 3,
+        }),
+        row('alpha', NOON, 10, {
+          quota: 20,
+          standard_quota: 100,
+          standard_count: 1,
+          token_split_count: 1,
+          prompt_tokens: 6,
+          completion_tokens: 4,
+        }),
+      ])
+    ).toEqual({
+      quota: 50,
+      standardQuota: 300,
+      standardKnown: true,
+      splitKnown: true,
+      tokens: 24,
+      input: 17,
+      output: 7,
+      requests: 2,
+      cacheRead: 0,
+      cacheWrite: 0,
+    })
+  })
+
+  it('does not invent a standard total for history with missing pricing snapshots', () => {
+    expect(summarizeUsage([row('legacy', NOON, 14)])).toMatchObject({
+      quota: 28,
+      standardKnown: false,
+      splitKnown: false,
+    })
+  })
   it('adds up only the rows at or after the given start', () => {
     const items = [
       row('alpha', NOON - 2 * HOUR, 100),
@@ -60,6 +117,11 @@ describe('summarizeUsage', () => {
 
     expect(summarizeUsage(items, NOON)).toEqual({
       quota: 200,
+      standardQuota: 0,
+      standardKnown: false,
+      splitKnown: false,
+      input: 0,
+      output: 0,
       tokens: 100,
       requests: 2,
       cacheRead: 7,
@@ -70,6 +132,11 @@ describe('summarizeUsage', () => {
   it('returns zeros when there are no rows', () => {
     expect(summarizeUsage([])).toEqual({
       quota: 0,
+      standardQuota: 0,
+      standardKnown: true,
+      splitKnown: true,
+      input: 0,
+      output: 0,
       tokens: 0,
       requests: 0,
       cacheRead: 0,

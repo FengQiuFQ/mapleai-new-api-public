@@ -33,6 +33,11 @@ export interface QuotaDataItem {
   token_used?: number
   count?: number
   quota?: number
+  standard_quota?: number
+  standard_count?: number
+  prompt_tokens?: number
+  completion_tokens?: number
+  token_split_count?: number
 }
 
 export interface FlowQuotaDataItem {

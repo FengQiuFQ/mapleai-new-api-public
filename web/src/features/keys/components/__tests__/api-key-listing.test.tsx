@@ -326,7 +326,7 @@ it.each([true, false])(
 )
 
 it.each([false, true])(
-  'a historical hash-only key offers restoration without changing its value (mobile=%s)',
+  'a historical missing copy reports an error without asking for the key (mobile=%s)',
   async (mobile) => {
     const user = userEvent.setup()
     const { post } = await renderKeysPage({
@@ -336,17 +336,16 @@ it.each([false, true])(
       ],
     })
     const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    vi.spyOn(toast, 'error')
     post.mockResolvedValueOnce({
       data: { success: false, code: 'TOKEN_KEY_RESTORE_REQUIRED' },
     })
     await user.click(
       await screen.findByRole('button', { name: 'Copy API key' })
     )
-    const dialog = within(
-      await screen.findByRole('dialog', { name: 'Restore existing API key' })
-    )
-    expect(dialog.getByLabelText('Saved API key')).toBeVisible()
-    expect(dialog.queryByRole('button', { name: 'Rotate key' })).toBeNull()
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Saved API key')).not.toBeInTheDocument()
     expect(copy).not.toHaveBeenCalled()
     expect(post).toHaveBeenCalledTimes(1)
   }

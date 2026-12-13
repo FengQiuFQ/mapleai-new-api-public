@@ -10,8 +10,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { fetchTokenKey } from '../api'
 import { keyActorScope } from '../hooks/use-key-actor-scope'
-import type { ApiKey, ApiKeysDialogType, TokenSecretEnvelope } from '../types'
-import { ApiKeyRestoreDialog } from './api-key-restore-dialog'
+import type { ApiKey, ApiKeysDialogType } from '../types'
 import { ApiKeyValue } from './api-key-value'
 
 const KEY_MEMORY_TTL = 90_000
@@ -46,14 +45,6 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   const [failedKeyId, setFailedKeyId] = useState<number | null>(null)
   const [view, setView] = useState<{ id: number; name: string } | null>(null)
   const [created, setCreated] = useState<ApiKey[]>([])
-  const [restore, setRestore] = useState<{
-    id: number
-    envelope?: TokenSecretEnvelope | null
-  } | null>(null)
-  const pending = useRef<{
-    id: number
-    resolve: (key: string | null) => void
-  } | null>(null)
   const requests = useRef(
     new Map<
       number,
@@ -75,19 +66,12 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
     () => setRefreshTrigger((value) => value + 1),
     []
   )
-  const closeRestore = useCallback(() => {
-    pending.current?.resolve(null)
-    pending.current = null
-    setRestore(null)
-  }, [])
 
   useEffect(() => {
     mounted.current = true
     function clear() {
       activation.current++
       preview.current++
-      pending.current?.resolve(null)
-      pending.current = null
       for (const request of requests.current.values()) {
         request.controller.abort()
       }
@@ -104,7 +88,6 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         setFailedKeyId(null)
         setCreated([])
         setView(null)
-        setRestore(null)
         setCurrentRow(null)
         setOpen(null)
       }
@@ -151,7 +134,6 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       }
       const existing = requests.current.get(id)
       if (existing) return existing.promise
-      if (pending.current) return null
       const generation = activation.current
       const controller = new AbortController()
       setLoadingKeys((value) => ({ ...value, [id]: true }))
@@ -167,12 +149,16 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
             remember(id, response.data.key)
             return memory.current[id]
           }
-          if (response.code === 'TOKEN_KEY_RESTORE_REQUIRED') {
-            if (pending.current) return null
-            return await new Promise<string | null>((resolve) => {
-              pending.current = { id, resolve }
-              setRestore({ id, envelope: response.data?.envelope })
+          if (
+            response.code === 'TOKEN_KEY_COPY_UNAVAILABLE' ||
+            response.code === 'TOKEN_KEY_RESTORE_REQUIRED'
+          ) {
+            handleServerError({
+              message: t(
+                'This older key has no saved copy. Copying becomes available after its next API request.'
+              ),
             })
+            return null
           }
           handleServerError(response)
         } catch (error) {
@@ -198,40 +184,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       requests.current.set(id, { controller, promise })
       return promise
     },
-    [remember]
-  )
-
-  const restoreKey = useCallback(
-    async (id: number, key: string) => {
-      const request = pending.current
-      if (!request || request.id !== id) return
-      const generation = activation.current
-      const response = await fetchTokenKey(
-        request.id,
-        key,
-        requests.current.get(request.id)?.controller.signal
-      )
-      if (
-        !mounted.current ||
-        generation !== activation.current ||
-        pending.current !== request
-      ) {
-        return
-      }
-      if (
-        !response.success ||
-        !response.data?.key ||
-        response.data.key.includes('*')
-      ) {
-        handleServerError(response)
-        return
-      }
-      remember(request.id, response.data.key)
-      pending.current = null
-      setRestore(null)
-      request.resolve(memory.current[request.id])
-    },
-    [remember]
+    [remember, t]
   )
 
   const resolveRealKeysBatch = useCallback(
@@ -327,14 +280,6 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
-      {restore && (
-        <ApiKeyRestoreDialog
-          key={restore.id}
-          envelope={restore.envelope}
-          onRestore={(key) => restoreKey(restore.id, key)}
-          onClose={closeRestore}
-        />
-      )}
       <Dialog
         open={Boolean(view && resolvedKeys[view.id])}
         onOpenChange={(isOpen) => {
@@ -354,7 +299,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         )}
       </Dialog>
       <Dialog
-        open={created.length > 0 && !restore}
+        open={created.length > 0}
         onOpenChange={(isOpen) => {
           if (!isOpen) setCreated([])
         }}

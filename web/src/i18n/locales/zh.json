@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Actual": "实际",
+    "This older key has no saved copy. Copying becomes available after its next API request.": "这把旧密钥尚无可读取副本，下次使用它调用 API 后即可直接复制。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -331,7 +331,10 @@ export async function fetchTokenKey(
   } catch (error) {
     if (
       axios.isAxiosError<TokenKeyResponse>(error) &&
-      error.response?.data?.code === 'TOKEN_KEY_RESTORE_REQUIRED'
+      error.response &&
+      ['TOKEN_KEY_COPY_UNAVAILABLE', 'TOKEN_KEY_RESTORE_REQUIRED'].includes(
+        error.response?.data?.code ?? ''
+      )
     ) {
       return error.response.data
     }

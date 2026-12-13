@@ -440,6 +440,9 @@ func migrateDB() error {
 	if err := MigrateTokenCredentials(DB); err != nil {
 		return err
 	}
+	if err := MigrateDashboardUsageDetails(DB); err != nil {
+		return err
+	}
 	if err := MigratePaymentEventInbox(DB); err != nil {
 		return err
 	}

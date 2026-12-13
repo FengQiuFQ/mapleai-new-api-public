@@ -56,7 +56,7 @@ export function DashboardStatGrid(props: DashboardStatGridProps) {
                 {stat.value}
               </span>
             )}
-            <span className='text-muted-foreground mt-1 block min-h-4 truncate text-xs tabular-nums'>
+            <span className='text-muted-foreground mt-1 flex min-h-4 flex-wrap gap-x-3 gap-y-1 text-xs wrap-anywhere tabular-nums'>
               {stat.loading ? null : stat.hint}
             </span>
           </dd>

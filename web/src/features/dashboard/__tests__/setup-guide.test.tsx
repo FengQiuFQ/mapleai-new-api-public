@@ -34,6 +34,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Wallet } from 'lucide-react'
 import {
   afterAll,
   afterEach,
@@ -45,9 +46,11 @@ import {
   vi,
 } from 'vitest'
 
+import { actorScope } from '@/hooks/use-actor-scope'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { DashboardStatGrid } from '../components/home/stat-grid'
 import { OverviewDashboard } from '../components/overview/overview-dashboard'
 
 vi.mock('@visactor/react-vchart', () => ({ VChart: () => null }))
@@ -164,6 +167,129 @@ afterEach(() => {
 })
 
 describe('dashboard setup guide', () => {
+  it('wraps multi-part and long secondary hints, and hides them while loading', () => {
+    const stats = [
+      {
+        id: 'hint',
+        icon: Wallet,
+        label: 'Tokens',
+        value: '24',
+        hint: (
+          <>
+            <span>Input 17</span>
+            <span>{'Long hint '.repeat(30)}</span>
+          </>
+        ),
+      },
+    ]
+    const { rerender } = render(<DashboardStatGrid stats={stats} />)
+    const hint = screen.getByText('Input 17').parentElement
+    expect(hint).toHaveClass('flex-wrap', 'wrap-anywhere')
+    expect(hint).not.toHaveClass('truncate', 'whitespace-nowrap')
+    rerender(<DashboardStatGrid stats={[{ ...stats[0], loading: true }]} />)
+    expect(screen.queryByText('Input 17')).not.toBeInTheDocument()
+  })
+  it('shows actual and standard spending with input output and cache in the existing grid', async () => {
+    const get = vi.mocked(api.get).getMockImplementation()
+    if (!get) {
+      throw new Error('Missing API fixture')
+    }
+    vi.mocked(api.get).mockImplementation(async (...args) => {
+      if (args[0] === '/api/data/self') {
+        return {
+          data: {
+            success: true,
+            data: [
+              {
+                created_at: Math.floor(Date.now() / 1000),
+                quota: 500000,
+                standard_quota: 2000000,
+                standard_count: 2,
+                token_split_count: 2,
+                count: 2,
+                token_used: 24,
+                prompt_tokens: 17,
+                completion_tokens: 7,
+                cache_read_tokens: 3,
+              },
+            ],
+          },
+        }
+      }
+      return get(...args)
+    })
+    await renderOverview()
+    await waitFor(() =>
+      expect(screen.getByText('Balance').closest('div')).toHaveTextContent(
+        'Actual $1'
+      )
+    )
+    expect(screen.getAllByText(/Standard/)).toHaveLength(2)
+    expect(screen.getByText('Spent today').closest('div')).toHaveTextContent(
+      'Standard $4'
+    )
+    expect(screen.getByText('Tokens today').closest('div')).toHaveTextContent(
+      'Input 17Output 7Cache 3'
+    )
+  })
+  it('never flashes a guide while the completed account key inventory is loading', async () => {
+    account(1, 0, 1000, 7)
+    const get = vi.mocked(api.get).getMockImplementation()
+    if (!get) {
+      throw new Error('Missing API fixture')
+    }
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    vi.mocked(api.get).mockImplementation(async (...args) => {
+      if (String(args[0]).startsWith('/api/token/?')) {
+        await pending
+        return {
+          data: {
+            success: true,
+            data: { items: [{ id: 5, status: 1 }], total: 1 },
+          },
+        }
+      }
+      return get(...args)
+    })
+    await renderOverview()
+    expect(
+      screen.queryByRole('region', { name: 'Setup guide' })
+    ).not.toBeInTheDocument()
+    await act(async () => finish())
+    expect(
+      screen.queryByRole('region', { name: 'Setup guide' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not turn a failed key inventory request into an incomplete setup guide', async () => {
+    account(1, 0, 1000, 7)
+    const get = vi.mocked(api.get).getMockImplementation()
+    if (!get) {
+      throw new Error('Missing API fixture')
+    }
+    vi.mocked(api.get).mockImplementation(async (...args) => {
+      if (String(args[0]).startsWith('/api/token/?')) {
+        throw new Error('inventory offline')
+      }
+      return get(...args)
+    })
+    await renderOverview()
+    await waitFor(() =>
+      expect(
+        client.getQueryState([
+          'dashboard',
+          'api-keys',
+          actorScope(useAuthStore.getState().auth),
+        ])?.status
+      ).toBe('error')
+    )
+    expect(
+      screen.queryByRole('region', { name: 'Setup guide' })
+    ).not.toBeInTheDocument()
+  })
   it('restores the three real destinations and ignores the old global collapsed preference', async () => {
     localStorage.setItem('dashboard_overview_setup_guide_expanded', 'collapsed')
     await renderOverview()

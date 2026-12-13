@@ -46,26 +46,27 @@ func TestConsoleDirectKeyCreationAndCopy(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestConsoleKeyCopyRestoreDoesNotRotate(t *testing.T) {
+func TestConsoleHistoricalKeyCopyRecoversOnAuthenticationWithoutRotation(t *testing.T) {
 	_, identity := setupSecurityEnrollmentTest(t)
 	migrateTokenControllerTestDB(t, model.DB)
 	require.NoError(t, common.ConfigureAuthDataKey(strings.Repeat("19", 32)))
 	raw := "restore-fixture-original-key-value"
 	token := model.Token{UserId: identity.UserID, Key: raw, Name: "old", Status: 1, ExpiredTime: -1, UnlimitedQuota: true}
-	require.NoError(t, token.Insert())
+	require.NoError(t, model.PrepareTokenCredential(&token, raw))
+	require.NoError(t, model.DB.Create(&token).Error)
 	path := "/api/token/" + strconv.Itoa(token.Id) + "/key"
 	request := func(body string, actor service.AuthIdentity) string {
 		return securityEnrollmentRequest(http.MethodPost, path, body, "", actor, withAccessTokenID(GetTokenKey, token.Id)).Body.String()
 	}
-	require.Contains(t, request(`{}`, identity), "TOKEN_KEY_RESTORE_REQUIRED")
+	require.Contains(t, request(`{}`, identity), "TOKEN_KEY_COPY_UNAVAILABLE")
 	require.NotContains(t, request(`{"key":"wrong-key"}`, identity), raw)
 	other := identity
 	other.UserID++
 	require.NotContains(t, request(`{"key":"sk-`+raw+`"}`, other), raw)
-	require.Contains(t, request(`{"key":"sk-`+raw+`"}`, identity), raw)
-	require.Contains(t, request(`{}`, identity), raw)
 	current, err := model.GetTokenByKey(raw, false)
 	require.NoError(t, err)
+	require.Contains(t, request(`{}`, identity), raw)
+	require.Contains(t, request(`{}`, identity), raw)
 	require.EqualValues(t, 1, current.CredentialVersion)
 	wrongTenant := identity
 	wrongTenant.SubsiteID = 99

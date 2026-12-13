@@ -30,11 +30,7 @@ test.each([en, zh, tw, fr, ru, ja, vi])(
   'key actions use the active translation namespace',
   (locale) => {
     for (const key of [
-      'Restore existing API key',
-      'Restore this old key once. Its value and existing connections stay unchanged.',
-      'Saved API key',
-      'Password for the previously saved copy',
-      'Use my saved API key instead',
+      'This older key has no saved copy. Copying becomes available after its next API request.',
       'You can copy your keys again from the API keys page.',
     ] as const) {
       expect(locale.translation[key]).toBeTruthy()

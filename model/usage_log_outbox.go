@@ -39,7 +39,7 @@ type UsageLogOutbox struct {
 	Attempts      int
 	CreatedAt     int64
 	DeliveredAt   int64
-	QuotaDataID   int `gorm:"not null;default:0"`
+	QuotaDataID   int `gorm:"not null;default:0;index"`
 }
 
 func UsageLogOutboxMigrationModels() []any  { return []any{&UsageLogOutbox{}} }
