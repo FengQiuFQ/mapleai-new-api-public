@@ -16,11 +16,18 @@ def prepare(record):
 
     def unchanged(compose):
         result = json.loads(json.dumps(compose))
-        for key in ('environment', 'image', 'env_file'):
+        for key in ('environment', 'image', 'env_file', 'logging', 'command'):
             result['services']['new-api'].pop(key, None)
         return result
 
-    assert unchanged(config) == unchanged(target_config), 'Only the application image/environment may change.'
+    assert unchanged(config) == unchanged(target_config), 'Unrelated runtime configuration must remain unchanged.'
+    current_service = config['services']['new-api']
+    target_service = target_config['services']['new-api']
+    journal_logging = {'driver': 'journald', 'options': {'tag': 'mapleai-app'}}
+    if target_service.get('logging') != current_service.get('logging'):
+        assert target_service.get('logging') == journal_logging, 'Only the local journal logging migration is allowed.'
+    if target_service.get('command') != current_service.get('command'):
+        assert target_service.get('command') == ['--log-dir='] and target_service.get('logging') == journal_logging, 'Only disabling duplicate file output with journal logging is allowed.'
     previous = dict(item.split('=', 1) for item in old['Config']['Env'])
     service = target_config['services']['new-api']
     target = previous | {key: str(value) for key, value in service.get('environment', {}).items() if value is not None}
