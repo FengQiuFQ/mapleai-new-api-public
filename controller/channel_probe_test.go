@@ -60,6 +60,9 @@ func TestChannelProbeParentCancellationDoesNotDisableTheChannel(t *testing.T) {
 
 func TestChannelProbeAvailabilityUsesCatalogFallbackAndBoundsFailures(t *testing.T) {
 	user, _ := setupSecurityEnrollmentTest(t)
+	previousTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = previousTimeout })
 	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}))
 	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
 	oldRatios := ratio_setting.ModelRatio2JSONString()
