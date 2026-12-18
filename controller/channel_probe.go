@@ -270,8 +270,8 @@ func channelNeedsAvailabilityProbe(ctx context.Context, channel *model.Channel, 
 		return true, nil
 	}
 	for _, group := range model.ChannelProbeGroups(channel, model.ChannelProbeAvailability) {
-		requests, _, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, channel.SubsiteID, group, now, interval)
-		if err != nil || requests == 0 {
+		requests, successes, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, channel.SubsiteID, group, now, interval)
+		if err != nil || requests == 0 || successes == 0 {
 			return true, err
 		}
 	}

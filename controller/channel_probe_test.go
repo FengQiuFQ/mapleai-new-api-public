@@ -424,7 +424,7 @@ func TestChannelProbeUsesTrafficForBusyGroupsAndStillChecksIdleAndDisabledRoutes
 	require.NoError(t, model.UpsertGroupNotificationHealthMetric(ctx, &row))
 	needed, err = channelNeedsAvailabilityProbe(ctx, channel, now, 120)
 	require.NoError(t, err)
-	require.False(t, needed, "failed real traffic is evidence too; a probe must not replace it")
+	require.True(t, needed, "failures on one model must not suppress checks of healthy alternatives")
 	requests, successes, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, 0, channel.Group, now, 120)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, requests)
