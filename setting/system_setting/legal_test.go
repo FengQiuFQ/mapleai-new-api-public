@@ -27,10 +27,14 @@ func TestLegalDocumentCatalogHasBothLanguagesAndSafeResolution(t *testing.T) {
 		t.Fatal("all eight built-in documents must be available")
 	}
 	for _, id := range settings.EnabledDocuments() {
+		updatedAt := "2026-12-12"
+		if id == "supported-regions" {
+			updatedAt = "2026-12-18"
+		}
 		for _, language := range []string{"zh", "en"} {
 			t.Run(id+"/"+language, func(t *testing.T) {
 				document, ok := settings.Document(id, language)
-				if !ok || document.ID != id || document.Locale != language || !document.Builtin || document.UpdatedAt != "2026-12-12" {
+				if !ok || document.ID != id || document.Locale != language || !document.Builtin || document.UpdatedAt != updatedAt {
 					t.Fatalf("missing catalog document: %s/%s", id, language)
 				}
 				if !strings.Contains(document.Content, "@MapleAI_Dev") || !strings.Contains(document.Content, "## ") {
@@ -52,6 +56,24 @@ func TestLegalDocumentCatalogHasBothLanguagesAndSafeResolution(t *testing.T) {
 	}
 	if document, _ := settings.Document("terms", "fr"); document.Locale != "en" {
 		t.Fatal("non-Chinese locales must receive the English document")
+	}
+}
+
+func TestLegalSupportedRegionsExplicitlyListsExclusionsAndRejectedRequests(t *testing.T) {
+	settings := LegalSettings{DefaultDocumentsEnabled: true}
+	for language, required := range map[string][]string{
+		"zh": {"中国大陆", "中国香港", "中国澳门", "缅甸", "请求将被拒绝"},
+		"en": {"Mainland China", "Hong Kong", "Macao", "Myanmar", "will be rejected"},
+	} {
+		document, ok := settings.Document("supported-regions", language)
+		if !ok {
+			t.Fatalf("supported region policy is missing for %s", language)
+		}
+		for _, phrase := range required {
+			if !strings.Contains(document.Content, phrase) {
+				t.Errorf("%s policy is missing %q", language, phrase)
+			}
+		}
 	}
 }
 

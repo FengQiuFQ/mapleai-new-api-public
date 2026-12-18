@@ -74,6 +74,9 @@ func (s *LegalSettings) Document(id, language string) (LegalDocument, bool) {
 	document.Content = strings.TrimSpace(string(body))
 	document.Builtin = true
 	document.UpdatedAt = "2026-12-12"
+	if id == "supported-regions" {
+		document.UpdatedAt = "2026-12-18"
+	}
 	return document, true
 }
 
