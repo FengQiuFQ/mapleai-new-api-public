@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLegalDocumentsRequireOptInAndKeepConfiguredContent(t *testing.T) {
@@ -66,13 +68,9 @@ func TestLegalSupportedRegionsExplicitlyListsExclusionsAndRejectedRequests(t *te
 		"en": {"Mainland China", "Hong Kong", "Macao", "Myanmar", "will be rejected"},
 	} {
 		document, ok := settings.Document("supported-regions", language)
-		if !ok {
-			t.Fatalf("supported region policy is missing for %s", language)
-		}
+		require.True(t, ok, "supported region policy is missing for %s", language)
 		for _, phrase := range required {
-			if !strings.Contains(document.Content, phrase) {
-				t.Errorf("%s policy is missing %q", language, phrase)
-			}
+			assert.Contains(t, document.Content, phrase, "%s policy is missing %q", language, phrase)
 		}
 	}
 }
