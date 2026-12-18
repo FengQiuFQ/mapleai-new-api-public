@@ -270,8 +270,8 @@ func channelNeedsAvailabilityProbe(ctx context.Context, channel *model.Channel, 
 		return true, nil
 	}
 	for _, group := range model.ChannelProbeGroups(channel, model.ChannelProbeAvailability) {
-		requests, _, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, channel.SubsiteID, group, now, interval)
-		if err != nil || requests == 0 {
+		requests, successes, err := perfmetrics.QueryGroupNotificationTenantHealthWindow(ctx, channel.SubsiteID, group, now, interval)
+		if err != nil || requests == 0 || successes == 0 {
 			return true, err
 		}
 	}
@@ -292,8 +292,48 @@ func probeChannel(ctx context.Context, channel *model.Channel, userID int, endpo
 	attempt, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	started := time.Now()
-	result := testChannelWithProbe(attempt, channel, userID, run.ModelName, endpoint, textModel, &channelProbeRequest{Prompt: "Reply with only OK.", MaxTokens: 1024, RecoveryCycle: run.Slot / operation_setting.GetChannelProbeIntervalSeconds()})
+	candidates := model.ChannelAvailabilityProbeModels(channel)
+	if len(candidates) == 0 {
+		run.Status, run.Reason = "unsupported", "probe_not_supported"
+		return
+	}
+	// The healthy path still makes one request. After a model-specific failure,
+	// try bounded alternatives, rotating them between scheduled cycles.
+	if len(candidates) > 2 {
+		start := int(run.Slot / operation_setting.GetChannelProbeIntervalSeconds() % int64(len(candidates)-1))
+		alternatives := append(slices.Clone(candidates[1+start:]), candidates[1:1+start]...)
+		candidates = append([]string{candidates[0]}, alternatives...)
+	}
+	var result testResult
+	var lastAttemptStarted time.Time
+	for _, candidate := range candidates[:min(3, len(candidates))] {
+		if attempt.Err() != nil {
+			break
+		}
+		snapshot := *channel
+		snapshot.TestModel = &candidate
+		_, endpoint, textModel = channelProbeTarget(&snapshot, model.ChannelProbeAvailability)
+		run.ModelName = candidate
+		run.ProbeRequests++
+		modelCtx := attempt
+		modelCancel := func() {}
+		if len(candidates) > 1 {
+			modelCtx, modelCancel = context.WithTimeout(attempt, 45*time.Second/time.Duration(min(3, len(candidates))))
+		}
+		lastAttemptStarted = time.Now()
+		result = testChannelWithProbe(modelCtx, channel, userID, candidate, endpoint, textModel, &channelProbeRequest{Prompt: "Reply with only OK.", MaxTokens: 1024, RecoveryCycle: run.Slot / operation_setting.GetChannelProbeIntervalSeconds()})
+		modelCancel()
+		if result.localErr == nil && result.newAPIError == nil {
+			if answer, complete := channelProbeAnswer(result.response); !textModel || (complete && answer != "") {
+				break
+			}
+			result.newAPIError = types.NewErrorWithStatusCode(errors.New("incomplete probe response"), types.ErrorCodeBadResponseBody, 502)
+		}
+	}
 	run.LatencyMs, run.FirstTokenMs = time.Since(started).Milliseconds(), result.firstTokenMs
+	if result.localErr == nil && result.newAPIError == nil && !lastAttemptStarted.IsZero() {
+		run.LatencyMs = time.Since(lastAttemptStarted).Milliseconds()
+	}
 	parentCancelled := ctx.Err() != nil
 	if parentCancelled && (result.localErr != nil || result.newAPIError != nil) {
 		run.Status, run.Reason = "inconclusive", "probe_cancelled"
@@ -313,8 +353,10 @@ func probeChannel(ctx context.Context, channel *model.Channel, userID int, endpo
 			if result.localErr != nil && result.newAPIError == nil {
 				run.Status, run.Reason = "unsupported", "probe_not_supported"
 			}
-			if result.context != nil && result.newAPIError != nil && channel.Status == common.ChannelStatusEnabled && channel.GetAutoBan() && (service.ShouldDisableChannel(result.newAPIError) || run.Reason == "response_time_exceeded") {
-				processChannelError(result.context, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.GetAutoBan()), result.newAPIError, nil)
+			if run.ProbeRequests < len(candidates) {
+				run.Status, run.Reason = "inconclusive", "partial_model_failure"
+			} else if run.Reason == "probe_not_supported" {
+				run.Status = "unsupported"
 			}
 		}
 		if errors.Is(attempt.Err(), context.DeadlineExceeded) {

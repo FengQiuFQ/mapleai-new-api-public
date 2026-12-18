@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,6 +81,31 @@ var groupVisibilityMonitor = struct {
 	sync.Mutex
 	states map[string]groupVisibilityObservation
 }{states: map[string]groupVisibilityObservation{}}
+
+// Explicit administrator recovery clears only automatic discovery hiding.
+// A manual catalog hide, another tenant and unrelated routes remain intact.
+func ResetChannelGroupVisibility(channel *model.Channel) error {
+	groupVisibilityMonitor.Lock()
+	defer groupVisibilityMonitor.Unlock()
+	hidden := system_setting.GetAutomaticallyHiddenGroups()
+	changed := false
+	for group := range strings.SplitSeq(channel.Group, ",") {
+		key := groupVisibilityKey(channel.SubsiteID, strings.TrimSpace(group))
+		delete(groupVisibilityMonitor.states, key)
+		if hidden[key] {
+			delete(hidden, key)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	encoded, err := common.Marshal(hidden)
+	if err != nil {
+		return err
+	}
+	return model.UpdateOptionsBulk(map[string]string{"group_catalog.auto_hidden": string(encoded)})
+}
 
 // RefreshGroupVisibility reuses health counters and the existing task runner.
 // Only transitions are persisted, under their own option key, so administrator

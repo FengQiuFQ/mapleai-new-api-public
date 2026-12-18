@@ -189,8 +189,11 @@ func groupTenantAvailabilityEvidence(ctx context.Context, siteID int, group stri
 	if err != nil {
 		return "", 0, err
 	}
-	if active && requests == 0 {
-		return model.GroupProbeEvidence(ctx, siteID, group, now)
+	if active && (requests == 0 || successes == 0) {
+		state, observedAt, probeErr := model.GroupProbeEvidence(ctx, siteID, group, now)
+		if probeErr != nil || requests == 0 || state == "available" {
+			return state, observedAt, probeErr
+		}
 	}
 	if requests == 0 || (!active && requests < 5) {
 		return "unknown", now, nil

@@ -98,6 +98,9 @@ func ShouldDisableChannel(err *types.NewAPIError) bool {
 	if err == nil {
 		return false
 	}
+	if isModelScopedRelayError(err) {
+		return false
+	}
 	// Channel key and config errors fail for every request, so they disable.
 	// Errors new-api raised itself never do: the request may not have reached
 	// the upstream, and their message can carry client input that would
@@ -108,7 +111,8 @@ func ShouldDisableChannel(err *types.NewAPIError) bool {
 	case "local":
 		return false
 	}
-	if MapleClassifyRelayError(err).Code == MapleErrContentBlocked {
+	switch MapleClassifyRelayError(err).Code {
+	case MapleErrContentBlocked, MapleErrModelNotFound, MapleErrInvalidRequest:
 		return false
 	}
 	if types.IsSkipRetryError(err) {
@@ -121,6 +125,11 @@ func ShouldDisableChannel(err *types.NewAPIError) bool {
 	lowerMessage := strings.ToLower(err.Error())
 	search, _ := AcSearch(lowerMessage, operation_setting.AutomaticDisableKeywords, true)
 	return search
+}
+
+func isModelScopedRelayError(err *types.NewAPIError) bool {
+	return err != nil && RelayErrorSource(err) == "upstream" &&
+		mapleModelGonePattern.MatchString(mapleUpstreamTokens(err)+" "+err.Error())
 }
 
 func ShouldEnableChannel(newAPIError *types.NewAPIError, status int) bool {

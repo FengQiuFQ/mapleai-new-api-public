@@ -116,6 +116,10 @@ func TestCyberPolicyRejectionDoesNotDisableChannel(t *testing.T) {
 		assert.False(t, ShouldDisableChannel(apiErr), code)
 	}
 	assert.True(t, ShouldDisableChannel(types.WithOpenAIError(types.OpenAIError{Code: "invalid_api_key", Type: "authentication_error"}, http.StatusUnauthorized)))
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusServiceUnavailable} {
+		apiErr := upstreamError(t, status, `{"code":"model_not_found","message":"No available channel for this model"}`)
+		assert.False(t, ShouldDisableChannel(apiErr), status)
+	}
 }
 
 func TestCyberPolicyCountsSelectedRouteOnceAndRevokesAccount(t *testing.T) {

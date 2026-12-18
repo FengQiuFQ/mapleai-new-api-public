@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -177,16 +178,9 @@ func testChannelWithProbe(ctx context.Context, channel *model.Channel, testUserI
 
 	testModel = strings.TrimSpace(testModel)
 	if testModel == "" {
-		if channel.TestModel != nil && *channel.TestModel != "" {
-			testModel = strings.TrimSpace(*channel.TestModel)
-		} else {
-			models := channel.GetModels()
-			if len(models) > 0 {
-				testModel = strings.TrimSpace(models[0])
-			}
-			if testModel == "" {
-				testModel = "gpt-4o-mini"
-			}
+		testModel = model.ChannelProbeModel(channel, model.ChannelProbeAvailability)
+		if testModel == "" {
+			testModel = "gpt-4o-mini"
 		}
 	}
 
@@ -1051,6 +1045,26 @@ func TestChannel(c *gin.Context) {
 			"error_code": result.newAPIError.GetErrorCode(),
 		})
 		return
+	}
+	if channel.Status == common.ChannelStatusEnabled {
+		now := common.GetTimestamp()
+		name := strings.TrimSpace(testModel)
+		if name == "" {
+			name = model.ChannelProbeModel(channel, model.ChannelProbeAvailability)
+		}
+		if slices.Contains(channel.GetModels(), name) {
+			run, claimed, err := model.ClaimChannelProbe(requestCtx, channel, model.ChannelProbeAvailability, now, now, name)
+			if err == nil && claimed {
+				run.Status, run.FinishedAt, run.LatencyMs, run.FirstTokenMs, run.ProbeRequests = "available", now, milliseconds, result.firstTokenMs, 1
+				err = model.FinishChannelProbe(requestCtx, run)
+				if err == nil && run.Status == "available" {
+					err = service.ResetChannelGroupVisibility(channel)
+				}
+			}
+			if err != nil {
+				common.SysError(common.LogText("manual channel health update failed: %v", err))
+			}
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

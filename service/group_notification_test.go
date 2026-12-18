@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -455,8 +456,8 @@ func TestGroupNotificationHybridHealthPrefersTrafficAndFallsBackWhenIdle(t *test
 	require.NoError(t, model.UpsertGroupNotificationHealthMetric(ctx, &model.GroupNotificationHealthMetric{GroupName: channel.Group, MinuteTs: now - 60, SourceID: "hybrid-health-fixture", RequestCount: 1}))
 	state, observedAt, err = groupTenantAvailabilityEvidence(ctx, 0, channel.Group, now, 120)
 	require.NoError(t, err)
-	require.Equal(t, "unavailable", state, "a successful probe never overrides a failed real request")
-	require.EqualValues(t, now, observedAt)
+	require.Equal(t, "available", state, "a real successful probe establishes that the group is not entirely unavailable")
+	require.EqualValues(t, now-60, observedAt)
 	state, _, err = groupTenantAvailabilityEvidence(ctx, 9, channel.Group, now, 120)
 	require.NoError(t, err)
 	require.Equal(t, "available", state, "another tenant's failed traffic is excluded")
@@ -464,4 +465,22 @@ func TestGroupNotificationHybridHealthPrefersTrafficAndFallsBackWhenIdle(t *test
 	require.NoError(t, err)
 	require.Equal(t, "available", state, "idle groups resume using the latest fresh probe")
 	require.EqualValues(t, now-60, observedAt)
+}
+
+func TestGroupNotificationManualChannelRecoveryClearsOnlyItsAutomaticHide(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	previousOptions := common.OptionMap
+	common.OptionMap = make(map[string]string)
+	t.Cleanup(func() { common.OptionMap = previousOptions })
+	require.NoError(t, db.AutoMigrate(&model.Option{}, &model.SystemTask{}))
+	old := config.GlobalConfig.ExportAllConfigs()["group_catalog.auto_hidden"]
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.auto_hidden": old}))
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.auto_hidden": `{"0:recovered":true,"0:unrelated":true,"9:recovered":true}`}))
+	require.NoError(t, ResetChannelGroupVisibility(&model.Channel{Group: "recovered"}))
+	require.False(t, system_setting.IsGroupAutomaticallyHidden("0:recovered"))
+	require.True(t, system_setting.IsGroupAutomaticallyHidden("0:unrelated"))
+	require.True(t, system_setting.IsGroupAutomaticallyHidden("9:recovered"))
+	require.NoError(t, ResetChannelGroupVisibility(&model.Channel{Group: "recovered"}))
 }

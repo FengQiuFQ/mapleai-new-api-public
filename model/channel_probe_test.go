@@ -79,7 +79,7 @@ func TestChannelProbeDoesNotIdentifyGPTModelsForClaudeGroups(t *testing.T) {
 func TestChannelProbeRandomlySelectsOnlySupportedIdentificationCandidates(t *testing.T) {
 	configured := "gpt-stale-test-model"
 	channel := &Channel{Id: 3, Group: "default", Models: "gpt-6-sol,gpt-6.1-sol,gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-astra,gpt-6.1-sol,codex-auto-review,gpt-image-1", TestModel: &configured, Status: common.ChannelStatusEnabled}
-	require.Equal(t, configured, ChannelProbeModel(channel, ChannelProbeAvailability))
+	require.Equal(t, "gpt-6-sol", ChannelProbeModel(channel, ChannelProbeAvailability), "removed test models are not current channel health evidence")
 	allowed := []string{"gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-astra"}
 	require.Equal(t, allowed, channelIntelligenceProbeModels(channel))
 	require.Contains(t, allowed, ChannelProbeModel(channel, ChannelProbeIntelligence))
@@ -242,6 +242,16 @@ func TestChannelProbeDatabaseMatrix(t *testing.T) {
 			since, err := ChannelProbeFailureSince(ctx, &failed, 6601)
 			require.NoError(t, err)
 			require.EqualValues(t, 6000, since, "durable samples retain the full outage after a restart")
+			// An old single-model failure cannot disable a multi-model route.
+			failed.Models = "fixture-model,healthy-alternative"
+			require.NoError(t, db.Model(&failed).Update("models", failed.Models).Error)
+			require.NoError(t, db.Model(&ChannelProbeRun{}).Where("channel_id = ?", failed.Id).Update("fingerprint", ChannelProbeIdentity(&failed)).Error)
+			since, err = ChannelProbeFailureSince(ctx, &failed, 6601)
+			require.NoError(t, err)
+			require.Zero(t, since)
+			failed.Models = "fixture-model"
+			require.NoError(t, db.Model(&failed).Update("models", failed.Models).Error)
+			require.NoError(t, db.Model(&ChannelProbeRun{}).Where("channel_id = ?", failed.Id).Update("fingerprint", ChannelProbeIdentity(&failed)).Error)
 			require.NoError(t, db.Create(&Ability{ChannelId: failed.Id, Group: failed.Group, Model: failed.Models, Enabled: true}).Error)
 			cancelled, claimed, err := ClaimChannelProbe(ctx, &failed, ChannelProbeAvailability, 6660, 6660, failed.Models)
 			require.NoError(t, err)
