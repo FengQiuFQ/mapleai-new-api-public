@@ -1057,9 +1057,9 @@ func TestChannel(c *gin.Context) {
 			if err == nil && claimed {
 				run.Status, run.FinishedAt, run.LatencyMs, run.FirstTokenMs, run.ProbeRequests = "available", now, milliseconds, result.firstTokenMs, 1
 				err = model.FinishChannelProbe(requestCtx, run)
-			}
-			if err == nil {
-				err = service.ResetChannelGroupVisibility(channel)
+				if err == nil && run.Status == "available" {
+					err = service.ResetChannelGroupVisibility(channel)
+				}
 			}
 			if err != nil {
 				common.SysError(common.LogText("manual channel health update failed: %v", err))

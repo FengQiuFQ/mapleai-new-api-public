@@ -469,6 +469,9 @@ func TestGroupNotificationHybridHealthPrefersTrafficAndFallsBackWhenIdle(t *test
 
 func TestGroupNotificationManualChannelRecoveryClearsOnlyItsAutomaticHide(t *testing.T) {
 	db := setupChannelSelectAutoGroupsTest(t)
+	previousOptions := common.OptionMap
+	common.OptionMap = make(map[string]string)
+	t.Cleanup(func() { common.OptionMap = previousOptions })
 	require.NoError(t, db.AutoMigrate(&model.Option{}, &model.SystemTask{}))
 	old := config.GlobalConfig.ExportAllConfigs()["group_catalog.auto_hidden"]
 	t.Cleanup(func() {

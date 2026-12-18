@@ -1570,7 +1570,7 @@ func UpdateChannelStatus(c *gin.Context) {
 		return
 	}
 	changed := model.UpdateChannelStatus(id, "", req.Status, "manual operation")
-	if req.Status == common.ChannelStatusEnabled {
+	if req.Status == common.ChannelStatusEnabled && !model.HasChannelQualityPause(channel) {
 		service.MapleResetChannelCircuit(id)
 		if err := service.ResetChannelGroupVisibility(channel); err != nil {
 			common.ApiError(c, err)
@@ -1614,7 +1614,7 @@ func BatchUpdateChannelStatus(c *gin.Context) {
 				disabledIDs = append(disabledIDs, id)
 			}
 		}
-		if req.Status == common.ChannelStatusEnabled {
+		if req.Status == common.ChannelStatusEnabled && !model.HasChannelQualityPause(channel) {
 			service.MapleResetChannelCircuit(id)
 			if err := service.ResetChannelGroupVisibility(channel); err != nil {
 				common.ApiError(c, err)
