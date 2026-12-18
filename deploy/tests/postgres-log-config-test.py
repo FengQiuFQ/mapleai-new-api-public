@@ -35,9 +35,16 @@ class LoggingConfiguration(unittest.TestCase):
     def test_journal_migration_can_disable_duplicate_file_output(self):
         def migrate(service):
             service['logging'] = {'driver': 'journald', 'options': {'tag': 'mapleai-app'}}
-            service['command'] = []
+            service['command'] = ['--log-dir=']
         result = self.prepare(migrate)
         self.assertEqual(result['services']['new-api']['logging']['driver'], 'journald')
+
+    def test_empty_command_leaves_default_file_output_and_is_rejected(self):
+        def incomplete_migration(service):
+            service['logging'] = {'driver': 'journald', 'options': {'tag': 'mapleai-app'}}
+            service['command'] = []
+        with self.assertRaises(AssertionError):
+            self.prepare(incomplete_migration)
 
     def test_other_logging_sinks_are_rejected(self):
         with self.assertRaises(AssertionError):

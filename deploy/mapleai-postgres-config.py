@@ -27,7 +27,7 @@ def prepare(record):
     if target_service.get('logging') != current_service.get('logging'):
         assert target_service.get('logging') == journal_logging, 'Only the local journal logging migration is allowed.'
     if target_service.get('command') != current_service.get('command'):
-        assert target_service.get('command') == [] and target_service.get('logging') == journal_logging, 'Only disabling duplicate file output with journal logging is allowed.'
+        assert target_service.get('command') == ['--log-dir='] and target_service.get('logging') == journal_logging, 'Only disabling duplicate file output with journal logging is allowed.'
     previous = dict(item.split('=', 1) for item in old['Config']['Env'])
     service = target_config['services']['new-api']
     target = previous | {key: str(value) for key, value in service.get('environment', {}).items() if value is not None}
