@@ -1564,11 +1564,19 @@ func UpdateChannelStatus(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if _, err := model.GetMainChannelByID(id, false); err != nil {
+	channel, err := model.GetMainChannelByID(id, false)
+	if err != nil {
 		common.ApiErrorT(c, "Channel does not exist")
 		return
 	}
 	changed := model.UpdateChannelStatus(id, "", req.Status, "manual operation")
+	if req.Status == common.ChannelStatusEnabled {
+		service.MapleResetChannelCircuit(id)
+		if err := service.ResetChannelGroupVisibility(channel); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
 	if changed {
 		model.InitChannelCache()
 		if req.Status != common.ChannelStatusEnabled {
@@ -1596,13 +1604,21 @@ func BatchUpdateChannelStatus(c *gin.Context) {
 	changedCount := 0
 	var disabledIDs []int
 	for _, id := range req.Ids {
-		if _, err := model.GetMainChannelByID(id, false); err != nil {
+		channel, err := model.GetMainChannelByID(id, false)
+		if err != nil {
 			continue
 		}
 		if model.UpdateChannelStatus(id, "", req.Status, "manual batch operation") {
 			changedCount++
 			if req.Status != common.ChannelStatusEnabled {
 				disabledIDs = append(disabledIDs, id)
+			}
+		}
+		if req.Status == common.ChannelStatusEnabled {
+			service.MapleResetChannelCircuit(id)
+			if err := service.ResetChannelGroupVisibility(channel); err != nil {
+				common.ApiError(c, err)
+				return
 			}
 		}
 	}

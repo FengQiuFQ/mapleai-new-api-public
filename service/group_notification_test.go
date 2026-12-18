@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -464,4 +465,19 @@ func TestGroupNotificationHybridHealthPrefersTrafficAndFallsBackWhenIdle(t *test
 	require.NoError(t, err)
 	require.Equal(t, "available", state, "idle groups resume using the latest fresh probe")
 	require.EqualValues(t, now-60, observedAt)
+}
+
+func TestGroupNotificationManualChannelRecoveryClearsOnlyItsAutomaticHide(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	require.NoError(t, db.AutoMigrate(&model.Option{}, &model.SystemTask{}))
+	old := config.GlobalConfig.ExportAllConfigs()["group_catalog.auto_hidden"]
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.auto_hidden": old}))
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_catalog.auto_hidden": `{"0:recovered":true,"0:unrelated":true,"9:recovered":true}`}))
+	require.NoError(t, ResetChannelGroupVisibility(&model.Channel{Group: "recovered"}))
+	require.False(t, system_setting.IsGroupAutomaticallyHidden("0:recovered"))
+	require.True(t, system_setting.IsGroupAutomaticallyHidden("0:unrelated"))
+	require.True(t, system_setting.IsGroupAutomaticallyHidden("9:recovered"))
+	require.NoError(t, ResetChannelGroupVisibility(&model.Channel{Group: "recovered"}))
 }

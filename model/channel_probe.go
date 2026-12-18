@@ -35,7 +35,8 @@ func ChannelIntelligenceProbeSlot(channel *Channel, now int64) int64 {
 	return now - (now+8*60*60)%interval
 }
 
-// Availability follows TestModel. Identification randomly selects a supported
+// Availability follows the configured catalog, preferring a current TestModel.
+// Identification randomly selects a supported
 // candidate at dispatch, once per aligned two-hour slot. A single detection
 // keeps the same model for every sample and never changes customer requests.
 func ChannelProbeModel(channel *Channel, kind string) string {
@@ -46,12 +47,25 @@ func ChannelProbeModel(channel *Channel, kind string) string {
 		}
 		return eligible[rand.IntN(len(eligible))]
 	}
-	for _, candidate := range append([]string{pointerValue(channel.TestModel)}, channel.GetModels()...) {
-		if name := strings.TrimSpace(candidate); name != "" {
-			return name
-		}
+	if candidates := ChannelAvailabilityProbeModels(channel); len(candidates) > 0 {
+		return candidates[0]
 	}
 	return ""
+}
+
+// Availability probes must stay inside the current routing catalog. A saved
+// test model can outlive a channel edit and is not evidence that the route is down.
+func ChannelAvailabilityProbeModels(channel *Channel) []string {
+	models := make([]string, 0)
+	for _, candidate := range channel.GetModels() {
+		if name := strings.TrimSpace(candidate); name != "" && !slices.Contains(models, name) {
+			models = append(models, name)
+		}
+	}
+	if preferred := strings.TrimSpace(pointerValue(channel.TestModel)); slices.Contains(models, preferred) {
+		models = append([]string{preferred}, slices.Delete(slices.Clone(models), slices.Index(models, preferred), slices.Index(models, preferred)+1)...)
+	}
+	return models
 }
 
 func channelIntelligenceProbeModels(channel *Channel) []string {
@@ -205,6 +219,7 @@ func FinishChannelProbe(ctx context.Context, run *ChannelProbeRun) error {
 		}
 		result := tx.Model(&ChannelProbeRun{}).Where("id = ? AND status = ?", run.ID, "running").Updates(map[string]any{
 			"status": run.Status, "reason": run.Reason, "finished_at": run.FinishedAt,
+			"model_name": run.ModelName,
 			"latency_ms": run.LatencyMs, "first_token_ms": run.FirstTokenMs,
 			"public_model_name": run.PublicModelName, "detection_method": run.DetectionMethod,
 			"candidate_model": run.CandidateModel, "confidence": run.Confidence, "low_confidence": run.LowConfidence,
@@ -293,25 +308,37 @@ func GroupProbeAvailability(ctx context.Context, siteID int, group string, now i
 func ChannelProbeFailureSince(ctx context.Context, channel *Channel, now int64) (int64, error) {
 	gap := 2 * operation_setting.GetChannelProbeIntervalSeconds()
 	var runs []ChannelProbeRun
-	err := DB.WithContext(ctx).Select("started_at", "finished_at", "status").
+	err := DB.WithContext(ctx).Select("started_at", "finished_at", "status", "probe_requests").
 		Where("channel_id = ? AND kind = ? AND fingerprint = ?", channel.Id, ChannelProbeAvailability, ChannelProbeIdentity(channel)).
-		Where("started_at >= ? AND started_at <= ? AND status <> ?", now-10*60-gap, now, "running").
+		Where("started_at >= ? AND started_at <= ? AND status <> ?", max(now-10*60-gap, channelProbeManualRecoveryAt(channel)), now, "running").
 		Where("reason IS NULL OR reason <> ?", "probe_cancelled").
 		Order("started_at DESC, id DESC").Find(&runs).Error
 	if err != nil || len(runs) == 0 {
 		return 0, err
 	}
-	if runs[0].Status != "unavailable" || runs[0].FinishedAt < now-gap {
+	models := len(ChannelAvailabilityProbeModels(channel))
+	if runs[0].Status != "unavailable" || runs[0].FinishedAt < now-gap || (models > 1 && runs[0].ProbeRequests < models) {
 		return 0, nil
 	}
 	since := runs[0].StartedAt
 	for _, run := range runs[1:] {
-		if run.Status != "unavailable" || since-run.StartedAt > gap {
+		if run.Status != "unavailable" || since-run.StartedAt > gap || (models > 1 && run.ProbeRequests < models) {
 			break
 		}
 		since = run.StartedAt
 	}
 	return since, nil
+}
+
+func channelProbeManualRecoveryAt(channel *Channel) int64 {
+	var info struct {
+		Reason string `json:"status_reason"`
+		At     int64  `json:"status_time"`
+	}
+	if common.UnmarshalJsonStr(channel.OtherInfo, &info) == nil && strings.HasPrefix(info.Reason, "manual") {
+		return info.At
+	}
+	return 0
 }
 
 func GroupProbeEvidence(ctx context.Context, siteID int, group string, now int64) (string, int64, error) {
@@ -345,6 +372,9 @@ func GroupProbeEvidence(ctx context.Context, siteID int, group string, now int64
 	var availableAt, unavailableAt int64
 	for _, channel := range channels {
 		value := latest[channel.Id]
+		if value.StartedAt < channelProbeManualRecoveryAt(&channel) {
+			continue
+		}
 		if value.Status == "available" && channel.Status == common.ChannelStatusEnabled {
 			availableAt = max(availableAt, value.StartedAt)
 		}

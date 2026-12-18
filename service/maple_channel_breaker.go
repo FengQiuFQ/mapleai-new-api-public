@@ -250,7 +250,7 @@ func MapleChannelCircuitStates() map[int]string {
 // mapleBreakerRecordRelayError counts a failed attempt when it was the
 // channel's fault.
 func mapleBreakerRecordRelayError(channelID int, err *types.NewAPIError) {
-	if err == nil {
+	if err == nil || isModelScopedRelayError(err) {
 		return
 	}
 	if MapleIsChannelFault(err) {

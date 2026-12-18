@@ -58,6 +58,66 @@ func TestChannelProbeParentCancellationDoesNotDisableTheChannel(t *testing.T) {
 	require.Positive(t, run.FinishedAt)
 }
 
+func TestChannelProbeAvailabilityUsesCatalogFallbackAndBoundsFailures(t *testing.T) {
+	user, _ := setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}))
+	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	oldRatios := ratio_setting.ModelRatio2JSONString()
+	oldDisable, oldCache := common.AutomaticDisableChannelEnabled, common.MemoryCacheEnabled
+	common.AutomaticDisableChannelEnabled, common.MemoryCacheEnabled = true, false
+	t.Cleanup(func() {
+		common.AutomaticDisableChannelEnabled, common.MemoryCacheEnabled = oldDisable, oldCache
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(oldRatios))
+	})
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"gpt-4o-mini":0.1,"gpt-4o":0.1,"gpt-4":0.1,"gpt-3.5-turbo":0.1}`))
+	service.InitHttpClient()
+	for _, tc := range []struct {
+		name, models, healthy, test, wantStatus, wantModel string
+		requests                                           int
+	}{
+		{"stale test model", "gpt-4o-mini", "gpt-4o-mini", "removed-model", "available", "gpt-4o-mini", 1},
+		{"partial model failure", "gpt-4o-mini,gpt-4o", "gpt-4o", "gpt-4o-mini", "available", "gpt-4o", 2},
+		{"complete failure", "gpt-4o-mini,gpt-4o", "", "gpt-4o-mini", "unavailable", "gpt-4o", 2},
+		{"incomplete coverage", "gpt-4o-mini,gpt-4o,gpt-4,gpt-3.5-turbo", "", "gpt-4o-mini", "inconclusive", "", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := make(chan string, 4)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Model string `json:"model"`
+				}
+				if err := common.DecodeJson(r.Body, &body); err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				requests <- body.Model
+				if body.Model != tc.healthy {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					fmt.Fprint(w, `{"error":{"code":"model_not_found","message":"No available channel for this model"}}`)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"id\":\"probe\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"}}]}\n\ndata: {\"id\":\"probe\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\ndata: [DONE]\n\n")
+			}))
+			defer server.Close()
+			channel := &model.Channel{Type: constant.ChannelTypeOpenAI, Key: "fallback-fixture", BaseURL: &server.URL, Group: "default", Models: tc.models, TestModel: &tc.test, Status: common.ChannelStatusEnabled}
+			require.NoError(t, model.DB.Create(channel).Error)
+			run := &model.ChannelProbeRun{Kind: model.ChannelProbeAvailability, ModelName: tc.test}
+			probeChannel(context.Background(), channel, user.Id, string(constant.EndpointTypeOpenAI), true, run)
+			require.Equal(t, tc.wantStatus, run.Status, "reason=%s", run.Reason)
+			require.Equal(t, tc.requests, run.ProbeRequests)
+			require.Len(t, requests, tc.requests)
+			if tc.wantModel != "" {
+				require.Equal(t, tc.wantModel, run.ModelName)
+			}
+			var stored model.Channel
+			require.NoError(t, model.DB.First(&stored, channel.Id).Error)
+			require.Equal(t, common.ChannelStatusEnabled, stored.Status, "a bounded model check never immediately disables the route")
+		})
+	}
+}
+
 func TestChannelProbeSummaryUsesPartialRankingsWithoutInventingConfidence(t *testing.T) {
 	for _, tc := range []struct {
 		name, status, reason, candidate string
@@ -402,7 +462,7 @@ func TestChannelProbeUsesNativeProtocolAndConfiguredTestModel(t *testing.T) {
 		{constant.ChannelTypeOpenAI, "text-embedding-3-small", constant.EndpointTypeEmbeddings, false},
 		{constant.ChannelTypeOpenAI, "rerank-v3", constant.EndpointTypeJinaRerank, false},
 	} {
-		channel := &model.Channel{Type: tc.channelType, Models: "unused", TestModel: &tc.name}
+		channel := &model.Channel{Type: tc.channelType, Models: tc.name, TestModel: &tc.name}
 		name, endpoint, text := channelProbeTarget(channel, model.ChannelProbeAvailability)
 		require.Equal(t, tc.name, name)
 		require.Equal(t, string(tc.endpoint), endpoint)
