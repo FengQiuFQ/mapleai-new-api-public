@@ -550,14 +550,15 @@ export function SignUpForm({
           <div className='flex items-start gap-2'>
             <Checkbox
               id={regionsConsentId}
+              aria-labelledby={`${regionsConsentId}-label`}
               checked={agreedToRegions}
               onCheckedChange={(checked) =>
                 setAgreedToRegions(checked === true)
               }
               className='mt-0.5'
             />
-            <Label
-              htmlFor={regionsConsentId}
+            <p
+              id={`${regionsConsentId}-label`}
               className='text-muted-foreground inline min-w-0 flex-1 text-[13px] leading-5 font-normal'
             >
               <Trans
@@ -568,13 +569,12 @@ export function SignUpForm({
                       href='/legal/supported-regions'
                       target='_blank'
                       rel='noopener noreferrer'
-                      onClick={(event) => event.stopPropagation()}
                       className='text-foreground font-medium underline-offset-4 hover:underline'
                     />
                   ),
                 }}
               />
-            </Label>
+            </p>
           </div>
         </div>
 
