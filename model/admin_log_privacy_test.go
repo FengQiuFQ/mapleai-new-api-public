@@ -75,8 +75,8 @@ func TestAdminLogPrivacyDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.Model(&AuditLog{}).Count(&count).Error)
 			assert.Zero(t, count, "administrator audit events are not retained")
 
-			context, _ := gin.CreateTestContext(nil)
-			require.NoError(t, RecordAuditLog(context, AuditLog{
+			auditContext, _ := gin.CreateTestContext(nil)
+			require.NoError(t, RecordAuditLog(auditContext, AuditLog{
 				UserId: users[1].Id, Username: users[1].Username, ActorRole: common.RoleCommonUser,
 				Category: AuditCategoryLogin, Ip: "192.0.2.10", UserAgent: "private-agent",
 				Other: AuditOther{UserAgent: "private-agent"}, Success: true,
