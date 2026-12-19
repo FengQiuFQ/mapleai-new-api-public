@@ -82,6 +82,7 @@ type KeysPageOptions = {
       desc: string
       ratio: number | string
       original_ratio?: number
+      platform?: string
       inherited?: boolean
       free_fast_enabled?: boolean
       free_fast_start_time?: string

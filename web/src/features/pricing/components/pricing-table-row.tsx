@@ -22,7 +22,9 @@ import { useTranslation } from 'react-i18next'
 import { TableCell, TableRow } from '@/components/ui/table'
 import {
   formatRealMultiplier,
+  formatDisplayMultiplier,
   getRealMultiplier,
+  isUSDPriceModel,
 } from '@/features/home/lib/real-multiplier'
 import { toIntlLocale } from '@/i18n/languages'
 import { cn } from '@/lib/utils'
@@ -111,7 +113,11 @@ export const PricingTableRow = memo(function PricingTableRow(
     now: billingTime === undefined ? undefined : new Date(billingTime),
   }
   const paid = getTokenPrices(props.model, priceOptions)
-  const list = getTokenPrices(listModel, priceOptions)
+  const listOptions = {
+    ...priceOptions,
+    officialUSD: isUSDPriceModel(props.model),
+  }
+  const list = getTokenPrices(listModel, listOptions)
   const multiplier = getDisplayGroupRatio(
     props.model,
     props.options.selectedGroup
@@ -159,7 +165,7 @@ export const PricingTableRow = memo(function PricingTableRow(
         >
           <ModelPriceCell
             model={listModel}
-            options={props.options}
+            options={listOptions}
             showExpression={false}
           />
         </TableCell>
@@ -171,7 +177,11 @@ export const PricingTableRow = memo(function PricingTableRow(
           getPricingColumnClassName('multiplier', 'cell')
         )}
       >
-        {multiplier}x
+        {formatDisplayMultiplier(
+          props.model,
+          multiplier,
+          toIntlLocale(i18n.resolvedLanguage || i18n.language)
+        )}
       </TableCell>
       {props.options.priceRate === 1 && (
         <TableCell

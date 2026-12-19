@@ -20,18 +20,27 @@ import { useTranslation } from 'react-i18next'
 
 import { GroupFreeFastBadge } from '@/components/fast-badge'
 import { GroupMultiplierBadge } from '@/components/group-badge'
+import {
+  getDisplayMultiplier,
+  formatDisplayMultiplier,
+} from '@/features/home/lib/real-multiplier'
+import { toIntlLocale } from '@/i18n/languages'
 import type { FreeFastSchedule } from '@/lib/free-fast'
 import { translateServerText } from '@/lib/server-error-message'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 export interface GroupCardProps extends FreeFastSchedule {
   group: string
   ratio: number
+  platform?: string
   /** English source text from the server, or the administrator's own words. */
   description?: string
 }
 
 export function GroupCard(props: GroupCardProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  useSystemConfigStore((state) => state.config.currency)
+  const provider = { vendor_name: props.platform }
 
   return (
     <section
@@ -39,7 +48,14 @@ export function GroupCard(props: GroupCardProps) {
       className='bg-card flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-3'
     >
       <h2 className='text-sm font-semibold'>{props.group}</h2>
-      <GroupMultiplierBadge ratio={props.ratio} />
+      <GroupMultiplierBadge
+        ratio={getDisplayMultiplier(provider, props.ratio)}
+        label={formatDisplayMultiplier(
+          provider,
+          props.ratio,
+          toIntlLocale(i18n.resolvedLanguage || i18n.language)
+        )}
+      />
       <GroupFreeFastBadge {...props} />
       {props.description && (
         <p className='text-muted-foreground min-w-0 text-sm'>

@@ -219,6 +219,7 @@ export function ApiKeyGroupCombobox(props: ApiKeyGroupComboboxProps) {
             </span>
             <span className='shrink-0 self-start pt-0.5'>
               <GroupRatioBadge
+                platform={selectedOption?.platform}
                 ratio={selectedOption?.ratio}
                 originalRatio={selectedOption?.originalRatio}
                 isAuto={isAutoSelected}
@@ -320,6 +321,7 @@ export function ApiKeyGroupCombobox(props: ApiKeyGroupComboboxProps) {
                           )}
                         </span>
                         <GroupRatioBadge
+                          platform={option.platform}
                           ratio={option.ratio}
                           originalRatio={option.originalRatio}
                           isAuto={isAutoOption}

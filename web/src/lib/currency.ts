@@ -78,6 +78,8 @@ For commercial licensing, please contact support@quantumnous.com
  * 4. **Billing displays**: Use formatBillingCurrencyFromUSD() to avoid token display
  * 5. **Effective exchange rate**: When quotaDisplayType is 'USD', use rate of 1 regardless of config
  */
+import i18next from 'i18next'
+
 import {
   useSystemConfigStore,
   DEFAULT_CURRENCY_CONFIG,
@@ -86,6 +88,8 @@ import {
 } from '@/stores/system-config-store'
 
 export interface CurrencyFormatOptions {
+  /** Official USD reference prices are not denominated in site credits. */
+  officialUSD?: boolean
   /** Fraction digits to use when |value| >= 1 */
   digitsLarge?: number
   /** Fraction digits to use when |value| < 1 */
@@ -131,6 +135,7 @@ type DisplayMeta =
     }
 
 const DEFAULT_FORMAT_OPTIONS: ResolvedCurrencyFormatOptions = {
+  officialUSD: false,
   digitsLarge: 2,
   digitsSmall: 4,
   abbreviate: true,
@@ -184,7 +189,17 @@ function getConfig(): CurrencyConfig {
   }
 }
 
-function getDisplayMeta(config: CurrencyConfig): DisplayMeta {
+export const SITE_CREDITS_PER_USD = 6.8
+
+export function isEnglishUSDDisplay(): boolean {
+  const language = i18next.resolvedLanguage || i18next.language || ''
+  return (
+    getConfig().englishUsdDisplayEnabled === true &&
+    /^en(?:[-_]|$)/i.test(language)
+  )
+}
+
+function getConfiguredDisplayMeta(config: CurrencyConfig): DisplayMeta {
   switch (config.quotaDisplayType) {
     case 'CNY':
       return {
@@ -215,7 +230,30 @@ function getDisplayMeta(config: CurrencyConfig): DisplayMeta {
   }
 }
 
-function getBillingDisplayMeta(config: CurrencyConfig): DisplayMeta {
+function getDisplayMeta(config: CurrencyConfig): DisplayMeta {
+  if (isEnglishUSDDisplay()) {
+    return {
+      kind: 'currency',
+      symbol: '$',
+      currencyCode: 'USD',
+      exchangeRate: 1 / SITE_CREDITS_PER_USD,
+    }
+  }
+  return getConfiguredDisplayMeta(config)
+}
+
+function getBillingDisplayMeta(
+  config: CurrencyConfig,
+  officialUSD = false
+): DisplayMeta {
+  if (officialUSD && isEnglishUSDDisplay()) {
+    return {
+      kind: 'currency',
+      symbol: '$',
+      currencyCode: 'USD',
+      exchangeRate: 1,
+    }
+  }
   const meta = getDisplayMeta(config)
   if (meta.kind === 'tokens') {
     return {
@@ -233,6 +271,7 @@ function mergeOptions(
 ): ResolvedCurrencyFormatOptions {
   if (!options) return DEFAULT_FORMAT_OPTIONS
   return {
+    officialUSD: options.officialUSD ?? DEFAULT_FORMAT_OPTIONS.officialUSD,
     digitsLarge: options.digitsLarge ?? DEFAULT_FORMAT_OPTIONS.digitsLarge,
     digitsSmall: options.digitsSmall ?? DEFAULT_FORMAT_OPTIONS.digitsSmall,
     abbreviate: options.abbreviate ?? DEFAULT_FORMAT_OPTIONS.abbreviate,
@@ -475,7 +514,7 @@ export function formatBillingCurrencyFromUSD(
   if (amountUSD == null || Number.isNaN(amountUSD)) return '-'
 
   const { config } = getCurrencyDisplay()
-  const meta = getBillingDisplayMeta(config)
+  const meta = getBillingDisplayMeta(config, options?.officialUSD)
   const merged = mergeOptions(options)
   const value =
     meta.kind === 'currency' || meta.kind === 'custom'
@@ -549,6 +588,7 @@ export function getCurrencyLabel(): string {
   if (meta.kind === 'tokens') {
     return 'Tokens'
   }
+  if (meta.kind === 'currency') return meta.currencyCode
 
   switch (config.quotaDisplayType) {
     case 'CNY':
@@ -630,7 +670,11 @@ export function formatLocalCurrencyAmount(
   if (amount == null || Number.isNaN(amount)) return '-'
 
   const { config } = getCurrencyDisplay()
-  const meta = getBillingDisplayMeta(config)
+  const configured = getConfiguredDisplayMeta(config)
+  const meta: DisplayMeta =
+    configured.kind === 'tokens'
+      ? { kind: 'currency', symbol: '$', currencyCode: 'USD', exchangeRate: 1 }
+      : configured
   const merged = mergeOptions(options)
 
   return formatCurrencyValue(amount, merged, meta)

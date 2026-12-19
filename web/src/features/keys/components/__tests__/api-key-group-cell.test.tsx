@@ -18,8 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import { mapStatusDataToConfig } from '@/lib/status-query'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
   buildKey,
@@ -65,7 +69,50 @@ afterEach(async () => {
   toast.dismiss()
   disposeKeysPages()
   localStorage.clear()
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   await testI18n.changeLanguage('en')
+  await i18next.changeLanguage('en')
+})
+
+it('shows converted overseas rates in existing keys and their group menu while keeping route IDs', async () => {
+  useSystemConfigStore
+    .getState()
+    .setConfig(mapStatusDataToConfig({ english_usd_display_enabled: true }))
+  const { put } = await renderKeysPage({
+    status: { english_usd_display_enabled: true },
+    groups: {
+      default: {
+        desc: 'Overseas route',
+        ratio: 0.068,
+        original_ratio: 0.136,
+        platform: 'openai',
+      },
+      domestic: { desc: 'Domestic route', ratio: 0.3, platform: 'deepseek' },
+    },
+    keys: [buildKey()],
+  })
+  const row = within(await screen.findByRole('row', { name: /production/ }))
+  expect(await row.findByText('0.02x', { selector: 'del' })).toBeVisible()
+  expect(row.getByText('0.01x', { selector: 'strong' })).toBeVisible()
+  await userEvent
+    .setup()
+    .click(row.getByRole('button', { name: /Change group/ }))
+  const overseas = within(
+    await screen.findByRole('option', { name: /Overseas route/ })
+  )
+  expect(overseas.getByText('0.01x', { selector: 'strong' })).toBeVisible()
+  expect(
+    await screen.findByRole('option', { name: /Domestic route/ })
+  ).toHaveTextContent('0.3x Multiplier')
+  await userEvent
+    .setup()
+    .click(screen.getByRole('option', { name: /Domestic route/ }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/token/',
+      expect.objectContaining({ id: 7, group: 'domestic' })
+    )
+  )
 })
 
 it.each([false, true])(

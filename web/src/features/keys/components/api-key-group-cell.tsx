@@ -24,9 +24,12 @@ import { toast } from 'sonner'
 import { GroupFreeFastBadge } from '@/components/fast-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { formatDisplayMultiplier } from '@/features/home/lib/real-multiplier'
+import { toIntlLocale } from '@/i18n/languages'
 import { GROUP_PLATFORM_INFO, getGroupPlatform } from '@/lib/group-provider'
 import { handleServerError } from '@/lib/handle-server-error'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { updateApiKey } from '../api'
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
@@ -55,7 +58,8 @@ type ApiKeyGroupCellProps = {
  * searchable list of the user's groups and moves the key in place.
  */
 export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  useSystemConfigStore((state) => state.config.currency)
   const apiKeys = useApiKeys()
   const [isSaving, setIsSaving] = useState(false)
   const descriptionId = useId()
@@ -82,7 +86,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
   if (!group) {
     ratioLabel = t('Inherited')
   } else if (typeof ratio === 'number') {
-    ratioLabel = `${ratio}x ${t('Multiplier')}`
+    ratioLabel = `${formatDisplayMultiplier({ vendor_name: price?.platform }, ratio, toIntlLocale(i18n.resolvedLanguage || i18n.language))} ${t('Multiplier')}`
   } else if (group === AUTO_GROUP && ratio) {
     ratioLabel = t('Auto')
   }
@@ -162,7 +166,11 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
         }
       />
       {discounted && (
-        <GroupRatioBadge ratio={ratio} originalRatio={originalRatio} />
+        <GroupRatioBadge
+          ratio={ratio}
+          originalRatio={originalRatio}
+          platform={price?.platform}
+        />
       )}
       {selectedOption && group !== AUTO_GROUP && (
         <GroupFreeFastBadge {...selectedOption} />

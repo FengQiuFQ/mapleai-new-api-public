@@ -17,13 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { PricingModel } from '@/features/pricing/types'
+import { isEnglishUSDDisplay, SITE_CREDITS_PER_USD } from '@/lib/currency'
 
 /**
  * Yuan per US dollar for comparing an official dollar price with what a yuan
  * top-up buys. The site's own exchange-rate setting stays at 1 because credit
  * is sold at par, so the reference rate lives here.
  */
-export const OFFICIAL_USD_CNY_RATE = 6.8
+export const OFFICIAL_USD_CNY_RATE = SITE_CREDITS_PER_USD
 
 /**
  * Vendors whose official API is priced in US dollars, matched in lower case
@@ -49,22 +50,42 @@ const USD_PRICED_VENDORS = new Set([
   'nvidia',
 ])
 
-/**
- * The multiplier against the official price once both are counted in yuan,
- * when credit is sold at par (¥1 buys $1). A dollar-priced model's list price
- * is its official dollar price, so its multiplier is divided by the exchange
- * rate; any other model lists its official yuan figure, so its multiplier
- * stands as it is.
- */
+export function isUSDPriceModel(
+  model: Pick<PricingModel, 'vendor_name' | 'vendor_icon'>
+): boolean {
+  const names = [model.vendor_name, model.vendor_icon?.split('.')[0]]
+  return names.some(
+    (name) => !!name && USD_PRICED_VENDORS.has(name.trim().toLowerCase())
+  )
+}
+
+export function getDisplayMultiplier(
+  model: Pick<PricingModel, 'vendor_name' | 'vendor_icon'>,
+  multiplier: number
+): number {
+  if (!isEnglishUSDDisplay() || !isUSDPriceModel(model)) return multiplier
+  return Number(getRealMultiplier(model, multiplier).toPrecision(6))
+}
+
+export function formatDisplayMultiplier(
+  model: Pick<PricingModel, 'vendor_name' | 'vendor_icon'>,
+  multiplier: number,
+  locale: Intl.LocalesArgument
+): string {
+  const display = getDisplayMultiplier(model, multiplier)
+  return display === multiplier
+    ? `${multiplier}x`
+    : formatRealMultiplier(display, locale)
+}
+
+/** Multiplier against the official price, with both prices in the same currency. */
 export function getRealMultiplier(
   model: Pick<PricingModel, 'vendor_name' | 'vendor_icon'>,
   multiplier: number
 ): number {
-  const names = [model.vendor_name, model.vendor_icon?.split('.')[0]]
-  const usdPriced = names.some(
-    (name) => !!name && USD_PRICED_VENDORS.has(name.trim().toLowerCase())
-  )
-  return usdPriced ? multiplier / OFFICIAL_USD_CNY_RATE : multiplier
+  return isUSDPriceModel(model)
+    ? multiplier / OFFICIAL_USD_CNY_RATE
+    : multiplier
 }
 
 /**

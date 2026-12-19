@@ -16,9 +16,45 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { describe, expect, it } from 'vitest'
+import i18next from 'i18next'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { formatRealMultiplier, getRealMultiplier } from '../lib/real-multiplier'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
+
+import {
+  formatRealMultiplier,
+  formatDisplayMultiplier,
+  getDisplayMultiplier,
+  getRealMultiplier,
+} from '../lib/real-multiplier'
+
+afterEach(async () => {
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
+  await i18next.changeLanguage('en')
+})
+
+it('converts only overseas display multipliers in the enabled English interface', async () => {
+  useSystemConfigStore.getState().setConfig({
+    currency: { ...DEFAULT_CURRENCY_CONFIG, englishUsdDisplayEnabled: true },
+  })
+  expect(getDisplayMultiplier({ vendor_name: 'OpenAI' }, 0.068)).toBeCloseTo(
+    0.01
+  )
+  expect(getDisplayMultiplier({ vendor_icon: 'Claude.Color' }, 0)).toBe(0)
+  expect(getDisplayMultiplier({ vendor_name: 'DeepSeek' }, 0.3)).toBe(0.3)
+  expect(getDisplayMultiplier({}, 0.3)).toBe(0.3)
+  expect(
+    formatDisplayMultiplier({ vendor_name: 'DeepSeek' }, 0.1234567, 'en')
+  ).toBe('0.1234567x')
+  await i18next.changeLanguage('zhCN')
+  expect(getDisplayMultiplier({ vendor_name: 'OpenAI' }, 0.068)).toBe(0.068)
+  expect(
+    formatDisplayMultiplier({ vendor_name: 'OpenAI' }, 0.1234567, 'zh-CN')
+  ).toBe('0.1234567x')
+})
 
 describe('getRealMultiplier', () => {
   it('divides a dollar-priced vendor’s multiplier by the exchange rate', () => {
