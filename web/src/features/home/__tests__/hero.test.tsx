@@ -28,6 +28,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { STATUS_QUERY_KEY, type StatusData } from '@/lib/status-query'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { MapleHero } from '../maple/hero'
 
@@ -43,6 +47,18 @@ beforeEach(() => {
 
 afterEach(() => {
   client.clear()
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
+})
+
+it('shows the actual USD equivalent rather than old at-par dollar credits in English', async () => {
+  useSystemConfigStore.getState().setConfig({
+    currency: { ...DEFAULT_CURRENCY_CONFIG, englishUsdDisplayEnabled: true },
+  })
+  await renderHero({ status: { price: 1 } })
+  expect(screen.getByText('¥6.8 = $1')).toBeVisible()
+  expect(
+    screen.queryByText('Top up at par: ¥1 buys $1 of credit.')
+  ).not.toBeInTheDocument()
 })
 
 async function renderHero(

@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
+import { isEnglishUSDDisplay, SITE_CREDITS_PER_USD } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -94,7 +95,7 @@ type DynamicPricingBreakdownProps = {
   usageSchema?: BillingUsageSchema
   taskPriceOptions?: Pick<
     DynamicPriceOptions,
-    'showRechargePrice' | 'priceRate' | 'usdExchangeRate'
+    'showRechargePrice' | 'priceRate' | 'usdExchangeRate' | 'officialUSD'
   >
   /**
    * Settlement usage facts from the consume log. Used to highlight the
@@ -301,8 +302,15 @@ export function DynamicPricingBreakdown({
   const { t, i18n } = useTranslation()
   const expr = billingExpr || ''
   const currency = useSystemConfigStore((s) => s.config.currency)
+  const englishUSDDisplay = isEnglishUSDDisplay()
 
   const { symbol, rate } = useMemo(() => {
+    if (englishUSDDisplay) {
+      return {
+        symbol: '$',
+        rate: taskPriceOptions?.officialUSD ? 1 : 1 / SITE_CREDITS_PER_USD,
+      }
+    }
     if (currency.quotaDisplayType === 'CNY') {
       return { symbol: '¥', rate: currency.usdExchangeRate || 7 }
     }
@@ -313,7 +321,7 @@ export function DynamicPricingBreakdown({
       }
     }
     return { symbol: '$', rate: 1 }
-  }, [currency])
+  }, [currency, taskPriceOptions?.officialUSD, englishUSDDisplay])
 
   const { tiers, ruleGroups } = useMemo(() => {
     const split = splitBillingExprAndRequestRules(expr)

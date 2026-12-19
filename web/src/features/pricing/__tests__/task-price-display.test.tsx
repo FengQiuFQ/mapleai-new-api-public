@@ -55,6 +55,32 @@ it('shows an explicit free request price alongside token prices with distinct un
   expect(screen.getAllByText('Price per request').length).toBeGreaterThan(0)
 })
 
+it('uses the same official USD reference in base prices and tier details while converting group charges', async () => {
+  useSystemConfigStore.getState().setConfig({
+    currency: { ...DEFAULT_CURRENCY_CONFIG, englishUsdDisplayEnabled: true },
+  })
+  renderModelDetails({
+    ...model,
+    vendor_name: 'OpenAI',
+    billing_usage_schema: undefined,
+    billing_expr: 'tier("standard", p * 6.8 + c * 13.6)',
+  })
+  const heading = screen.getByRole('heading', { name: 'Base Price' })
+  const base = heading.closest('section')
+  if (!base) throw new Error('Missing base pricing section')
+  expect(within(base).getByText('$6.8')).toBeVisible()
+  expect(within(base).getByText('$13.6')).toBeVisible()
+  expect(
+    screen.getAllByRole('cell', { name: '$6.8000' }).length
+  ).toBeGreaterThan(0)
+  expect(screen.getAllByText('0.294x').length).toBeGreaterThan(0)
+  expect(screen.getByRole('cell', { name: '$2' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: '$4' })).toBeVisible()
+  await act(() => i18next.changeLanguage('zhCN'))
+  expect(within(base).getByText('$6.8')).toBeVisible()
+  expect(screen.getAllByText('2x').length).toBeGreaterThan(0)
+})
+
 it('renders weekday and hour conditions as time windows instead of expression source', () => {
   const condition =
     'weekday("Asia/Shanghai") >= 1 && weekday("Asia/Shanghai") <= 5 && ((hour("Asia/Shanghai") >= 9 && hour("Asia/Shanghai") < 12) || (hour("Asia/Shanghai") >= 14 && hour("Asia/Shanghai") < 18))'
@@ -366,6 +392,7 @@ afterEach(async () => {
   clients.forEach((client) => client.clear())
   clients.length = 0
   vi.restoreAllMocks()
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   await i18next.changeLanguage('en')
 })
 

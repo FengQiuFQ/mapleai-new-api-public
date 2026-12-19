@@ -25,6 +25,11 @@ import { MapleLeaves, MapleWordmark } from '@/components/maple'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import {
+  formatCurrencyFromUSD,
+  isEnglishUSDDisplay,
+  SITE_CREDITS_PER_USD,
+} from '@/lib/currency'
 
 type MapleHeroProps = {
   isAuthenticated: boolean
@@ -153,7 +158,9 @@ export function MapleHero(props: MapleHeroProps) {
         </dl>
         {sellsAtPar && (
           <p className='landing-animate-fade-up text-muted-foreground mt-4 text-xs'>
-            {t('Top up at par: ¥1 buys $1 of credit.')}
+            {isEnglishUSDDisplay()
+              ? `¥${SITE_CREDITS_PER_USD} = ${formatCurrencyFromUSD(SITE_CREDITS_PER_USD)}`
+              : t('Top up at par: ¥1 buys $1 of credit.')}
           </p>
         )}
       </div>
