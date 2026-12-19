@@ -48,6 +48,7 @@ import {
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { formatDisplayMultiplier } from '@/features/home/lib/real-multiplier'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
 import {
   formatLatency,
@@ -56,6 +57,7 @@ import {
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
+import { toIntlLocale } from '@/i18n/languages'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -672,6 +674,8 @@ function PriceSection(props: {
       props.showRechargePrice,
       props.priceRate,
       props.usdExchangeRate,
+      i18n.language,
+      i18n.resolvedLanguage,
       billingTime,
       currency,
     ]
@@ -1093,6 +1097,7 @@ function ProviderGroupPricingSection(
   props: GroupPricingSectionProps & { hideTitle?: boolean }
 ) {
   const { t, i18n } = useTranslation()
+  useSystemConfigStore((state) => state.config.currency)
   const showRechargePrice = props.showRechargePrice ?? false
 
   const availableGroups = useMemo(
@@ -1286,7 +1291,11 @@ function ProviderGroupPricingSection(
                     size='sm'
                   />
                   <span className='text-muted-foreground font-mono text-xs'>
-                    {ratio}x
+                    {formatDisplayMultiplier(
+                      props.model,
+                      ratio,
+                      toIntlLocale(i18n.resolvedLanguage || i18n.language)
+                    )}
                   </span>
                 </div>
                 <StaticDataTable
@@ -1496,7 +1505,12 @@ function ProviderGroupPricingSection(
             header: t('Ratio'),
             className: thClass,
             cellClassName: 'text-muted-foreground py-2.5 font-mono',
-            cell: (group) => `${props.groupRatio[group] || 1}x`,
+            cell: (group) =>
+              formatDisplayMultiplier(
+                props.model,
+                props.groupRatio[group] || 1,
+                toIntlLocale(i18n.resolvedLanguage || i18n.language)
+              ),
           },
           ...(isTokenBased
             ? [

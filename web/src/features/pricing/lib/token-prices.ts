@@ -27,6 +27,7 @@ import { withBasePricing } from './plugin-pricing'
 import { formatPrice } from './price'
 
 export type TokenPriceOptions = {
+  officialUSD?: boolean
   tokenUnit: TokenUnit
   showRechargePrice: boolean
   priceRate: number
@@ -58,6 +59,7 @@ export function getTokenPrices(
 ): TokenPrices | null {
   const model = withBasePricing(listedModel)
   const dynamic = getDynamicPricingSummary(model, {
+    officialUSD: options.officialUSD,
     tokenUnit: options.tokenUnit,
     showRechargePrice: options.showRechargePrice,
     priceRate: options.priceRate,
@@ -107,7 +109,9 @@ export function getTokenPrices(
       options.showRechargePrice,
       options.priceRate,
       options.usdExchangeRate,
-      options.selectedGroup
+      options.selectedGroup,
+      true,
+      options.officialUSD
     )
   return {
     input: price('input'),

@@ -6,11 +6,32 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGetStatusExposesEnglishUSDDisplayPreference(t *testing.T) {
+	settings := operation_setting.GetGeneralSetting()
+	original := settings.EnglishUSDDisplayEnabled
+	t.Cleanup(func() { settings.EnglishUSDDisplayEnabled = original })
+	for _, enabled := range []bool{false, true} {
+		settings.EnglishUSDDisplayEnabled = enabled
+		response := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(response)
+		context.Request = httptest.NewRequest(http.MethodGet, "/api/status", nil)
+		GetStatus(context)
+		var payload struct {
+			Success bool           `json:"success"`
+			Data    map[string]any `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
+		require.True(t, payload.Success)
+		assert.Equal(t, enabled, payload.Data["english_usd_display_enabled"])
+	}
+}
 
 func TestGetStatusReturnsEffectiveOIDCDisplayName(t *testing.T) {
 	settings := system_setting.GetOIDCSettings()

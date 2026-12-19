@@ -21,6 +21,13 @@ import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
+
+import { GroupCard } from '../components/group-card'
+import { PricingFilterBar } from '../components/pricing-filter-bar'
 import { PricingTable } from '../components/pricing-table'
 import type { PricingModel } from '../types'
 
@@ -48,7 +55,83 @@ const models: PricingModel[] = [
 ]
 
 afterEach(async () => {
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   await i18next.changeLanguage('en')
+})
+
+it('keeps the selected group and filter multipliers aligned with English overseas prices', async () => {
+  useSystemConfigStore
+    .getState()
+    .setConfig({
+      currency: { ...DEFAULT_CURRENCY_CONFIG, englishUsdDisplayEnabled: true },
+    })
+  render(
+    <>
+      <GroupCard group='Overseas route' ratio={0.068} platform='openai' />
+      <PricingFilterBar
+        search=''
+        onSearchChange={vi.fn()}
+        group='all'
+        groups={['overseas', 'domestic']}
+        groupRatios={{ overseas: 0.068, domestic: 0.3 }}
+        groupInfo={{
+          overseas: { platform: 'openai' },
+          domestic: { platform: 'deepseek' },
+        }}
+        onGroupChange={vi.fn()}
+        sortBy='name'
+        onSortChange={vi.fn()}
+        tokenUnit='M'
+        onTokenUnitChange={vi.fn()}
+      />
+    </>
+  )
+  expect(
+    within(screen.getByRole('region', { name: 'Overseas route' })).getByText(
+      '0.01x'
+    )
+  ).toBeVisible()
+  await userEvent.setup().click(screen.getByRole('combobox', { name: 'Group' }))
+  expect(
+    await screen.findByRole('option', { name: /overseas/ })
+  ).toHaveTextContent('0.01x')
+  expect(screen.getByRole('option', { name: /domestic/ })).toHaveTextContent(
+    '0.3x'
+  )
+})
+
+it('converts English overseas paid prices and multipliers without converting the official USD price twice', async () => {
+  useSystemConfigStore.getState().setConfig({
+    currency: { ...DEFAULT_CURRENCY_CONFIG, englishUsdDisplayEnabled: true },
+  })
+  render(
+    <PricingTable
+      models={[models[0]]}
+      selectedGroup='standard'
+      priceRate={1}
+      emptyContent='No models available'
+      onModelClick={vi.fn()}
+    />
+  )
+  const row = screen.getByRole('row', { name: /overseas-model/ })
+  expect(row.querySelector('[data-column-id="paid_input"]')).toHaveTextContent(
+    '$0.02'
+  )
+  expect(row.querySelector('[data-column-id="list_input"]')).toHaveTextContent(
+    '$2'
+  )
+  expect(row.querySelector('[data-column-id="multiplier"]')).toHaveTextContent(
+    '0.01x'
+  )
+  expect(
+    row.querySelector('[data-column-id="real_multiplier"]')
+  ).toHaveTextContent('0.01x')
+  await act(async () => {
+    await i18next.changeLanguage('zhCN')
+  })
+  expect(row.querySelector('[data-column-id="multiplier"]')).toHaveTextContent(
+    '0.068x'
+  )
 })
 
 it('shows the home-page real multiplier beside each model without changing the configured multiplier', () => {

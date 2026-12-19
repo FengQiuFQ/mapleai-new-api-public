@@ -117,6 +117,7 @@ export function ModelSquare() {
             group={filters.groupFilter}
             groups={groups}
             groupRatios={pricing.groupRatio}
+            groupInfo={pricing.groupInfo}
             onGroupChange={filters.setGroupFilter}
             sortBy={filters.sortBy}
             onSortChange={filters.setSortBy}
@@ -139,6 +140,7 @@ export function ModelSquare() {
             <GroupCard
               group={selectedGroup}
               ratio={getConfiguredGroupRatio(pricing.groupRatio, selectedGroup)}
+              platform={pricing.groupInfo?.[selectedGroup]?.platform}
               description={pricing.usableGroup[selectedGroup]}
               free_fast_enabled={
                 pricing.groupInfo?.[selectedGroup]?.free_fast_enabled

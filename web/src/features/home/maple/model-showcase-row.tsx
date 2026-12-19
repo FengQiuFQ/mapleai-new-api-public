@@ -37,7 +37,12 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import { formatRealMultiplier, getRealMultiplier } from '../lib/real-multiplier'
+import {
+  formatRealMultiplier,
+  formatDisplayMultiplier,
+  getRealMultiplier,
+  isUSDPriceModel,
+} from '../lib/real-multiplier'
 
 type ModelShowcaseRowProps = {
   model: PricingModel
@@ -74,7 +79,10 @@ export const ModelShowcaseRow = memo(function ModelShowcaseRow(
     now: billingTime === undefined ? undefined : new Date(billingTime),
   }
   const paid = getTokenPrices(model, priceOptions)
-  const list = getTokenPrices(listModel, priceOptions)
+  const list = getTokenPrices(listModel, {
+    ...priceOptions,
+    officialUSD: isUSDPriceModel(model),
+  })
   const multiplier = getDisplayGroupRatio(model)
   const realMultiplier = getRealMultiplier(model, multiplier)
   // With the real multiplier shown, the exchange rate counts too: a
@@ -183,7 +191,11 @@ export const ModelShowcaseRow = memo(function ModelShowcaseRow(
                 : 'sm:pr-5'
             )}
           >
-            {multiplier}x
+            {formatDisplayMultiplier(
+              model,
+              multiplier,
+              toIntlLocale(i18n.resolvedLanguage || i18n.language)
+            )}
           </TableCell>
           {props.showRealMultiplier && (
             <TableCell

@@ -20,7 +20,13 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { GroupBadge, GroupMultiplierBadge } from '@/components/group-badge'
+import {
+  formatDisplayMultiplier,
+  getDisplayMultiplier,
+} from '@/features/home/lib/real-multiplier'
+import { toIntlLocale } from '@/i18n/languages'
 import { cn } from '@/lib/utils'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 export type GroupRatio = number | string | null | undefined
 
@@ -72,6 +78,7 @@ export function AutoGroupFrame(props: AutoGroupFrameProps) {
 }
 
 type GroupRatioBadgeProps = {
+  platform?: string
   isAuto?: boolean
   ratio: GroupRatio
   originalRatio?: number
@@ -79,7 +86,19 @@ type GroupRatioBadgeProps = {
 }
 
 export function GroupRatioBadge(props: GroupRatioBadgeProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  useSystemConfigStore((state) => state.config.currency)
+  const ratio =
+    typeof props.ratio === 'number'
+      ? getDisplayMultiplier({ vendor_name: props.platform }, props.ratio)
+      : undefined
+  const originalRatio =
+    typeof props.originalRatio === 'number'
+      ? getDisplayMultiplier(
+          { vendor_name: props.platform },
+          props.originalRatio
+        )
+      : undefined
 
   if (props.ratio === undefined || props.ratio === null || props.ratio === '') {
     return null
@@ -87,11 +106,11 @@ export function GroupRatioBadge(props: GroupRatioBadgeProps) {
 
   return (
     <GroupMultiplierBadge
-      originalRatio={props.isAuto ? undefined : props.originalRatio}
-      ratio={typeof props.ratio === 'number' ? props.ratio : undefined}
+      originalRatio={props.isAuto ? undefined : originalRatio}
+      ratio={ratio}
       label={
         typeof props.ratio === 'number'
-          ? `${props.ratio}x ${t('Multiplier')}`
+          ? `${formatDisplayMultiplier({ vendor_name: props.platform }, props.ratio, toIntlLocale(i18n.resolvedLanguage || i18n.language))} ${t('Multiplier')}`
           : t('Auto')
       }
       className={cn(

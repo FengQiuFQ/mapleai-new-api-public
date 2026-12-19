@@ -33,6 +33,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { formatDisplayMultiplier } from '@/features/home/lib/real-multiplier'
+import { toIntlLocale } from '@/i18n/languages'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { FILTER_ALL, getSortLabels } from '../constants'
 import { getConfiguredGroupRatio } from '../lib/model-helpers'
@@ -86,6 +89,7 @@ export interface PricingFilterBarProps {
   group: string
   groups: string[]
   groupRatios: Record<string, number>
+  groupInfo?: Record<string, { platform?: string }>
   onGroupChange: (value: string) => void
   sortBy: string
   onSortChange: (value: string) => void
@@ -97,7 +101,8 @@ export interface PricingFilterBarProps {
 }
 
 export function PricingFilterBar(props: PricingFilterBarProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  useSystemConfigStore((state) => state.config.currency)
   const onRechargePriceChange = props.onRechargePriceChange
 
   return (
@@ -135,7 +140,11 @@ export function PricingFilterBar(props: PricingFilterBarProps) {
             ...props.groups.map((group) => ({
               value: group,
               label: group,
-              hint: `${getConfiguredGroupRatio(props.groupRatios, group)}x`,
+              hint: formatDisplayMultiplier(
+                { vendor_name: props.groupInfo?.[group]?.platform },
+                getConfiguredGroupRatio(props.groupRatios, group),
+                toIntlLocale(i18n.resolvedLanguage || i18n.language)
+              ),
             })),
           ]}
         />
@@ -151,7 +160,9 @@ export function PricingFilterBar(props: PricingFilterBarProps) {
         <FilterSelect
           label={t('Token unit')}
           value={props.tokenUnit}
-          onChange={(value) => props.onTokenUnitChange(value === 'K' ? 'K' : 'M')}
+          onChange={(value) =>
+            props.onTokenUnitChange(value === 'K' ? 'K' : 'M')
+          }
           items={[
             { value: 'M', label: t('Per 1M tokens') },
             { value: 'K', label: t('Per 1K tokens') },

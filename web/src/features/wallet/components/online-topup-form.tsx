@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatCurrencyFromUSD, isEnglishUSDDisplay } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -153,7 +154,9 @@ export function OnlineTopupForm(props: OnlineTopupFormProps) {
                     >
                       <div className='flex w-full items-center justify-between gap-2'>
                         <div className='text-base font-semibold tabular-nums'>
-                          {formatNumber(pricing.displayValue)}
+                          {isEnglishUSDDisplay()
+                            ? formatCurrencyFromUSD(preset.value)
+                            : formatNumber(pricing.displayValue)}
                         </div>
                         {pricing.hasDiscount && (
                           <div className='text-foreground text-xs font-medium'>
@@ -191,6 +194,7 @@ export function OnlineTopupForm(props: OnlineTopupFormProps) {
             <div className='space-y-2.5'>
               <Label htmlFor='topup-amount' className={FIELD_LABEL_CLASS_NAME}>
                 {t('Custom Amount')}
+                {isEnglishUSDDisplay() && ` (${t('credit')})`}
               </Label>
               <Input
                 id='topup-amount'

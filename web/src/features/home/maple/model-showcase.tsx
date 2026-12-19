@@ -33,7 +33,7 @@ import { DEFAULT_TOKEN_UNIT, FILTER_ALL } from '@/features/pricing/constants'
 import { getDisplayGroupRatio } from '@/features/pricing/lib/model-helpers'
 import type { PricingModel, PricingVendor } from '@/features/pricing/types'
 import { toIntlLocale } from '@/i18n/languages'
-import { getCurrencyLabel } from '@/lib/currency'
+import { getCurrencyLabel, isEnglishUSDDisplay } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -112,7 +112,7 @@ export function MapleModelShowcase(props: MapleModelShowcaseProps) {
   let description = t(
     'Prices come live from the Model Square, per million tokens.'
   )
-  if (showRealMultiplier) {
+  if (showRealMultiplier && !isEnglishUSDDisplay()) {
     description = t(
       'Top up 1:1: ¥1 buys $1 of credit. What a {{name}} key pays sits beside the official price, and the last column is the real multiplier after the exchange rate.',
       { name: props.siteName }
@@ -230,7 +230,7 @@ export function MapleModelShowcase(props: MapleModelShowcaseProps) {
             ))}
           </TableBody>
         </Table>
-        {showRealMultiplier && (
+        {showRealMultiplier && !isEnglishUSDDisplay() && (
           <dl className='text-muted-foreground grid gap-x-10 gap-y-2 border-t px-4 py-3.5 text-xs leading-relaxed sm:px-5 md:grid-cols-2'>
             <div>
               <dt className='text-foreground font-medium'>

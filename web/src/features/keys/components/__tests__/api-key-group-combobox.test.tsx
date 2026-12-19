@@ -23,7 +23,10 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+import { mapStatusDataToConfig } from '@/lib/status-query'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 let shouldReduceMotion = false
 const reducedMotionMediaQuery = window.matchMedia('(prefers-reduced-motion)')
@@ -101,6 +104,39 @@ function getCommandItem(label: string): HTMLElement {
   }
   return item
 }
+
+afterEach(() => {
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
+})
+
+test('shows an English USD multiplier in new-key selection without changing the selected route', () => {
+  useSystemConfigStore
+    .getState()
+    .setConfig(mapStatusDataToConfig({ english_usd_display_enabled: true }))
+  const onValueChange = vi.fn()
+  render(
+    <I18nextProvider i18n={i18n}>
+      <ApiKeyGroupCombobox
+        options={[
+          {
+            value: 'stable-route',
+            label: 'Overseas access',
+            platform: 'openai',
+            ratio: 0.068,
+          },
+        ]}
+        value='stable-route'
+        onValueChange={onValueChange}
+      />
+    </I18nextProvider>
+  )
+  expect(getTrigger()).toHaveTextContent('0.01x Multiplier')
+  fireEvent.click(getTrigger())
+  const option = getCommandItem('Overseas access')
+  expect(option).toHaveTextContent('0.01x Multiplier')
+  fireEvent.click(option)
+  expect(onValueChange).toHaveBeenCalledWith('stable-route')
+})
 
 describe('API key group combobox Auto effect', () => {
   test('uses the compact table capsules in the selected group and dropdown options', () => {

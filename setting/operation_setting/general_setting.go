@@ -20,6 +20,7 @@ type GeneralSetting struct {
 	CustomCurrencySymbol string `json:"custom_currency_symbol"`
 	// 自定义货币与美元汇率（1 USD = X Custom）
 	CustomCurrencyExchangeRate float64 `json:"custom_currency_exchange_rate"`
+	EnglishUSDDisplayEnabled   bool    `json:"english_usd_display_enabled"`
 }
 
 // 默认配置

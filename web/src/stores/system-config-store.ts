@@ -24,6 +24,8 @@ import { DEFAULT_SYSTEM_NAME, DEFAULT_LOGO } from '@/lib/constants'
 export type CurrencyDisplayType = 'USD' | 'CNY' | 'TOKENS' | 'CUSTOM'
 
 export interface CurrencyConfig {
+  /** Display site credits as USD in the English interface, at 6.8 credits/USD. */
+  englishUsdDisplayEnabled?: boolean
   /** Whether to render quota values as currency instead of raw units */
   displayInCurrency: boolean
   /** Currency presentation strategy configured by the admin */
@@ -48,6 +50,7 @@ export interface SystemConfig {
 }
 
 export const DEFAULT_CURRENCY_CONFIG: CurrencyConfig = {
+  englishUsdDisplayEnabled: false,
   displayInCurrency: true,
   quotaDisplayType: 'USD',
   quotaPerUnit: 500000,

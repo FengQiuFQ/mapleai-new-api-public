@@ -38,6 +38,7 @@ import { taskUsageUnitLabel } from '../lib/task-price-display'
 import type { PricingModel, TokenUnit } from '../types'
 
 export type ModelPriceCellOptions = {
+  officialUSD?: boolean
   tokenUnit?: TokenUnit
   priceRate?: number
   usdExchangeRate?: number
@@ -69,6 +70,7 @@ export function ModelPriceCell(props: {
   const dynamic = useMemo(
     () =>
       getDynamicPricingSummary(model, {
+        officialUSD: options.officialUSD,
         priceRate: options.priceRate,
         usdExchangeRate: options.usdExchangeRate,
         showRechargePrice: options.showRechargePrice,
@@ -89,6 +91,9 @@ export function ModelPriceCell(props: {
       options.usdExchangeRate,
       options.showRechargePrice,
       options.selectedGroup,
+      options.officialUSD,
+      i18n.language,
+      i18n.resolvedLanguage,
       billingTime,
       currency,
     ]
@@ -205,7 +210,8 @@ export function ModelPriceCell(props: {
             options.priceRate,
             options.usdExchangeRate,
             options.selectedGroup,
-            false
+            false,
+            options.officialUSD
           ),
         },
         {
@@ -218,7 +224,8 @@ export function ModelPriceCell(props: {
             options.priceRate,
             options.usdExchangeRate,
             options.selectedGroup,
-            false
+            false,
+            options.officialUSD
           ),
         },
       ]
@@ -232,7 +239,8 @@ export function ModelPriceCell(props: {
             options.priceRate,
             options.usdExchangeRate,
             options.selectedGroup,
-            false
+            false,
+            options.officialUSD
           ),
         },
       ]
