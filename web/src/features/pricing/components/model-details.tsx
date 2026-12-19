@@ -48,7 +48,10 @@ import {
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { formatDisplayMultiplier } from '@/features/home/lib/real-multiplier'
+import {
+  formatDisplayMultiplier,
+  isUSDPriceModel,
+} from '@/features/home/lib/real-multiplier'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
 import {
   formatLatency,
@@ -659,6 +662,7 @@ function PriceSection(props: {
   const dynamicSummary = useMemo(
     () =>
       getDynamicPricingSummary(props.model, {
+        officialUSD: isUSDPriceModel(props.model),
         now: billingTime === undefined ? undefined : new Date(billingTime),
         tokenUnit: props.tokenUnit,
         showRechargePrice: props.showRechargePrice,
@@ -861,7 +865,8 @@ function PriceSection(props: {
               props.showRechargePrice,
               props.priceRate,
               props.usdExchangeRate,
-              baseGroupRatioMap
+              baseGroupRatioMap,
+              isUSDPriceModel(props.model)
             )}
           </span>
         </div>
@@ -880,7 +885,8 @@ function PriceSection(props: {
         props.showRechargePrice,
         props.priceRate,
         props.usdExchangeRate,
-        baseGroupRatioMap
+        baseGroupRatioMap,
+        isUSDPriceModel(props.model)
       )}
       <span className='text-muted-foreground/40 ml-1 text-xs font-normal'>
         / {tokenUnitLabel}
@@ -1644,6 +1650,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
                 billingExpr={baseModel.billing_expr}
                 usageSchema={baseModel.billing_usage_schema}
                 taskPriceOptions={{
+                  officialUSD: isUSDPriceModel(baseModel),
                   showRechargePrice,
                   priceRate: props.priceRate,
                   usdExchangeRate: props.usdExchangeRate,
