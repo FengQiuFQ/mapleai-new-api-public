@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Username must not contain Chinese characters": "Имя пользователя не должно содержать китайские иероглифы",
+    "I have read the <regions>Supported Regions</regions> and confirm that I am in a supported country or region.": "Я прочитал(а) список <regions>поддерживаемых регионов</regions> и подтверждаю, что нахожусь в поддерживаемой стране или регионе.",
+    "Please confirm that you are in a supported country or region": "Подтвердите, что вы находитесь в поддерживаемой стране или регионе",
+    "Please agree to the terms and confirm your supported region first": "Сначала примите условия и подтвердите, что ваш регион поддерживается",
     "Actual": "Фактически",
     "This older key has no saved copy. Copying becomes available after its next API request.": "Для этого старого ключа нет сохранённой копии. Копирование станет доступно после следующего API-запроса с ним.",
     "360": "360",

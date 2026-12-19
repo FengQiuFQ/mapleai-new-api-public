@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Username must not contain Chinese characters": "Tên người dùng không được chứa ký tự Trung Quốc",
+    "I have read the <regions>Supported Regions</regions> and confirm that I am in a supported country or region.": "Tôi đã đọc <regions>Khu vực được hỗ trợ</regions> và xác nhận tôi đang ở một quốc gia hoặc khu vực được hỗ trợ.",
+    "Please confirm that you are in a supported country or region": "Vui lòng xác nhận bạn đang ở quốc gia hoặc khu vực được hỗ trợ",
+    "Please agree to the terms and confirm your supported region first": "Vui lòng đồng ý với điều khoản và xác nhận khu vực của bạn được hỗ trợ trước",
     "Actual": "Thực tế",
     "This older key has no saved copy. Copying becomes available after its next API request.": "Khóa cũ này chưa có bản sao đã lưu. Bạn có thể sao chép sau lần gọi API tiếp theo bằng khóa này.",
     "360": "360",

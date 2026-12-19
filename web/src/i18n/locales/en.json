@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Username must not contain Chinese characters": "Username must not contain Chinese characters",
+    "I have read the <regions>Supported Regions</regions> and confirm that I am in a supported country or region.": "I have read the <regions>Supported Regions</regions> and confirm that I am in a supported country or region.",
+    "Please confirm that you are in a supported country or region": "Please confirm that you are in a supported country or region",
+    "Please agree to the terms and confirm your supported region first": "Please agree to the terms and confirm your supported region first",
     "Actual": "Actual",
     "This older key has no saved copy. Copying becomes available after its next API request.": "This older key has no saved copy. Copying becomes available after its next API request.",
     "360": "360",

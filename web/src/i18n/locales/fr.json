@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Username must not contain Chinese characters": "Le nom d’utilisateur ne doit pas contenir de caractères chinois",
+    "I have read the <regions>Supported Regions</regions> and confirm that I am in a supported country or region.": "J’ai lu les <regions>régions prises en charge</regions> et je confirme me trouver dans un pays ou une région pris en charge.",
+    "Please confirm that you are in a supported country or region": "Veuillez confirmer que vous vous trouvez dans un pays ou une région pris en charge",
+    "Please agree to the terms and confirm your supported region first": "Veuillez d’abord accepter les conditions et confirmer que votre région est prise en charge",
     "Actual": "Réel",
     "This older key has no saved copy. Copying becomes available after its next API request.": "Cette ancienne clé n’a pas de copie enregistrée. Elle sera copiable après sa prochaine requête API.",
     "360": "360",

@@ -16,9 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import { api } from '@/lib/api'
 
 import { renderAuthPage } from '../../__tests__/fixtures'
 import { SignUpForm } from '../components/sign-up-form'
@@ -30,6 +32,11 @@ beforeEach(() => {
     value: vi.fn(() => null),
   })
 })
+
+afterEach(() => vi.restoreAllMocks())
+
+const legalConsentName = /I have read and agree to the/
+const regionsConsentName = /Supported Regions/
 
 function follows(earlier: Element, later: Element) {
   return Boolean(
@@ -45,14 +52,16 @@ it('orders the card as fields, consent, primary button, then third-party provide
 
   const username = await screen.findByLabelText('Username')
   const confirmation = screen.getByLabelText('Confirm password')
-  const consent = screen.getByRole('checkbox')
+  const consent = screen.getByRole('checkbox', { name: legalConsentName })
+  const regions = screen.getByRole('checkbox', { name: regionsConsentName })
   const submit = screen.getByRole('button', { name: 'Create account' })
   const label = screen.getByText('Or continue with')
   const github = screen.getByRole('button', { name: 'Continue with GitHub' })
 
   expect(follows(username, confirmation)).toBe(true)
   expect(follows(confirmation, consent)).toBe(true)
-  expect(follows(consent, submit)).toBe(true)
+  expect(follows(consent, regions)).toBe(true)
+  expect(follows(regions, submit)).toBe(true)
   expect(follows(submit, label)).toBe(true)
   expect(follows(label, github)).toBe(true)
 })
@@ -120,14 +129,16 @@ it('lets account fields advance before consent but keeps final registration and 
   expect(
     screen.getByRole('button', { name: 'Continue with GitHub' })
   ).toBeDisabled()
-  await user.click(screen.getByRole('checkbox'))
+  await user.click(screen.getByRole('checkbox', { name: legalConsentName }))
+  expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled()
+  await user.click(screen.getByRole('checkbox', { name: regionsConsentName }))
   expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
   expect(
     screen.getByRole('button', { name: 'Continue with GitHub' })
   ).toBeEnabled()
 })
 
-it('keeps account creation and providers locked until the legal terms are accepted', async () => {
+it('requires both manual confirmations for account creation and providers and respects withdrawal', async () => {
   renderAuthPage(<SignUpForm />, {
     user_agreement_enabled: true,
     github_oauth: true,
@@ -138,10 +149,22 @@ it('keeps account creation and providers locked until the legal terms are accept
   expect(submit).toBeDisabled()
   expect(github).toBeDisabled()
 
-  await userEvent.setup().click(screen.getByRole('checkbox'))
+  const user = userEvent.setup()
+  const terms = screen.getByRole('checkbox', { name: legalConsentName })
+  const regions = screen.getByRole('checkbox', { name: regionsConsentName })
+  expect(terms).not.toBeChecked()
+  expect(regions).not.toBeChecked()
+  await user.click(terms)
+
+  expect(submit).toBeDisabled()
+  expect(github).toBeDisabled()
+  await user.click(regions)
 
   expect(submit).toBeEnabled()
   expect(github).toBeEnabled()
+  await user.click(regions)
+  expect(submit).toBeDisabled()
+  expect(github).toBeDisabled()
 })
 
 it('hides third-party providers when registration through them is turned off', async () => {
@@ -183,6 +206,7 @@ it('asks for a distinct admission code before proceeding and keeps it when movin
     screen.getByLabelText('Registration invitation code'),
     'mri_local_fixture'
   )
+  await user.click(screen.getByRole('checkbox', { name: regionsConsentName }))
   expect(
     screen.getByRole('button', { name: 'Continue with GitHub' })
   ).toBeEnabled()
@@ -192,4 +216,47 @@ it('asks for a distinct admission code before proceeding and keeps it when movin
   expect(screen.getByLabelText('Registration invitation code')).toHaveValue(
     'mri_local_fixture'
   )
+})
+
+it('opens supported regions without accepting and requires confirmation even without other documents', async () => {
+  renderAuthPage(<SignUpForm />)
+  const submit = await screen.findByRole('button', { name: 'Create account' })
+  const regions = screen.getByRole('checkbox', { name: regionsConsentName })
+  const link = screen.getByRole('link', { name: 'Supported Regions' })
+  expect(link).toHaveAttribute('href', '/legal/supported-regions')
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  await userEvent.setup().click(link)
+  expect(regions).not.toBeChecked()
+  await userEvent.setup().keyboard('{Enter}')
+  expect(regions).not.toBeChecked()
+  expect(submit).toBeDisabled()
+})
+
+it('sends the original registration payload after both manual confirmations', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: false, message: 'Registration failed' },
+  } as never)
+  renderAuthPage(<SignUpForm />, { user_agreement_enabled: true })
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Username'), 'new-user')
+  await user.type(screen.getByLabelText('Password'), 'CorrectHorse-2026!')
+  await user.type(
+    screen.getByLabelText('Confirm password'),
+    'CorrectHorse-2026!'
+  )
+  await user.click(screen.getByRole('checkbox', { name: legalConsentName }))
+  await user.click(screen.getByRole('checkbox', { name: regionsConsentName }))
+  await user.click(screen.getByRole('button', { name: 'Create account' }))
+  await waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(post.mock.calls[0].slice(0, 2)).toEqual([
+    '/api/user/register',
+    {
+      username: 'new-user',
+      password: 'CorrectHorse-2026!',
+      email: undefined,
+      verification_code: undefined,
+      aff_code: '',
+    },
+  ])
 })

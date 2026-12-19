@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Username must not contain Chinese characters": "用户名不得包含中文",
+    "I have read the <regions>Supported Regions</regions> and confirm that I am in a supported country or region.": "我已阅读<regions>支持地区</regions>，并确认我所在的国家或地区受支持。",
+    "Please confirm that you are in a supported country or region": "请确认你所在的国家或地区受支持",
+    "Please agree to the terms and confirm your supported region first": "请先同意用户条款并确认所在地区受支持",
     "Actual": "实际",
     "This older key has no saved copy. Copying becomes available after its next API request.": "这把旧密钥尚无可读取副本，下次使用它调用 API 后即可直接复制。",
     "360": "360",
