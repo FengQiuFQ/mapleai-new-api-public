@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Username must not contain Chinese characters": "ユーザー名に漢字は使用できません",
+    "I have read the <regions>Supported Regions</regions> and confirm that I am in a supported country or region.": "<regions>対応地域</regions>を読み、対応している国または地域にいることを確認しました。",
+    "Please confirm that you are in a supported country or region": "対応している国または地域にいることを確認してください",
+    "Please agree to the terms and confirm your supported region first": "利用規約に同意し、対応地域にいることを確認してください",
     "Actual": "実際",
     "This older key has no saved copy. Copying becomes available after its next API request.": "この古いキーには保存済みコピーがありません。次にこのキーで API を呼び出すとコピーできます。",
     "360": "360",

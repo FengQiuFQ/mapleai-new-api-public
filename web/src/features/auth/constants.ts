@@ -25,13 +25,25 @@ import { accountPasswordSchema } from '@/lib/password-policy'
 // ============================================================================
 
 export const loginFormSchema = z.object({
-  username: z.string().min(1, 'Please enter your username or email'),
+  username: z
+    .string()
+    .min(1, 'Please enter your username or email')
+    .regex(
+      /^[^\p{Script=Han}]*$/u,
+      'Username must not contain Chinese characters'
+    ),
   password: z.string().min(1, 'Please enter your password'),
 })
 
 export const registerFormSchema = z
   .object({
-    username: z.string().min(1, 'Please enter your username'),
+    username: z
+      .string()
+      .min(1, 'Please enter your username')
+      .regex(
+        /^[^\p{Script=Han}]*$/u,
+        'Username must not contain Chinese characters'
+      ),
     email: z.string().optional(),
     password: accountPasswordSchema,
     confirmPassword: z.string().min(1, 'Please confirm your password'),

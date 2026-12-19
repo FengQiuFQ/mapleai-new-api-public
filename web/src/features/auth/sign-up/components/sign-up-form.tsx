@@ -18,9 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import type { z } from 'zod'
 
@@ -35,6 +35,7 @@ import {
   PasswordStrength,
 } from '@/components/password-strength'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
@@ -77,6 +78,8 @@ export function SignUpForm({
   const [invitationCode, setInvitationCode] = useState('')
   const [invitationError, setInvitationError] = useState('')
   const [agreedToLegal, setAgreedToLegal] = useState(false)
+  const [agreedToRegions, setAgreedToRegions] = useState(false)
+  const regionsConsentId = useId()
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
   const [isWeChatSubmitting, setIsWeChatSubmitting] = useState(false)
@@ -126,6 +129,8 @@ export function SignUpForm({
   const hasUserAgreement = Boolean(status?.user_agreement_enabled)
   const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
   const requiresLegalConsent = hasUserAgreement || hasPrivacyPolicy
+  const hasRegistrationConsent =
+    (!requiresLegalConsent || agreedToLegal) && agreedToRegions
   const oauthRegisterEnabled =
     status?.oauth_register_enabled ??
     status?.data?.oauth_register_enabled ??
@@ -147,14 +152,6 @@ export function SignUpForm({
   }, [status])
 
   useEffect(() => {
-    if (requiresLegalConsent) {
-      setAgreedToLegal(false)
-    } else {
-      setAgreedToLegal(true)
-    }
-  }, [requiresLegalConsent])
-
-  useEffect(() => {
     const aff = new URLSearchParams(window.location.search).get('aff')?.trim()
     if (aff) {
       saveAffiliateCode(aff)
@@ -173,6 +170,12 @@ export function SignUpForm({
     }
     if (requiresLegalConsent && !agreedToLegal) {
       toast.error(legalConsentErrorMessage)
+      return
+    }
+    if (!agreedToRegions) {
+      toast.error(
+        t('Please confirm that you are in a supported country or region')
+      )
       return
     }
 
@@ -248,8 +251,10 @@ export function SignUpForm({
   }
 
   const handleOpenWeChatDialog = () => {
-    if (requiresLegalConsent && !agreedToLegal) {
-      toast.error(legalConsentErrorMessage)
+    if (!hasRegistrationConsent) {
+      toast.error(
+        t('Please agree to the terms and confirm your supported region first')
+      )
       return
     }
 
@@ -536,11 +541,41 @@ export function SignUpForm({
           <HumanVerification verification={verification} />
         </div>
 
-        <LegalConsent
-          status={status}
-          checked={agreedToLegal}
-          onCheckedChange={setAgreedToLegal}
-        />
+        <div className='grid gap-3'>
+          <LegalConsent
+            status={status}
+            checked={agreedToLegal}
+            onCheckedChange={setAgreedToLegal}
+          />
+          <div className='flex items-start gap-2'>
+            <Checkbox
+              id={regionsConsentId}
+              checked={agreedToRegions}
+              onCheckedChange={(checked) =>
+                setAgreedToRegions(checked === true)
+              }
+              className='mt-0.5'
+            />
+            <Label
+              htmlFor={regionsConsentId}
+              className='text-muted-foreground inline min-w-0 flex-1 text-[13px] leading-5 font-normal'
+            >
+              <Trans
+                i18nKey='I have read the <regions>Supported Regions</regions> and confirm that I am in a supported country or region.'
+                components={{
+                  regions: (
+                    <a
+                      href='/legal/supported-regions'
+                      target='_blank'
+                      rel='noopener noreferrer'
+                      className='text-foreground font-medium underline-offset-4 hover:underline'
+                    />
+                  ),
+                }}
+              />
+            </Label>
+          </div>
+        </div>
 
         {/* Submit Button */}
         <Button
@@ -549,7 +584,7 @@ export function SignUpForm({
           disabled={
             isLoading ||
             ((!emailVerificationRequired || isVerificationStep) &&
-              ((requiresLegalConsent && !agreedToLegal) ||
+              (!hasRegistrationConsent ||
                 (verificationScope === 'register' && !verification.ready)))
           }
         >
@@ -576,7 +611,7 @@ export function SignUpForm({
             verification={oauthVerification}
             disabled={
               isLoading ||
-              (requiresLegalConsent && !agreedToLegal) ||
+              !hasRegistrationConsent ||
               (invitationRequired && !invitationCode.trim())
             }
             registrationInvitation={
@@ -616,7 +651,7 @@ export function SignUpForm({
                 disabled={
                   isWeChatSubmitting ||
                   !wechatCode.trim() ||
-                  (requiresLegalConsent && !agreedToLegal)
+                  !hasRegistrationConsent
                 }
                 className='gap-2'
               >
