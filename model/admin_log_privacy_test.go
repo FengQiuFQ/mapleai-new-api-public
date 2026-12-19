@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -55,10 +56,10 @@ func TestAdminLogPrivacyDatabaseMatrix(t *testing.T) {
 				DB, LOG_DB = previousDB, previousLogDB
 				common.SetDatabaseTypes(previousType, previousLogType)
 				common.AdminActivityLoggingEnabled, common.ClientMetadataLoggingEnabled = previousAdmin, previousMetadata
-				assert.NoError(t, db.Migrator().DropTable(&AuditLog{}, &Log{}, &UserSession{}, &UserAccessToken{}, &SubsiteAuditLog{}, &User{}))
+				assert.NoError(t, db.Migrator().DropTable(&AuditLog{}, &Log{}, &UserSession{}, &UserAccessToken{}, &SubsiteAuditLog{}, &OpsIncidentAction{}, &OpsIncident{}, &CryptoChainAudit{}, &User{}))
 				assert.NoError(t, sqlDB.Close())
 			})
-			require.NoError(t, db.AutoMigrate(&User{}, &AuditLog{}, &Log{}, &UserSession{}, &UserAccessToken{}, &SubsiteAuditLog{}))
+			require.NoError(t, db.AutoMigrate(&User{}, &AuditLog{}, &Log{}, &UserSession{}, &UserAccessToken{}, &SubsiteAuditLog{}, &OpsIncident{}, &OpsIncidentAction{}, &CryptoChainAudit{}))
 			users := []User{
 				{Id: 910001, Username: "privacy-admin", Role: common.RoleAdminUser, Quota: 127, UsedQuota: 83, Setting: `{"record_ip_log":true}`, AffCode: "privacy-admin"},
 				{Id: 910002, Username: "privacy-user", Role: common.RoleCommonUser, Quota: 241, UsedQuota: 39, AffCode: "privacy-user"},
@@ -145,6 +146,19 @@ func TestAdminLogPrivacyDatabaseMatrix(t *testing.T) {
 
 			require.NoError(t, recordSubsiteAudit(db, 1, users[0].Id, "site.update", "site", "1", ""))
 			require.NoError(t, db.Model(&SubsiteAuditLog{}).Count(&count).Error)
+			assert.Zero(t, count)
+
+			incident := &OpsIncident{Revision: 1, CreatedAt: now}
+			require.NoError(t, db.Create(incident).Error)
+			resolved, err := SetOpsIncidentResolution(context.Background(), incident.ID, 1, true, users[0].Id)
+			require.NoError(t, err)
+			assert.True(t, resolved.Resolved)
+			assert.EqualValues(t, 2, resolved.Revision)
+			assert.Zero(t, resolved.ResolvedBy)
+			require.NoError(t, db.Model(&OpsIncidentAction{}).Count(&count).Error)
+			assert.Zero(t, count, "incident resolution works without retaining the administrator action")
+			require.NoError(t, recordCryptoChainAudit(db, CryptoChainAudit{ActorID: users[0].Id, Action: "configure"}))
+			require.NoError(t, db.Model(&CryptoChainAudit{}).Count(&count).Error)
 			assert.Zero(t, count)
 
 			RecordTopupLog(users[0].Id, common.NewMessage("privacy top-up receipt"), "192.0.2.14", "alipay", "alipay")

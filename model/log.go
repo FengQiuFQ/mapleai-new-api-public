@@ -191,7 +191,7 @@ func RecordLog(userId int, logType int, content *common.Message) {
 // RecordLogWithAdminInfo stores operator metadata under other.admin_info and
 // an optional, user-visible operation descriptor under other.op for localization.
 func RecordLogWithAdminInfo(userId int, logType int, content string, adminInfo *AuditAdminInfo, operation *AuditOperation, request ...*gin.Context) {
-	if !common.AdminActivityLoggingEnabled {
+	if !common.AdminActivityLoggingEnabled && logType != LogTypeManage {
 		adminInfo = nil
 	}
 	if logType == LogTypeConsume && !common.LogConsumeEnabled {

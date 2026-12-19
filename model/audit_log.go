@@ -77,7 +77,7 @@ func RecordAuditLog(c *gin.Context, entry AuditLog) error {
 
 // RecordAuditLogContext bounds both account lookup and the independent log write.
 func RecordAuditLogContext(ctx context.Context, c *gin.Context, entry AuditLog) error {
-	if !common.AdminActivityLoggingEnabled && (entry.ActorRole >= common.RoleAdminUser || entry.Other.AdminInfo != nil) {
+	if !common.AdminActivityLoggingEnabled && (entry.ActorRole >= common.RoleAdminUser || (entry.Other.AdminInfo != nil && entry.Other.AdminInfo.AdminRole >= common.RoleAdminUser)) {
 		return nil
 	}
 	if c != nil && c.Request != nil {
