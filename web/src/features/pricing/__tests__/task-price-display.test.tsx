@@ -392,6 +392,7 @@ afterEach(async () => {
   clients.forEach((client) => client.clear())
   clients.length = 0
   vi.restoreAllMocks()
+  useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   await i18next.changeLanguage('en')
 })
 
