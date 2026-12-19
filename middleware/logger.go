@@ -20,6 +20,9 @@ func RouteTag(tag string) gin.HandlerFunc {
 
 func SetUpLogger(server *gin.Engine) {
 	server.Use(redactTaskArtifactAccessQuery())
+	if !common.HTTPAccessLoggingEnabled {
+		return
+	}
 	server.Use(gin.LoggerWithConfig(gin.LoggerConfig{
 		Output: common.LogWriter,
 		Formatter: func(param gin.LogFormatterParams) string {

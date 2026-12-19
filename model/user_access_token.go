@@ -192,6 +192,9 @@ func DeleteUserAccessTokensWithTx(tx *gorm.DB, userID int) (int64, error) {
 
 // TouchUserAccessToken records the last use at most once per interval per token.
 func TouchUserAccessToken(id int, ip string, now int64) error {
+	if !common.ClientMetadataLoggingEnabled {
+		ip = ""
+	}
 	if len(ip) > 64 {
 		ip = ip[:64]
 	}

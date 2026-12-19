@@ -193,6 +193,9 @@ func SetOpsIncidentResolution(ctx context.Context, id, revision int64, resolved 
 		if resolved {
 			resolvedAt, resolvedBy = now, actorID
 		}
+		if !common.AdminActivityLoggingEnabled {
+			resolvedBy = 0
+		}
 		result := tx.Model(&OpsIncident{}).Where("id = ? AND revision = ?", id, revision).
 			Updates(map[string]any{"resolved": resolved, "resolved_at": resolvedAt, "resolved_by": resolvedBy, "revision": revision + 1})
 		if result.Error != nil {
@@ -201,8 +204,10 @@ func SetOpsIncidentResolution(ctx context.Context, id, revision int64, resolved 
 		if result.RowsAffected != 1 {
 			return ErrOpsIncidentChanged
 		}
-		if err := tx.Create(&OpsIncidentAction{IncidentID: id, ActorID: actorID, CreatedAt: now, Resolved: resolved, Revision: revision + 1}).Error; err != nil {
-			return err
+		if common.AdminActivityLoggingEnabled {
+			if err := tx.Create(&OpsIncidentAction{IncidentID: id, ActorID: actorID, CreatedAt: now, Resolved: resolved, Revision: revision + 1}).Error; err != nil {
+				return err
+			}
 		}
 		return tx.First(&incident, id).Error
 	})

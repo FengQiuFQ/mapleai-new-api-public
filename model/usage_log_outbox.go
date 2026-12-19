@@ -128,6 +128,9 @@ func writeUsageLogOnce(ctx context.Context, key, hash string, payload []byte) er
 	if err != nil {
 		return err
 	}
+	if !common.ClientMetadataLoggingEnabled {
+		log.Ip = ""
+	}
 	return LOG_DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		receipt := UsageLogReceipt{EventKey: key, PayloadHash: hash, CreatedAt: time.Now().Unix()}
 		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "event_key"}}, DoNothing: true}).Create(&receipt)

@@ -1420,7 +1420,11 @@ func DeltaUpdateUserQuota(id int, delta int) (err error) {
 //}
 
 func UpdateUserLastLoginAt(id int) {
-	if err := DB.Model(&User{}).Where("id = ?", id).Update("last_login_at", common.GetTimestamp()).Error; err != nil {
+	query := DB.Model(&User{}).Where("id = ?", id)
+	if !common.AdminActivityLoggingEnabled {
+		query = query.Where("role = ?", common.RoleCommonUser)
+	}
+	if err := query.Update("last_login_at", common.GetTimestamp()).Error; err != nil {
 		common.SysLog(common.LogText("failed to update user last_login_at: %s", err.Error()))
 	}
 }

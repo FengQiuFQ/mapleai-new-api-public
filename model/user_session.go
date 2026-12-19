@@ -164,6 +164,10 @@ func createUserSessionWithTx(tx *gorm.DB, session *UserSession) error {
 	if session.CreatedAt == 0 {
 		session.CreatedAt = now
 	}
+	if !common.ClientMetadataLoggingEnabled {
+		session.IP = ""
+		session.UserAgent = ""
+	}
 	return tx.Create(session).Error
 }
 

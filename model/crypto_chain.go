@@ -130,6 +130,13 @@ type CryptoChainAudit struct {
 	CreatedAt int64
 }
 
+func recordCryptoChainAudit(tx *gorm.DB, entry CryptoChainAudit) error {
+	if !common.AdminActivityLoggingEnabled {
+		return nil
+	}
+	return tx.Create(&entry).Error
+}
+
 func MigrateCryptoChain(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CryptoChainConfig{}, &CryptoChainVault{}, &CryptoChainAddress{}, &CryptoChainDeposit{}, &CryptoChainEffect{}, &CryptoChainCursor{}, &CryptoChainLease{}, &CryptoChainSweep{}, &CryptoChainAudit{}); err != nil {
 		return err
@@ -202,7 +209,7 @@ func saveCryptoChainConfig(expected int64, payload string, actor int, rpcOnly bo
 				return cryptopay.ErrConflict
 			}
 		}
-		return tx.Create(&CryptoChainAudit{ActorID: actor, Action: "configure", Resource: "global", Result: "success", CreatedAt: time.Now().Unix()}).Error
+		return recordCryptoChainAudit(tx, CryptoChainAudit{ActorID: actor, Action: "configure", Resource: "global", Result: "success", CreatedAt: time.Now().Unix()})
 	})
 }
 
@@ -256,7 +263,7 @@ func SaveCryptoChainVault(expected int64, sealed wallet.SealedVault, actor int, 
 		if res.RowsAffected != 1 {
 			return cryptopay.ErrConflict
 		}
-		return tx.Create(&CryptoChainAudit{ActorID: actor, Action: "wallet_import", Resource: "global", Result: "success", CreatedAt: time.Now().Unix()}).Error
+		return recordCryptoChainAudit(tx, CryptoChainAudit{ActorID: actor, Action: "wallet_import", Resource: "global", Result: "success", CreatedAt: time.Now().Unix()})
 	})
 }
 
