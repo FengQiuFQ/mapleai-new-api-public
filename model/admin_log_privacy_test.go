@@ -12,6 +12,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	mysqldriver "github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
@@ -31,14 +33,18 @@ func TestAdminLogPrivacyDatabaseMatrix(t *testing.T) {
 				if dsn == "" {
 					t.Skip("TEST_PRIVACY_MYSQL_DSN is not configured")
 				}
-				require.Contains(t, dsn, "/maple_privacy_test")
+				config, err := mysqldriver.ParseDSN(dsn)
+				require.NoError(t, err)
+				require.Equal(t, "maple_privacy_test", config.DBName)
 				driver = mysql.Open(dsn)
 			case "postgres":
 				dsn := os.Getenv("TEST_PRIVACY_POSTGRES_DSN")
 				if dsn == "" {
 					t.Skip("TEST_PRIVACY_POSTGRES_DSN is not configured")
 				}
-				require.Contains(t, dsn, "dbname=maple_privacy_test")
+				config, err := pgx.ParseConfig(dsn)
+				require.NoError(t, err)
+				require.Equal(t, "maple_privacy_test", config.Database)
 				driver = postgres.Open(dsn)
 			}
 			db, err := gorm.Open(driver, &gorm.Config{})
@@ -56,10 +62,10 @@ func TestAdminLogPrivacyDatabaseMatrix(t *testing.T) {
 				DB, LOG_DB = previousDB, previousLogDB
 				common.SetDatabaseTypes(previousType, previousLogType)
 				common.AdminActivityLoggingEnabled, common.ClientMetadataLoggingEnabled = previousAdmin, previousMetadata
-				assert.NoError(t, db.Migrator().DropTable(&AuditLog{}, &Log{}, &UserSession{}, &UserAccessToken{}, &SubsiteAuditLog{}, &OpsIncidentAction{}, &OpsIncident{}, &CryptoChainAudit{}, &User{}))
+				assert.NoError(t, db.Migrator().DropTable(&AuditLog{}, &Log{}, &UsageLogReceipt{}, &UserSession{}, &UserAccessToken{}, &SubsiteAuditLog{}, &OpsIncidentAction{}, &OpsIncident{}, &CryptoChainAudit{}, &User{}))
 				assert.NoError(t, sqlDB.Close())
 			})
-			require.NoError(t, db.AutoMigrate(&User{}, &AuditLog{}, &Log{}, &UserSession{}, &UserAccessToken{}, &SubsiteAuditLog{}, &OpsIncident{}, &OpsIncidentAction{}, &CryptoChainAudit{}))
+			require.NoError(t, db.AutoMigrate(&User{}, &AuditLog{}, &Log{}, &UsageLogReceipt{}, &UserSession{}, &UserAccessToken{}, &SubsiteAuditLog{}, &OpsIncident{}, &OpsIncidentAction{}, &CryptoChainAudit{}))
 			users := []User{
 				{Id: 910001, Username: "privacy-admin", Role: common.RoleAdminUser, Quota: 127, UsedQuota: 83, Setting: `{"record_ip_log":true}`, AffCode: "privacy-admin"},
 				{Id: 910002, Username: "privacy-user", Role: common.RoleCommonUser, Quota: 241, UsedQuota: 39, AffCode: "privacy-user"},
@@ -112,6 +118,19 @@ func TestAdminLogPrivacyDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, 13, prepared.CompletionTokens)
 
 			now := time.Now().Unix()
+			legacyIntent := &Log{UserId: users[0].Id, CreatedAt: now, Type: LogTypeConsume, Ip: "192.0.2.20", Quota: 37, PromptTokens: 19, CompletionTokens: 7, RequestId: "privacy-old-intent-" + dialect}
+			require.NoError(t, LogWriteOnce(context.Background(), "privacy-old-event-"+dialect, legacyIntent))
+			require.NoError(t, LogWriteOnce(context.Background(), "privacy-old-event-"+dialect, legacyIntent))
+			var delivered Log
+			require.NoError(t, db.Where("request_id = ?", legacyIntent.RequestId).First(&delivered).Error)
+			assert.Empty(t, delivered.Ip, "old queued intents follow the current sink policy")
+			assert.Equal(t, 37, delivered.Quota)
+			assert.Equal(t, 19, delivered.PromptTokens)
+			assert.Equal(t, 7, delivered.CompletionTokens)
+			require.NoError(t, db.Model(&Log{}).Where("request_id = ?", legacyIntent.RequestId).Count(&count).Error)
+			assert.EqualValues(t, 1, count)
+			legacyIntent.Quota++
+			require.ErrorIs(t, LogWriteOnce(context.Background(), "privacy-old-event-"+dialect, legacyIntent), ErrUsageLogConflict)
 			session := newTestUserSession("privacy-session-"+dialect, users[0].Id, now)
 			expectedHash := strings.Repeat("b", 64)
 			session.RefreshHash = expectedHash
@@ -147,6 +166,9 @@ func TestAdminLogPrivacyDatabaseMatrix(t *testing.T) {
 			require.NoError(t, recordSubsiteAudit(db, 1, users[0].Id, "site.update", "site", "1", ""))
 			require.NoError(t, db.Model(&SubsiteAuditLog{}).Count(&count).Error)
 			assert.Zero(t, count)
+			require.NoError(t, recordSubsiteAudit(db, 1, users[1].Id, "subsite.application.submit", "application", "1", "opening fee quota 88"))
+			require.NoError(t, db.Model(&SubsiteAuditLog{}).Count(&count).Error)
+			assert.EqualValues(t, 1, count, "ordinary applicant financial evidence is retained")
 
 			incident := &OpsIncident{Revision: 1, CreatedAt: now}
 			require.NoError(t, db.Create(incident).Error)

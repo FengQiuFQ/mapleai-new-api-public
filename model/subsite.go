@@ -213,7 +213,7 @@ func RequireSubsiteUser(tx *gorm.DB, subsiteID, userID int) (*User, error) {
 }
 
 func recordSubsiteAudit(tx *gorm.DB, siteID, actorID int, action, targetType, targetID, detail string) error {
-	if !common.AdminActivityLoggingEnabled {
+	if !common.AdminActivityLoggingEnabled && action != "subsite.application.submit" && action != "subsite.redeem.use" {
 		return nil
 	}
 	return tx.Create(&SubsiteAuditLog{SubsiteID: siteID, ActorUserID: actorID, Action: action, TargetType: targetType, TargetID: targetID, Detail: detail}).Error
