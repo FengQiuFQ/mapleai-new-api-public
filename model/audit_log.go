@@ -77,6 +77,9 @@ func RecordAuditLog(c *gin.Context, entry AuditLog) error {
 
 // RecordAuditLogContext bounds both account lookup and the independent log write.
 func RecordAuditLogContext(ctx context.Context, c *gin.Context, entry AuditLog) error {
+	if !common.AdminActivityLoggingEnabled && (entry.ActorRole >= common.RoleAdminUser || entry.Other.AdminInfo != nil) {
+		return nil
+	}
 	if c != nil && c.Request != nil {
 		entry.RequestId = c.GetString(common.RequestIdKey)
 		entry.Ip = c.ClientIP()
@@ -92,6 +95,11 @@ func RecordAuditLogContext(ctx context.Context, c *gin.Context, entry AuditLog) 
 				entry.AuthMethod = "access_token"
 			}
 		}
+	}
+	if !common.ClientMetadataLoggingEnabled {
+		entry.Ip = ""
+		entry.UserAgent = ""
+		entry.Other.UserAgent = ""
 	}
 	if entry.CreatedAt == 0 {
 		entry.CreatedAt = common.GetTimestamp()

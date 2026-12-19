@@ -109,6 +109,9 @@ func createLog(log *Log) error {
 }
 
 func prepareLogTenant(log *Log) error {
+	if !common.ClientMetadataLoggingEnabled {
+		log.Ip = ""
+	}
 	log.SubsiteID = 0
 	if log.UserId > 0 {
 		var user struct{ SubsiteID int }
@@ -188,6 +191,9 @@ func RecordLog(userId int, logType int, content *common.Message) {
 // RecordLogWithAdminInfo stores operator metadata under other.admin_info and
 // an optional, user-visible operation descriptor under other.op for localization.
 func RecordLogWithAdminInfo(userId int, logType int, content string, adminInfo *AuditAdminInfo, operation *AuditOperation, request ...*gin.Context) {
+	if !common.AdminActivityLoggingEnabled {
+		adminInfo = nil
+	}
 	if logType == LogTypeConsume && !common.LogConsumeEnabled {
 		return
 	}
@@ -272,8 +278,14 @@ func RecordOperationAuditLog(logUserId, actorRole int, content string, ip string
 func RecordTopupLog(userId int, content *common.Message, callerIp string, paymentMethod string, callbackPaymentMethod string) {
 	username, _ := GetUsernameById(userId, false)
 	other := NewLogOther()
+	serverIP := ""
+	if common.ClientMetadataLoggingEnabled {
+		serverIP = common.GetIp()
+	} else {
+		callerIp = ""
+	}
 	other.MergeAdmin(map[string]any{
-		"server_ip":               common.GetIp(),
+		"server_ip":               serverIP,
 		"node_name":               common.NodeName,
 		"caller_ip":               callerIp,
 		"payment_method":          paymentMethod,

@@ -186,6 +186,9 @@ func positiveUserSessionEnv(name string, fallback int) int {
 }
 
 func initConstantEnv() {
+	AdminActivityLoggingEnabled = GetEnvOrDefaultBool("ADMIN_ACTIVITY_LOG_ENABLED", true)
+	ClientMetadataLoggingEnabled = GetEnvOrDefaultBool("CLIENT_METADATA_LOG_ENABLED", true)
+	HTTPAccessLoggingEnabled = GetEnvOrDefaultBool("HTTP_ACCESS_LOG_ENABLED", true)
 	constant.StreamingTimeout = GetEnvOrDefault("STREAMING_TIMEOUT", 300)
 	constant.DifyDebug = GetEnvOrDefaultBool("DIFY_DEBUG", true)
 	constant.MaxFileDownloadMB = GetEnvOrDefault("MAX_FILE_DOWNLOAD_MB", 64)

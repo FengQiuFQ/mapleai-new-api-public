@@ -98,6 +98,11 @@ var MemoryCacheEnabled bool
 
 var LogConsumeEnabled = true
 
+// Retention controls do not affect authentication or accounting.
+var AdminActivityLoggingEnabled = true
+var ClientMetadataLoggingEnabled = true
+var HTTPAccessLoggingEnabled = true
+
 var TLSInsecureSkipVerify bool
 var InsecureTLSConfig = &tls.Config{InsecureSkipVerify: true}
 

@@ -1,0 +1,59 @@
+name: Privacy logging regression
+
+on:
+  pull_request:
+    paths:
+      - 'common/constants.go'
+      - 'common/init.go'
+      - 'model/*log*'
+      - 'model/user*'
+      - 'model/subsite.go'
+      - 'model/admin_log_privacy_test.go'
+      - 'middleware/logger.go'
+      - 'middleware/logger_test.go'
+      - '.github/workflows/privacy-log-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    if: github.repository == 'FengQiuFQ/mapleai-new-api-public'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: maple_privacy_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=2s --health-timeout=5s --health-retries=40
+      postgres:
+        image: postgres:16.16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: maple_privacy_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=2s --health-timeout=5s --health-retries=40
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify privacy controls against SQLite, MySQL and PostgreSQL
+        env:
+          TEST_PRIVACY_MYSQL_DSN: "root@tcp(127.0.0.1:3306)/maple_privacy_test?charset=utf8mb4&parseTime=True&loc=Local"
+          TEST_PRIVACY_POSTGRES_DSN: "host=127.0.0.1 user=postgres dbname=maple_privacy_test sslmode=disable"
+        run: |
+          go test ./model -run '^TestAdminLogPrivacyDatabaseMatrix$' -count=2 -v
+          go test ./middleware -run '^TestHTTPAccessLoggingCanBeDisabledWithoutChangingRequests$' -count=2 -v
+

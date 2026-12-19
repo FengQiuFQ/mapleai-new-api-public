@@ -131,3 +131,29 @@ func TestSetUpLoggerOmitsQueryCredentialsTakenOutByHandlers(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPAccessLoggingCanBeDisabledWithoutChangingRequests(t *testing.T) {
+	previousMode, previousWriter := gin.Mode(), gin.DefaultWriter
+	previousEnabled := common.HTTPAccessLoggingEnabled
+	gin.SetMode(gin.ReleaseMode)
+	t.Cleanup(func() {
+		gin.SetMode(previousMode)
+		gin.DefaultWriter = previousWriter
+		common.HTTPAccessLoggingEnabled = previousEnabled
+	})
+	var output bytes.Buffer
+	gin.DefaultWriter = &output
+	common.HTTPAccessLoggingEnabled = false
+	router := gin.New()
+	SetUpLogger(router)
+	router.POST("/api/privacy-test", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "value": c.Query("value")})
+	})
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/privacy-test?value=unchanged", nil)
+	request.RemoteAddr = "192.0.2.19:12345"
+	router.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Body.String(), "unchanged")
+	assert.Empty(t, output.String())
+}
