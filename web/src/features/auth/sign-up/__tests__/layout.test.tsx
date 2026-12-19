@@ -227,6 +227,7 @@ it('opens supported regions without accepting and requires confirmation even wit
   expect(link).toHaveAttribute('target', '_blank')
   expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   await userEvent.setup().click(link)
+  await userEvent.setup().keyboard('{Enter}')
   expect(regions).not.toBeChecked()
   expect(submit).toBeDisabled()
 })

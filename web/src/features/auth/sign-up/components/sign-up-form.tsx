@@ -568,6 +568,7 @@ export function SignUpForm({
                       href='/legal/supported-regions'
                       target='_blank'
                       rel='noopener noreferrer'
+                      onClick={(event) => event.stopPropagation()}
                       className='text-foreground font-medium underline-offset-4 hover:underline'
                     />
                   ),
